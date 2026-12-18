@@ -319,10 +319,11 @@
 
   /* ---------- motion: tilt, compass, shake ---------- */
   let rest = store.get('chords.rest', null), lastO = null, lastSig = '';
-  function calibrate() { if (lastO) { rest = {...lastO}; store.set('chords.rest', rest); App.toast('Level set. Tilt away from here.') } else App.toast('No motion data from this device yet') }
+  // The next reading becomes "level" (lastO can be minutes old if the gyro was off, and a stored rest is from another session).
+  function calibrate() { rest = null; lastSig = ''; App.toast(oriSrc ? 'Level set. Tilt away from here.' : 'Hold it level: the first tilt reading sets level', 1500) }
   function motion(o) {
     lastO = o;
-    if (!rest) rest = {...o};
+    if (!rest) { rest = {...o}; store.set('chords.rest', rest) }
     const dg = o.g - rest.g, db = o.b - rest.b;
     motionQ.clear(); motionX.inv = 0; motionX.spread = 0; motionX.vel = 0;
     const tags = [];
@@ -424,7 +425,7 @@
       ck('Quick twist steps through extensions', () => S.mTwist === 'ext', v => { S.mTwist = v ? 'ext' : 'off'; twistQ.ext = null }),
       h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here'))];
   }
-  $('cGyro').onclick = () => { setGyro(!gyroOn()); App.toast(gyroOn() ? 'Gyro on: tilt to change chords' : 'Gyro off', 1200) };
+  $('cGyro').onclick = () => { setGyro(!gyroOn()); App.toast(gyroOn() ? 'Gyro on: level set here, tilt to change chords' : 'Gyro off', 1500) };
 
   function settings(focus) {
     const keyOpts = Object.fromEntries(NN.map((n, i) => [i, n]));

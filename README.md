@@ -6,7 +6,7 @@ SP-1 stem packs, Ableton Link tempo sync and Link Audio from the iPad, and K.O. 
 
 **Download:** [EP-Pocket.apk](https://github.com/cjdanoy/ep-pocket-app/raw/main/EP-Pocket.apk)
 
-Current version: 2.11.0. Installs over any earlier version and keeps your sounds and settings.
+Current version: 2.11.1. Installs over any earlier version and keeps your sounds and settings.
 (`Rabbit-Punch.apk` is the same file, kept so that link still works.)
 
 Free software under the GPL v3 or later: full source in [`source/`](source), licenses in [NOTICE.md](NOTICE.md).

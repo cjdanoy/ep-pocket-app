@@ -401,3 +401,13 @@ nav button[aria-pressed=true]::before{height:2px}
 .zzz i:nth-of-type(2){animation-delay:.5s;font-size:11px}.zzz i:nth-of-type(3){animation-delay:1s;font-size:13px}
 @keyframes zfloat{0%{opacity:0;transform:translateY(4px)}40%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
 @keyframes bunnap{50%{transform:translateY(1px) rotate(-6deg)}}
+/* 2.11.1: short portrait screens (the R1 at 320x427 CSS px): keep the chord tools and the pads' velocity above the nav */
+@media (orientation:portrait) and (max-height:520px){
+ html:not(.land) .tools button,html:not(.land) #cSet,html:not(.land) #cGyro{min-height:34px!important}
+ html:not(.land) .piano{margin-top:5px}
+ html:not(.land) .piano.ring{height:min(185px,calc(31 * var(--vh, 1vh)))}
+ html:not(.land) #t-pads .seg{margin:2px 0}
+ html:not(.land) #t-pads .pad{min-height:38px}
+ html:not(.land) #pTip.chhold{margin-top:5px;padding:6px 12px}
+ html:not(.land) #pVel,html:not(.land) #t-pads label:has(#pVel){margin-top:8px}
+}

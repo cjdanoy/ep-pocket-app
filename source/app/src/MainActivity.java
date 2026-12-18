@@ -106,7 +106,10 @@ public class MainActivity extends Activity {
   private long sideDown;
   private volatile boolean wheelVolume = false, sideHeld, wheelUsed;   // wheel = system volume unless the page takes it; side held + wheel = scenes
   private long lastToggle;
-  private TextView recView;
+  private TextView recView, diagView;
+  private int diagCount;
+  private final java.util.HashSet<String> diagSeen = new java.util.HashSet<>();
+  private final Runnable diagHide = () -> { if (diagView != null) diagView.setVisibility(View.GONE); };
   private Button clipBtn;
   private final Map<String, File> clipWrites = new HashMap<>();
   private final Map<String, File> imports = new HashMap<>();
@@ -224,6 +227,17 @@ public class MainActivity extends Activity {
     FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     rl.topMargin = 120;
     root.addView(recView, rl);
+    // Wheel check: the first few distinct keys / scroll events after launch are shown on screen for a few seconds.
+    diagView = new TextView(this);
+    diagView.setTextColor(0xffffffff);
+    diagView.setTextSize(13);
+    diagView.setTypeface(android.graphics.Typeface.MONOSPACE);
+    diagView.setBackgroundColor(0xe0000000);
+    diagView.setPadding(20, 10, 20, 10);
+    diagView.setVisibility(View.GONE);
+    FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    dl.topMargin = 200;
+    root.addView(diagView, dl);
     setContentView(root);
 
     clips = new Clips(getFilesDir());
@@ -952,8 +966,12 @@ public class MainActivity extends Activity {
       float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL), h = e.getAxisValue(MotionEvent.AXIS_HSCROLL), r = e.getAxisValue(MotionEvent.AXIS_SCROLL);
       if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
       float d = r != 0 ? -r : v != 0 ? v : -h;
+      if (d != 0) diag("SCROLL " + e.getSource() + (r != 0 ? "r" : v != 0 ? "v" : "h"), String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r) + "\nsrc " + sourceName(e.getSource()) + " dev " + (e.getDevice() != null ? e.getDevice().getName() : "?"),
+          ytBox.getVisibility() == View.VISIBLE ? "YouTube view" : (held() || !wheelVolume) ? "app wheel (" + (d > 0 ? "+1" : "-1") + ")" : "left to Android");
       if (d != 0) seen("SCROLL " + (r != 0 ? "rotary" : v != 0 ? "vertical" : "horizontal") + " " + (d > 0 ? "+" : "-"), sourceName(e.getSource()));
       if (d != 0 && (held() || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { if (held()) wheelUsed = true; js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
+    } else if ((e.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0) {
+      diag("MOTION " + e.getSource(), "MOTION action " + e.getActionMasked() + "\nsrc " + sourceName(e.getSource()) + " dev " + (e.getDevice() != null ? e.getDevice().getName() : "?"), "not used by the app");
     }
     return super.dispatchGenericMotionEvent(e);
   }
@@ -975,8 +993,13 @@ public class MainActivity extends Activity {
       return true;
     }
     boolean sideKey = k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;   // only if someone remapped it
+    if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+      int wdd = wheelDir(k);
+      diag("KEY " + k, keyRaw(e), sideKey || k == KeyEvent.KEYCODE_BACK ? "side button" : wdd == 0 ? "not the wheel: left to Android"
+          : inYt ? "YouTube view" : ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) && wheelVolume && !held()) ? "R1 volume (wheel mode = volume)" : "app wheel (" + (wdd > 0 ? "+1" : "-1") + ")");
+    }
     if (sideKey) {   // the side button (remapped from POWER, see the README): JS decides what it does
-      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
+      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = sideAt = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
       else if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")"); }
       return true;
     }
@@ -1038,6 +1061,18 @@ public class MainActivity extends Activity {
   private long sideAt;
   /** Side button held (stale holds expire, in case Android never sent the release). */
   private boolean held() { if (sideHeld && SystemClock.uptimeMillis() - sideAt > 8000) sideHeld = false; return sideHeld; }
+  /** On-screen readout of a raw input, once per distinct input and at most 6 per launch, so it can be screenshotted. */
+  private void diag(String id, String raw, String did) {
+    if (diagView == null || diagCount >= 6 || !diagSeen.add(id)) return;
+    diagCount++;
+    final String t = "WHEEL CHECK " + diagCount + "/6\n" + raw + "\n-> " + did;
+    ui.post(() -> { diagView.setText(t); diagView.setVisibility(View.VISIBLE); ui.removeCallbacks(diagHide); ui.postDelayed(diagHide, 6000); });
+  }
+  private static String keyRaw(KeyEvent e) {
+    InputDevice dv = e.getDevice();
+    return KeyEvent.keyCodeToString(e.getKeyCode()).replace("KEYCODE_", "") + " code " + e.getKeyCode() + " scan " + e.getScanCode()
+        + "\nsrc " + sourceName(e.getSource()) + " dev " + (dv != null ? dv.getName() : "?") + (e.getFlags() != 0 ? " flags 0x" + Integer.toHexString(e.getFlags()) : "");
+  }
   private long lastSeen;
   private void seen(String what, String src) {
     long t = SystemClock.uptimeMillis(); if (t - lastSeen < 60) return; lastSeen = t;

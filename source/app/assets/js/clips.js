@@ -1,4 +1,4 @@
-/* Clips: grab audio the app is playing (wheel = record), import files, trim with the wheel,
+/* Clips: grab audio the app is playing (tap to record / stop), import files, trim with the wheel,
    send to the KO II, pack 4 clips into an SP-1 stem file, and receive iPad audio over Ableton Link Audio. */
 (() => {
   const {$, h, store, clamp, on} = App;
@@ -25,7 +25,7 @@
     h('details', {}, h('summary', {}, 'How grabbing works'),
       h('ol', {}, h('li', {}, 'Arm it once. Android asks to let EP Pocket record; only EP Pocket\'s own sound is captured.'),
         h('li', {}, 'Play something here: the YouTube browser, the Find player, a Link Audio stream.'),
-        h('li', {}, 'Turn the scroll wheel to start recording, turn it again to stop. The red REC badge shows the time.'),
+        h('li', {}, 'Tap ● Record now to start, and tap the red REC badge (or ■ Stop recording) to stop. The badge shows the time.'),
         h('li', {}, 'In the YouTube browser the ● Clip button does the same. Clips are 48 kHz stereo WAVs, up to 5 minutes.'))),
     h('h3', {}, 'Monitor the K.O. II'), monBox,
     h('h3', {}, 'Clips'), list,
@@ -40,15 +40,15 @@
   function drawArm() {
     armBtn.classList.toggle('on', state === 'rec');
     armBtn.classList.toggle('arm', state === 'armed');
-    armBtn.textContent = state === 'rec' ? '■ Stop recording' : state === 'armed' ? '◉ Armed · wheel records' : '● Arm clip grab';
+    armBtn.textContent = state === 'rec' ? '■ Stop recording' : state === 'armed' ? '● Record now' : '● Arm clip grab';
   }
   armBtn.onclick = () => {
     if (!N?.clipArm) return App.toast('Clip grab works in the R1 app');
-    if (state === 'rec') N.clipToggle(); else N.clipArm(state !== 'armed');
+    if (state === 'rec' || state === 'armed') N.clipToggle(); else N.clipArm(true);
   };
   window.__clip = (ev, a, b) => {
-    if (ev === 'ready') { state = 'armed'; say('Armed. Turn the wheel to start; turn it again to stop.') }
-    else if (ev === 'disarmed') { state = 'ready'; say('Disarmed. The wheel is back to normal.') }
+    if (ev === 'ready') { state = 'armed'; say('Ready. Tap ● Record now to start; tap REC to stop.') }
+    else if (ev === 'disarmed') { state = 'ready'; say('Clip grab is off.') }
     else if (ev === 'off') { state = 'off'; say('Capture was switched off.') }
     else if (ev === 'error') { state = N.clipState(); say(a || 'Something went wrong', 1) }
     else if (ev === 'rec') { state = 'rec'; say('Recording…') }
@@ -66,7 +66,7 @@
   function drawList() {
     load();
     list.replaceChildren(...(clips.length ? clips.map(c => h('button', {class: 'hit', onclick: () => edit(c.name)}, c.name.replace(/\.wav$/i, ''),
-      h('small', {}, (c.sec != null ? fmt(c.sec) : '?') + ' · ' + (c.ch === 2 ? 'stereo' : c.ch === 1 ? 'mono' : '') + (c.rate ? ' ' + c.rate / 1000 + ' kHz' : '')))) : [h('p', {class: 'lbl'}, 'No clips yet. Arm, play something, and turn the wheel.')]));
+      h('small', {}, (c.sec != null ? fmt(c.sec) : '?') + ' · ' + (c.ch === 2 ? 'stereo' : c.ch === 1 ? 'mono' : '') + (c.rate ? ' ' + c.rate / 1000 + ' kHz' : '')))) : [h('p', {class: 'lbl'}, 'No clips yet. Arm, play something, and tap Record now.')]));
     drawSp();
   }
   const url = n => '/clips/' + encodeURIComponent(n);

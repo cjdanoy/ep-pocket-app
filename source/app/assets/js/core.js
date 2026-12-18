@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.11.0';
+  const VERSION = '2.11.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -52,21 +52,23 @@ window.App = (() => {
     if (side.down && performance.now() - side.down > 8000) side.down = 0;     // a hold that never got its release
     if (side.down) { side.usedWheel = true; lastWheel = 'scenes'; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
-    const wm = store.get('wheelNav', true);
+    const wm = wheelMode();
     if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
     if (wm === true && $('sheet').hidden) { lastWheel = 'screens'; return navTab(d) }
     lastWheel = wheels[tab] ? 'this screen' : 'nothing on this screen'; wheels[tab]?.(d);
   };
   let lastWheel = '';
+  /** The wheel setting, tolerating the string forms an old build or a select may have stored. */
+  function wheelMode() { const v = store.get('wheelNav', true); return v === 'true' || v == null ? true : v === 'false' ? false : v }
   // The wheel may also arrive as ordinary scroll events in the page (some Android builds): treat those the same.
   let wAcc = 0, wT = 0;
   addEventListener('wheel', e => {
-    const wm = store.get('wheelNav', true); if (wm === 'volume' && !side.down) return;
+    const wm = wheelMode(); if (wm === 'volume' && !side.down) return;
     if (e.target.closest?.('.stlist,.sh,#snDig,.eLanes')) return;
     e.preventDefault(); wAcc += e.deltaY; const t = performance.now();
     if (Math.abs(wAcc) >= 40 || t - wT > 250) { if (wAcc) __wheel(wAcc < 0 ? 1 : -1); wAcc = 0; wT = t }
   }, {passive: false});
-  window.__wheelSeen = (what, src) => setTimeout(() => { const el = $('wheelSeen'); if (el) el.textContent = 'Last: ' + what + ' [' + src + '] → ' + (store.get('wheelNav', true) === 'volume' && /VOLUME/.test(what) && !side.down ? 'R1 volume' : lastWheel || '…') }, 80);
+  window.__wheelSeen = (what, src) => setTimeout(() => { const el = $('wheelSeen'); if (el) el.textContent = 'Last: ' + what + ' [' + src + '] → ' + (wheelMode() === 'volume' && /VOLUME/.test(what) && !side.down ? 'R1 volume' : lastWheel || '…') }, 80);
   /* Hold-and-slide dial: hold an element, then slide up/down without lifting to change a value. */
   function holdDial(el, cfg, holdMs = 380) {
     let t = 0, st = null;
@@ -101,7 +103,7 @@ window.App = (() => {
   let swallow = false;
   let scT = 0;
   function sceneWheel(d) { const now = performance.now(); if (now - scT < 150) return; scT = now; if (App.Scenes) App.Scenes.step(d > 0 ? 1 : -1); else toast('No scenes saved yet', 900) }
-  const syncWheel = () => N?.wheelVolume?.(store.get('wheelNav', true) === 'volume');
+  const syncWheel = () => N?.wheelVolume?.(wheelMode() === 'volume');
   let navT = 0;
   function navTab(d) {
     const now = performance.now(); if (now - navT < 120) return; navT = now;
@@ -125,7 +127,7 @@ window.App = (() => {
       case 'monrec': App.Clips?.monRec?.(); break;
       case 'next': navTab(1); break;
       case 'prev': navTab(-1); break;
-      case 'wheelmode': { const order = ['volume', false, true], v = order[(order.indexOf(store.get('wheelNav', true)) + 1) % 3]; store.set('wheelNav', v); syncWheel(); say(v === 'volume' ? 'Wheel: R1 volume' : v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
+      case 'wheelmode': { const order = ['volume', false, true], v = order[(order.indexOf(wheelMode()) + 1) % 3]; store.set('wheelNav', v); syncWheel(); say(v === 'volume' ? 'Wheel: R1 volume' : v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
       case 'hold': $('cHold')?.click(); say('Hold ' + ($('cHold')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'arp': $('cArp')?.click(); say('Arp ' + ($('cArp')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'tap': $('tap')?.click(); say('Tap · ' + Clock.bpm + ' BPM'); break;
@@ -201,12 +203,13 @@ window.App = (() => {
   function light(n, onn) { emit('light', [n, onn]) }
   function noteOn(id, n, vel, ch, delay = 0) {
     if (n < 0 || n > 127) return;
-    noteOff(id, delay); held.set(id, [n, ch]);
+    noteOff(id, delay); held.set(id, [n, ch, performance.now() + delay]);
     send([0x90 | ch, n, clamp(vel | 0, 1, 127)], delay); if (!delay) light(n, true);
   }
   function noteOff(id, delay = 0) {
     const h = held.get(id); if (!h) return; held.delete(id);
-    send([0x80 | h[1], h[0], 0], delay); if (!delay) light(h[0], false);
+    delay = Math.max(delay, h[2] - performance.now() + 2);              // a strummed note-on still waiting must not land after its note-off
+    send([0x80 | h[1], h[0], 0], delay); light(h[0], false);
   }
   function allOff() { for (const id of [...held.keys()]) noteOff(id); emit('alloff') }
   /** One-shot note with a scheduled release (for the sequencer and strums). */
