@@ -46,7 +46,7 @@
     h('h3', {}, 'R1 buttons'),
     h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens (Chords → Pads → Seq …)'], ['volume', 'R1 volume'], [false, 'Controls the screen you\'re on'], ['mod', 'Mod wheel (for the mod matrix)']], true)),
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
-    h('p', {class: 'lbl'}, 'Hold the side button and turn the wheel to change scenes. Volume is left alone while you do, and a plain press still goes back.'),
+    h('p', {class: 'lbl'}, 'Scenes: keep a finger on the bottom bar and turn the wheel. (Holding the R1 side button does the same only if R1-Muse\'s "Side button controls" accessibility service is off; with it on, Muse keeps that button.)'),
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
     h('label', {}, 'Keyboard style', (() => { const k = h('select', {}, h('option', {value: 'tiles'}, 'Tiles (colour per note)'), h('option', {value: 'ring'}, 'Ring (circle of fifths)'), h('option', {value: 'piano'}, 'Piano')); k.value = App.Chord.settings.keys || 'tiles'; k.onchange = () => App.Chord.setKeys(k.value); return k })()),

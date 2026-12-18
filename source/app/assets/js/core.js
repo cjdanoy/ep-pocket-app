@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.11.2';
+  const VERSION = '2.11.3';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -118,6 +118,15 @@ window.App = (() => {
   const side = {down: 0, usedWheel: false, fired: false, longT: 0};
   // The R1's side button is BACK: holding it while turning the wheel changes scenes (a plain press still goes back).
   window.__side = ev => { if (ev === 'down') { side.down = performance.now(); side.usedWheel = false } else side.down = 0 };
+  // On-screen stand-in for the side button: keep a finger on the bottom bar and turn the wheel to change scenes.
+  // (With R1-Muse installed, Muse keeps the real side button, and holding it opens Muse.)
+  { let navHeld = false, navT = 0;
+    const nav = $('nav');
+    nav.addEventListener('pointerdown', () => { navT = setTimeout(() => { navHeld = true; side.down = performance.now(); side.usedWheel = false; toast('Turn the wheel: scenes', 900) }, 250) });
+    const up = () => { clearTimeout(navT); if (navHeld) { navHeld = false; side.down = 0 } };
+    nav.addEventListener('pointerup', up); nav.addEventListener('pointercancel', up); nav.addEventListener('pointerleave', up);
+    nav.addEventListener('click', e => { if (side.usedWheel) { e.stopPropagation(); e.preventDefault(); side.usedWheel = false } }, true);
+  }
   function doSide(a) {
     const say = t => toast(t, 900);
     switch (a) {

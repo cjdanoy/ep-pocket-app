@@ -992,7 +992,9 @@ public class MainActivity extends Activity {
       js("window.__recKey&&__recKey(" + JSONObject.quote(KeyEvent.keyCodeToString(k)) + ")");
       return true;
     }
-    boolean sideKey = k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;   // only if someone remapped it
+    // The R1's side button arrives as PAIRING (Muse's key map) when Muse's "Side button controls" service is off,
+    // or as F1/F12/BUTTON_1 with other remaps. With Muse's service on, Muse keeps it and only sends BACK on a tap.
+    boolean sideKey = k == KeyEvent.KEYCODE_PAIRING || k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;
     if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
       int wdd = wheelDir(k);
       diag("KEY " + k, keyRaw(e), sideKey || k == KeyEvent.KEYCODE_BACK ? "side button" : wdd == 0 ? "not the wheel: left to Android"
@@ -1000,7 +1002,11 @@ public class MainActivity extends Activity {
     }
     if (sideKey) {   // the side button (remapped from POWER, see the README): JS decides what it does
       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = sideAt = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
-      else if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")"); }
+      else if (e.getAction() == KeyEvent.ACTION_UP) {
+        sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")");
+        if (!wheelUsed && SystemClock.uptimeMillis() - sideDown < 400) { if (!inYt) js("window.__back?__back():0"); else if (yt.canGoBack()) yt.goBack(); else closeYt(); }   // a plain tap still goes back
+        wheelUsed = false;
+      }
       return true;
     }
     int wd = wheelDir(k);
