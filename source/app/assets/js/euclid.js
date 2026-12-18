@@ -60,6 +60,8 @@
     lanes: [], base: null, sel: 0, param: 'k', user: []
   }, store.get('euclid', {}));
   if (!S.lanes.length) loadPreset(0, false);
+  S.lanes = S.lanes.map(l => Object.assign({on: true, mute: false, solo: false, mut: 0, acc: 0, rat: 0, prob: 100, vel: 100, rate: 6, rot: 0, custom: null, note: null, ch: null, syn: null}, l));
+  if (!S.kit) S.kit = clone(KIT0);
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('euclid', S), 300) };
 
@@ -296,7 +298,8 @@
   let on_ = false;
   on('transport', t => { on_ = t.on; if (!box.hidden) draw(); if (!t.on) for (const c of box.querySelectorAll('.ec.now')) c.classList.remove('now') });
   on('tick', t => {
-    if (!on_ || !S.enabled || S.view !== 'euclid') return;
+    if (!on_ || S.view !== 'euclid') return;
+    if (!S.enabled) { if (!S._warned) { S._warned = true; App.toast('Euclid is switched Off (top right)') } return }
     const rel = t.n - App.Seq.startN; if (rel < 0) return;
     const bar = Math.floor(rel / 96), inFill = S.fill > 0 && bar % S.fill === S.fill - 1;
     if (rel % 96 === 0 && rel > 0) { let ch = false; for (const l of S.lanes) if (l.mut) { const before = JSON.stringify(l); mutate(l); ch = ch || before !== JSON.stringify(l) } if (ch) { save(); if (!box.hidden) draw() } }
@@ -339,6 +342,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, eu, pattern, loadPreset, generate, get active() { return S.view === 'euclid' }};
+  App.Euclid = {S, PRESETS, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
   setView();
 })();

@@ -113,7 +113,11 @@ JNIEXPORT jboolean JNICALL FN(nListen)(JNIEnv* env, jclass, jstring jid) {
   if (c) env->ReleaseStringUTFChars(jid, c);
   if (s.size() != 16) return JNI_FALSE;
   ableton::ChannelId id{};
-  for (size_t i = 0; i < 8; ++i) id[i] = (std::uint8_t)std::stoi(s.substr(i * 2, 2), nullptr, 16);
+  for (size_t i = 0; i < 8; ++i) {
+    unsigned v = 0;
+    if (std::sscanf(s.c_str() + i * 2, "%2x", &v) != 1) return JNI_FALSE;
+    id[i] = (std::uint8_t)v;
+  }
   try {
     gSource.reset(new ableton::LinkAudioSource(*gLink, id, [](ableton::LinkAudioSource::BufferHandle b) {
       if (!b.samples || b.info.numChannels == 0) return;

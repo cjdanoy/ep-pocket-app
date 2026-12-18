@@ -32,6 +32,7 @@ struct Ring {
 };
 
 AAudioStream* gIn = nullptr; AAudioStream* gOut = nullptr;
+std::mutex gM;               // guards start/stop/state against each other
 Ring gMon, gRec;
 std::atomic<bool> gRunning{false}, gDisconnected{false}, gMute{false};
 std::atomic<int> gInCh{2}, gInRate{48000}, gOutRate{48000};
@@ -157,6 +158,7 @@ extern "C" {
 
 // Returns "" or an error message.
 JNIEXPORT jstring JNICALL FN(nStart)(JNIEnv* env, jclass, jint inDev, jint outDev) {
+  std::lock_guard<std::mutex> lk(gM);
   closeAll();
   gDisconnected = false; gUnder = 0; gDrop = 0; gPeak = 0; gFrac = 0;
   std::string err;
@@ -180,6 +182,7 @@ JNIEXPORT jstring JNICALL FN(nStart)(JNIEnv* env, jclass, jint inDev, jint outDe
 }
 
 JNIEXPORT void JNICALL FN(nStop)(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> lk(gM);
   if (gRecOn) { gRecOn = false; if (gRecThread.joinable()) gRecThread.join(); }
   closeAll();
 }
@@ -187,6 +190,7 @@ JNIEXPORT void JNICALL FN(nStop)(JNIEnv*, jclass) {
 JNIEXPORT void JNICALL FN(nMute)(JNIEnv*, jclass, jboolean m) { gMute = m; }
 
 JNIEXPORT jboolean JNICALL FN(nRecStart)(JNIEnv* env, jclass, jstring path) {
+  std::lock_guard<std::mutex> lk(gM);
   if (!gRunning || gRecOn) return JNI_FALSE;
   if (gRecThread.joinable()) gRecThread.join();
   gRec.r.store(gRec.w.load());
@@ -197,6 +201,7 @@ JNIEXPORT jboolean JNICALL FN(nRecStart)(JNIEnv* env, jclass, jstring path) {
 
 // Returns the frames recorded (0 = nothing).
 JNIEXPORT jlong JNICALL FN(nRecStop)(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> lk(gM);
   if (!gRecOn) return 0;
   gRecOn = false; if (gRecThread.joinable()) gRecThread.join();
   return gRecFrames.load();
@@ -204,6 +209,7 @@ JNIEXPORT jlong JNICALL FN(nRecStop)(JNIEnv*, jclass) {
 
 // {"on":..,"inRate":..,"outRate":..,"inCh":..,"latencyMs":..,"peak":..,"under":..,"drop":..,"disc":..,"rec":..,"recSec":..}
 JNIEXPORT jstring JNICALL FN(nState)(JNIEnv* env, jclass) {
+  std::lock_guard<std::mutex> lk(gM);
   double lat = 0;
   if (gIn && gOut) {
     int inBuf = AAudioStream_getBufferSizeInFrames(gIn), outBuf = AAudioStream_getBufferSizeInFrames(gOut);

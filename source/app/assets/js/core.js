@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.5.1';
+  const VERSION = '2.6.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -45,7 +45,51 @@ window.App = (() => {
     for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === t);
     shows[t]?.();
   }
-  window.__wheel = d => { if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d); wheels[tab]?.(d) };
+  window.__wheel = d => {
+    if (side.down) { side.usedWheel = true; return navTab(d) }               // side button held + wheel: change screens
+    if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
+    if (store.get('wheelNav', false) && $('sheet').hidden) return navTab(d);
+    wheels[tab]?.(d);
+  };
+  let navT = 0;
+  function navTab(d) {
+    const now = performance.now(); if (now - navT < 120) return; navT = now;
+    const ks = Object.keys(TABS), i = ks.indexOf(tab);
+    show(ks[(i + (d > 0 ? 1 : -1) + ks.length) % ks.length]);
+    toast(TABS[tab], 600);
+  }
+  /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
+  const SIDE = {seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
+    next: 'Next screen', prev: 'Previous screen', wheelmode: 'Flip the wheel: screen control ↔ change screens', hold: 'Chord hold on / off', arp: 'Arp on / off',
+    tap: 'Tap tempo', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
+  const side = {down: 0, usedWheel: false, fired: false, longT: 0};
+  window.__side = ev => {
+    if (ev === 'down') {
+      side.down = performance.now(); side.usedWheel = false; side.fired = false; clearTimeout(side.longT);
+      side.longT = setTimeout(() => { if (!side.usedWheel) { side.fired = true; doSide(store.get('side.long', 'wheelmode')) } }, 550);
+    } else {
+      clearTimeout(side.longT); side.down = 0;
+      if (!side.fired && !side.usedWheel) doSide(store.get('side.short', 'seq'));
+    }
+  };
+  function doSide(a) {
+    const say = t => toast(t, 900);
+    switch (a) {
+      case 'seq': App.Seq?.play(); setTimeout(() => say(App.Seq?.playing ? '▶ Playing' : '■ Stopped'), 80); break;
+      case 'link': if (Clock.src === 'link') { Clock.play(!Clock.run); say(Clock.run ? '■ Stop everyone' : '▶ Start everyone') } else say('Clock isn\'t on Ableton Link'); break;
+      case 'rec': if (!N?.clipState) return say('Works in the R1 app'); { const st = N.clipState(); if (st === 'armed' || st === 'rec') N.clipToggle(); else N.clipArm(true) } break;
+      case 'monrec': App.Clips?.monRec?.(); break;
+      case 'next': navTab(1); break;
+      case 'prev': navTab(-1); break;
+      case 'wheelmode': { const v = !store.get('wheelNav', false); store.set('wheelNav', v); say(v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
+      case 'hold': $('cHold')?.click(); say('Hold ' + ($('cHold')?.classList.contains('on') ? 'on' : 'off')); break;
+      case 'arp': $('cArp')?.click(); say('Arp ' + ($('cArp')?.classList.contains('on') ? 'on' : 'off')); break;
+      case 'tap': $('tap')?.click(); say('Tap · ' + Clock.bpm + ' BPM'); break;
+      case 'groove': App.Euclid?.generate(); break;
+      case 'mutate': App.Euclid?.mutateAll?.(); say('Mutated'); break;
+      case 'panic': panic(); say('All notes off'); break;
+    }
+  }
   addEventListener('keydown', e => {
     if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
     const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
@@ -258,7 +302,8 @@ window.App = (() => {
   let soft = store.get('rotSoft', false), softR = store.get('rotSoftR', 0);
   function applySoft() {
     const b = document.body, r = soft ? softR & 3 : 0;
-    if (!r) { b.style.cssText = ''; document.documentElement.classList.remove('softrot'); return }
+    const de = document.documentElement;
+    if (!r) { b.style.cssText = ''; de.classList.remove('softrot', 'land'); de.style.setProperty('--vh', innerHeight / 100 + 'px'); return }
     const W = innerWidth, H = innerHeight, side = r % 2 === 1;
     document.documentElement.classList.toggle('softrot', true);
     b.style.position = 'fixed'; b.style.left = '0'; b.style.top = '0';
@@ -266,6 +311,7 @@ window.App = (() => {
     b.style.transformOrigin = '0 0';
     b.style.transform = r === 1 ? `translate(${W}px,0) rotate(90deg)` : r === 2 ? `translate(${W}px,${H}px) rotate(180deg)` : `translate(0,${H}px) rotate(-90deg)`;
     document.documentElement.classList.toggle('land', side);
+    de.style.setProperty('--vh', (side ? W : H) / 100 + 'px');
   }
   function rotate() {
     if (!N?.rotate) return toast('Rotation works in the R1 app');
@@ -302,5 +348,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out }, get native() { return N },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
 })();

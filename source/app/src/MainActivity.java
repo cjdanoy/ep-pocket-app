@@ -26,6 +26,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
   private volatile Clips.Rec rec;
   private boolean armed, wantArm, keyLog, learnKey;
   private int recKey;
+  private long sideDown;
   private long lastToggle;
   private TextView recView;
   private Button clipBtn;
@@ -648,6 +650,8 @@ public class MainActivity extends Activity {
       if (in == null || !in.exists()) return "That clip is gone";
       if (!Stems.AVAILABLE) return "This build has no stem splitter";
       if (!stems.haveModel()) return "Download the stem model first";
+      long[] wi = Clips.info(in);
+      if (wi != null && wi[0] > 0 && wi[3] / (2.0 * wi[1] * wi[0]) > 240) return "Clips over 4 minutes are too big for the R1's memory. Trim it first.";
       String base = clip.replaceAll("(?i)\\.wav$", "");
       File out = new File(clips.dir, base);
       for (int i = 2; new File(clips.dir, out.getName() + "-drums.wav").exists(); i++) out = new File(clips.dir, base + "-" + i);
@@ -803,7 +807,11 @@ public class MainActivity extends Activity {
       js("window.__recKey&&__recKey(" + JSONObject.quote(KeyEvent.keyCodeToString(k)) + ")");
       return true;
     }
-    if (recKey != 0 && k == recKey) { if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { if (armed || rec != null) toggleRec(); else setArm(true); } return true; }
+    if (recKey != 0 && k == recKey) {   // the learned side button: JS decides what it does
+      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideDown = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
+      else if (e.getAction() == KeyEvent.ACTION_UP) js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")");
+      return true;
+    }
     if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
     if (k == KeyEvent.KEYCODE_BACK) {
       if (e.getAction() == KeyEvent.ACTION_UP) {

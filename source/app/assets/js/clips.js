@@ -424,6 +424,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();

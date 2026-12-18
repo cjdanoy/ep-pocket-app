@@ -44,28 +44,40 @@
         h('li', {}, 'Tap the R1 to connect. Anything the iPad sends now plays the EP, and the EP\'s notes and clock go back to the iPad.'),
         h('li', {}, 'Not every phone chip can act as a Bluetooth MIDI device. If the R1\'s can\'t, this will say so.'))),
     h('h3', {}, 'R1 buttons'),
-    h('div', {class: 'row'}, h('button', {id: 'klog'}, 'Show button codes'), h('button', {id: 'rkey'}, 'Learn a record button')),
+    h('label', {}, 'Scroll wheel', selStore('wheelNav', [[false, 'Controls the screen you\'re on'], [true, 'Switches screens (Chords → Pads → …)']], false)),
+    h('p', {class: 'lbl'}, 'Hold the side button and turn the wheel to switch screens any time.'),
+    h('div', {class: 'row'}, h('button', {id: 'rkey'}, 'Learn the side button'), h('button', {id: 'klog', class: 'nf'}, 'Codes')),
     h('div', {class: 'lbl', id: 'rkeyT'}),
+    h('label', {}, 'Side button: press', selStore('side.short', Object.entries(App.SIDE), 'seq')),
+    h('label', {}, 'Side button: hold', selStore('side.long', Object.entries(App.SIDE), 'wheelmode')),
     h('pre', {id: 'klogT', class: 'lbl', hidden: true, style: 'white-space:pre-wrap;max-height:30vh;overflow:auto;margin:4px 0'}),
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
+    h('label', {}, 'Keyboard style', (() => { const k = h('select', {}, h('option', {value: 'tiles'}, 'Tiles (colour per note)'), h('option', {value: 'ring'}, 'Ring (circle of fifths)'), h('option', {value: 'piano'}, 'Piano')); k.value = App.Chord.settings.keys || 'tiles'; k.onchange = () => App.Chord.setKeys(k.value); return k })()),
     h('label', {}, 'How to rotate', (() => { const sl = h('select', {}, h('option', {value: 'system'}, 'Android rotates the screen'), h('option', {value: 'app'}, 'Rotate inside the app (always works)')); sl.value = App.rotSoft ? 'app' : 'system'; sl.onchange = () => App.setRotMode(sl.value); return sl })()),
     h('h3', {}, 'About'),
     h('p', {class: 'lbl'}, 'EP Pocket ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
   );
 
   let klog = false; const klines = [];
-  const drawKey = () => { const k = N?.recKey?.() || ''; $('rkeyT').textContent = k ? 'Record button: ' + k.replace('KEYCODE_', '') + ' ' : 'The scroll wheel records when clip grab is armed.'; if (k) $('rkeyT').append(h('button', {class: 'nf', onclick: () => { N.clearRecKey(); drawKey() }}, 'Clear')) };
+  const drawKey = () => { const k = N?.recKey?.() || ''; $('rkeyT').textContent = k ? 'Side button: ' + k.replace('KEYCODE_', '') + ' ' : 'Not learned yet: tap Learn, then press the side button once.'; if (k) $('rkeyT').append(h('button', {class: 'nf', onclick: () => { N.clearRecKey(); drawKey() }}, 'Clear')) };
   $('klog').onclick = () => {
     if (!N?.keyLog) return App.toast('Works in the R1 app');
     klog = !klog; N.keyLog(klog); $('klogT').hidden = !klog; $('klog').textContent = klog ? 'Stop showing codes' : 'Show button codes';
     if (klog) $('klogT').textContent = 'Press buttons and turn the wheel…';
   };
   window.__key = (t, kind, src) => { if (!klog) return; klines.unshift(t + '  [' + src + ']'); klines.length = Math.min(klines.length, 30); $('klogT').textContent = klines.join('\n') };
-  $('rkey').onclick = () => { if (!N?.learnRecKey) return App.toast('Works in the R1 app'); N.learnRecKey(); $('rkeyT').textContent = 'Press the button you want to start and stop clips…' };
-  window.__recKey = k => { App.toast('Record button: ' + k.replace('KEYCODE_', '')); drawKey() };
+  $('rkey').onclick = () => { if (!N?.learnRecKey) return App.toast('Works in the R1 app'); N.learnRecKey(); $('rkeyT').textContent = 'Press the side button now…' };
+  window.__recKey = k => { App.toast('Side button learned: ' + k.replace('KEYCODE_', '')); drawKey() };
   drawKey();
 
+  function selStore(key, opts, def) {
+    const sl = h('select', {}, ...opts.map(([v, t]) => h('option', {value: String(v)}, t)));
+    sl.value = String(store.get(key, def));
+    sl.onchange = () => { const v = sl.value === 'true' ? true : sl.value === 'false' ? false : sl.value; store.set(key, v) };
+    on('wheelmode', v => { if (key === 'wheelNav') sl.value = String(v) });
+    return sl;
+  }
   function setBpm(v) { Clock.setBpm(v); bpm.value = Clock.bpm }
   bpm.onchange = () => setBpm(+bpm.value || 120);
   let taps = [];
@@ -93,6 +105,7 @@
       else if (!Clock.sendOut) { Clock.sendOut = true; sendOut.checked = true; store.set('clockOut', true) }
     } else Clock.src = b.dataset.s;
     store.set('clockSrc', Clock.src); emit('clocksrc'); drawClock();
+    if (Clock.src === 'int' && Clock.users.size && !Clock.run) Clock.start();
   };
   lkOff.oninput = () => { Clock.link.offset = +lkOff.value; store.set('linkOffset', Clock.link.offset); drawClock() };
   on('linkpeers', () => { if (App.tab === 'more') drawClock() });

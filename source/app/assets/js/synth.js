@@ -261,7 +261,10 @@
 
   /* ================= live playing ================= */
   const S = Object.assign({cur: 0, user: [], patch: null, sec: 'osc', focus: null, oct: 4, vel: 100}, store.get('synth', {}));
-  if (!S.patch) S.patch = JSON.parse(JSON.stringify(PRESETS[0]));
+  const fix = p => { try { return merge(p && p.kind === 'drum' ? DRUM : SYN, p || {}) } catch { return SYN() } };
+  S.patch = S.patch ? fix(S.patch) : JSON.parse(JSON.stringify(PRESETS[0]));
+  S.user = (S.user || []).map(fix);
+  for (const p of [S.patch, ...S.user]) if (p.kind !== 'drum') { while (p.osc.length < 3) p.osc.push({on: 0, wave: 'sine', oct: 0, semi: 0, fine: 0, level: .5}); while (p.lfo.length < 2) p.lfo.push({wave: 'sine', rate: 1, dest: 'off', amt: 0}) }
   let saveT = 0;
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('synth', S), 300) };
   let live = null, liveSig = '';

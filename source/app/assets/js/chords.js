@@ -20,6 +20,8 @@
     mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
+  if (!SCALES[S.scale]) S.scale = 'Major';
+  if (!['tiles', 'ring', 'piano'].includes(S.keys)) S.keys = 'tiles';
 
   /* ---------- engine ---------- */
   const inScale = (pc, key, sc) => SCALES[sc].includes(((pc - key) % 12 + 12) % 12);
@@ -353,8 +355,11 @@
     const t = performance.now(); if (t - lastMo < 40) return; lastMo = t;
     motion({b: e.beta || 0, g: e.gamma || 0, a: e.alpha});
   }
-  addEventListener('deviceorientationabsolute', onOri);
-  addEventListener('deviceorientation', e => { if (!('ondeviceorientationabsolute' in window)) onOri(e) });
+  // Use whichever orientation event actually carries tilt data (the absolute one is empty without a compass).
+  let oriSrc = null;
+  const pickOri = kind => e => { if (e.beta == null && e.gamma == null) return; if (oriSrc && oriSrc !== kind) return; oriSrc = kind; onOri(e) };
+  addEventListener('deviceorientation', pickOri('rel'));
+  addEventListener('deviceorientationabsolute', e => { if (oriSrc === 'rel') return; if (e.beta == null) return; pickOri('abs')(e) });
   let lastTwist = 0;
   addEventListener('devicemotion', e => {
     if (S.mTwist === 'off' || App.tab !== 'chords') return;
@@ -439,6 +444,7 @@
   /* ---------- outside notes (iPad) and the sequencer ---------- */
   App.Chord = {
     NN, SCALES, QUALS, build, settings: S,
+    setKeys(k) { S.keys = k; save(); layoutKeys(); markKeys(); App.Synth?.draw?.() },
     /** Play a stored chord step from the sequencer. */
     play(step, delay, lenMs, prevRef) {
       const o = Object.assign({}, S, {oct: step.oct ?? S.oct});

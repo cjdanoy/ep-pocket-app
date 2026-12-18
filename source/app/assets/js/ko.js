@@ -257,6 +257,7 @@
   }
   async function doUpload(id, slot) {
     try {
+      slots = null; await read(); if (!slots) return;
       if (slots?.some(x => x.id === slot)) await safety(slot);
       msg('Sending "' + Lib.name(id) + '" to slot ' + slot + '…');
       await libToSlot(id, slot, prog);
@@ -310,7 +311,7 @@
   /** Send many sounds: each to its bank (auto) or all to one bank, into empty slots. */
   async function uploadMany(ids, bankChoice = 'auto', after) {
     App.show('ko');
-    if (!slots) await read(); if (!slots) return;
+    slots = null; await read(); if (!slots) return;            // fresh list so 'empty' really means empty
     const taken = new Set(), plan = [];
     for (const id of ids) {
       const bi = bankChoice === 'auto' ? guessBank(Lib.name(id)) : +bankChoice;
