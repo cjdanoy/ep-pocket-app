@@ -265,7 +265,10 @@
       ...L.map(s => h('button', {class: 'hit', onclick: () => { App.closeSheet(); doUpload(s.id, slot) }}, s.name, h('small', {}, s.dur.toFixed(2) + ' s')))
     ));
   }
+  let busyUp = false;
   async function doUpload(id, slot) {
+    if (busyUp) return App.toast('An upload is already running');
+    busyUp = true;
     try {
       slots = null; await read(); if (!slots) return;
       backedUp.length = 0;
@@ -277,7 +280,7 @@
       if (slots) { slots = slots.filter(x => x.id !== slot); slots.push(entry); slots.sort((a, b) => a.id - b.id) }
       msg('Done. Slot ' + slot + ' is "' + entry.name + '".' + (backedUp.length ? ' The old sound is backed up in Sounds → Saved.' : ' It was empty, so nothing needed backing up.'));
       draw();
-    } catch (e) { fail(e) }
+    } catch (e) { fail(e) } finally { busyUp = false }
   }
   /** From Sounds → Saved: choose a slot for this sound. */
   async function uploadFromLib(id) {
@@ -320,6 +323,11 @@
   }
   /** Send many sounds: each to its bank (auto) or all to one bank, into empty slots. */
   async function uploadMany(ids, bankChoice = 'auto', after) {
+    if (busyUp) return App.toast('An upload is already running');
+    busyUp = true;
+    try { await uploadManyInner(ids, bankChoice, after) } finally { busyUp = false }
+  }
+  async function uploadManyInner(ids, bankChoice, after) {
     App.show('ko');
     slots = null; await read(); if (!slots) return;            // fresh list so 'empty' really means empty
     const taken = new Set(), plan = [];

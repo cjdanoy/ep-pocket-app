@@ -94,7 +94,7 @@
     if (nx !== x) App.cc(12, x = nx, S.ch); if (ny !== y) App.cc(13, y = ny, S.ch);
     $('dot').style.left = x / 1.27 + '%'; $('dot').style.top = 100 - y / 1.27 + '%'; $('xyv').textContent = `X ${x}   Y ${y}`;
   }
-  const mv = e => { const r = $('xy').getBoundingClientRect(); fx((e.clientX - r.left) / r.width * 127, (1 - (e.clientY - r.top) / r.height) * 127) };
+  const mv = e => { const p = App.localPt(e, $('xy')); fx(p.x * 127, (1 - p.y) * 127) };
   $('xy').onpointerdown = e => { try { $('xy').setPointerCapture(e.pointerId) } catch {} mv(e) };
   $('xy').onpointermove = e => { if (e.buttons) mv(e) };
 

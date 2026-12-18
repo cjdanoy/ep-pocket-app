@@ -323,3 +323,4 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 /* waveform canvas stays pixelated */
 canvas{image-rendering:pixelated}
 header b{font-size:13px}.conn{font-size:10px;letter-spacing:0}header small{font-size:8px}
+:focus-visible{outline-offset:-3px}

@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.7.0';
+  const VERSION = '2.7.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -10,6 +10,7 @@ window.App = (() => {
   };
   const subs = {};
   const on = (e, f) => (subs[e] = subs[e] || []).push(f);
+  const onFirst = (e, f) => (subs[e] = subs[e] || []).unshift(f);   // runs before everyone else
   const emit = (e, x) => { for (const f of subs[e] || []) try { f(x) } catch (err) { console.error(e, err) } };
   const N = window.EPNative || null;
   const hex = a => Array.from(a, b => (b & 255).toString(16).padStart(2, '0')).join('');
@@ -326,6 +327,13 @@ window.App = (() => {
       applySoft(); toast('Rotating inside the app (this R1 ignores Android rotation)', 3000);
     }, 1500);
   }
+  /** Where a pointer is inside an element, 0..1 on the element's own axes, even when the app is rotated in software. */
+  function localPt(ev, el) {
+    const r = el.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    const rot = soft ? softR & 3 : 0;
+    const p = rot === 1 ? {x: fy, y: 1 - fx} : rot === 2 ? {x: 1 - fx, y: 1 - fy} : rot === 3 ? {x: 1 - fy, y: fx} : {x: fx, y: fy};
+    return {x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y))};
+  }
   function setRotMode(m) { soft = m === 'app'; store.set('rotSoft', soft); if (!soft) softR = 0; applySoft() }
 
   function boot() {
@@ -350,5 +358,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out }, get native() { return N },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
 })();

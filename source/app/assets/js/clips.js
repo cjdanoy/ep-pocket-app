@@ -153,7 +153,7 @@
     const setH = () => { hb.textContent = E.h === 'a' ? 'Wheel: start' : 'Wheel: end'; draw() };
     hb.onclick = () => { E.h = E.h === 'a' ? 'b' : 'a'; setH() };
     E.cv = cv; E.info = info; peaks(); setH();
-    const pos = ev => { const r = cv.getBoundingClientRect(); return clamp(Math.round((ev.clientX - r.left) / r.width * E.ab.length), 0, E.ab.length) };
+    const pos = ev => clamp(Math.round(App.localPt(ev, cv).x * E.ab.length), 0, E.ab.length);
     cv.onpointerdown = ev => { try { cv.setPointerCapture(ev.pointerId) } catch {} const p = pos(ev); E.h = Math.abs(p - E.a) < Math.abs(p - E.b) ? 'a' : 'b'; move(p); setH() };
     cv.onpointermove = ev => { if (ev.buttons) move(pos(ev)) };
     // Wheel: 10 ms per tick, faster when spun quickly.

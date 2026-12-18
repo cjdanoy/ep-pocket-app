@@ -26,7 +26,7 @@
     if (s.view && s.view !== App.Euclid.S.view) $('eView')?.querySelector(`[data-v="${s.view}"]`)?.click();
     App.Seq.cur = s.pat ?? 0;
     if (s.synth) App.Synth.setPatch(s.synth);
-    if (s.chords) { Object.assign(App.Chord.settings, s.chords); App.store.set('chords', App.Chord.settings) }
+    if (s.chords) { Object.assign(App.Chord.settings, s.chords); if (!App.Chord.SCALES[App.Chord.settings.scale]) App.Chord.settings.scale = 'Major'; App.store.set('chords', App.Chord.settings); App.Chord.setKeys(App.Chord.settings.keys) }
     if (s.bpm && Clock.src !== 'ext') Clock.setBpm(s.bpm);
     SC.cur = i; pending = -1; save(); draw();
     App.toast('Scene ' + (i + 1), 700);
@@ -36,10 +36,11 @@
     if (App.Seq.playing) { pending = i; draw(); App.toast('Scene ' + (i + 1) + ' on the next bar', 900) } else apply(i);
   }
   function saveScene(i) { SC.slots[i] = snapshot(); SC.cur = i; save(); draw(); App.toast('Saved scene ' + (i + 1)) }
-  on('tick', t => {
+  // Runs before the sequencers hear this tick, so the bar's downbeat already plays the new scene.
+  App.onFirst('tick', t => {
     if (pending < 0 || !App.Seq.playing) return;
     const rel = t.n - App.Seq.startN;
-    if (rel > 0 && rel % 96 === 0) { const i = pending; setTimeout(() => apply(i), Math.max(0, t.delay - 5)) ; pending = -1 }
+    if (rel > 0 && rel % 96 === 0) apply(pending);
   });
   on('transport', t => { if (!t.on && pending >= 0) apply(pending) });
 
@@ -63,7 +64,7 @@
 
   App.Scenes = {
     step(d) { const full = SC.slots.map((s, i) => s ? i : -1).filter(i => i >= 0); if (!full.length) return App.toast('No scenes saved yet');
-      const k = full.indexOf(SC.cur); recall(full[((k < 0 ? (d > 0 ? -1 : 0) : k) + d + full.length) % full.length]) },
+      const k = full.indexOf(pending >= 0 ? pending : SC.cur); recall(full[((k < 0 ? (d > 0 ? -1 : 0) : k) + d + full.length) % full.length]) },
     save: saveScene, recall
   };
   draw();

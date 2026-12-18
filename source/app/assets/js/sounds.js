@@ -181,7 +181,7 @@
     const setH = () => { hb.textContent = E.h === 'a' ? 'Wheel: start' : 'Wheel: end'; drawWave() };
     hb.onclick = () => { E.h = E.h === 'a' ? 'b' : 'a'; setH() };
     E.cv = cv; E.info = info; setH();
-    const pos = ev => { const r = cv.getBoundingClientRect(); return clamp(Math.round((ev.clientX - r.left) / r.width * E.pcm.length), 0, E.pcm.length) };
+    const pos = ev => clamp(Math.round(App.localPt(ev, cv).x * E.pcm.length), 0, E.pcm.length);
     cv.onpointerdown = ev => { try { cv.setPointerCapture(ev.pointerId) } catch {} const p = pos(ev); E.h = Math.abs(p - E.a) < Math.abs(p - E.b) ? 'a' : 'b'; move(p); setH() };
     cv.onpointermove = ev => { if (ev.buttons) move(pos(ev)) };
     App.wheels.sheet = d => { if (!E) return; const step = Math.max(1, Math.round(Lib.RATE * 0.005)); move((E.h === 'a' ? E.a : E.b) + d * step) };

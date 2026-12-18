@@ -15,7 +15,7 @@
   function chordFor(l, rel, hitN) {
     const C = App.Chord, cs = C.settings;
     if (!l.chord || l.chord.src === 'last') return App.Seq.lastChord || {root: cs.key, quals: [], oct: cs.oct};
-    const sc = C.SCALES[cs.scale];
+    const sc = C.SCALES[cs.scale] || C.SCALES.Major;
     let deg;
     if (l.chord.src === 'rand') deg = Math.floor(Math.random() * sc.length);
     else { const prog = l.chord.src.split(' ').map(Number), i = l.chord.adv === 'hit' ? hitN : Math.floor(rel / 96); deg = prog[i % prog.length] }
@@ -324,7 +324,7 @@
 
   /* ---------- playback ---------- */
   let on_ = false;
-  on('transport', t => { on_ = t.on; if (!box.hidden) draw(); if (!t.on) for (const c of box.querySelectorAll('.ec.now')) c.classList.remove('now') });
+  on('transport', t => { on_ = t.on; if (t.on) for (const l of S.lanes) l._hits = 0; if (!box.hidden) draw(); if (!t.on) for (const c of box.querySelectorAll('.ec.now')) c.classList.remove('now') });
   on('tick', t => {
     if (!on_ || S.view !== 'euclid') return;
     if (!S.enabled) { if (!S._warned) { S._warned = true; App.toast('Euclid is switched Off (top right)') } return }
@@ -378,6 +378,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
+  App.Euclid = {S, PRESETS, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; for (const l of c.lanes) delete l._hits; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
   setView();
 })();
