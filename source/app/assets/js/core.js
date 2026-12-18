@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.10.0';
+  const VERSION = '2.10.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -49,13 +49,24 @@ window.App = (() => {
     shows[t]?.();
   }
   window.__wheel = d => {
-    if (side.down) { side.usedWheel = true; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
+    if (side.down && performance.now() - side.down > 8000) side.down = 0;     // a hold that never got its release
+    if (side.down) { side.usedWheel = true; lastWheel = 'scenes'; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
     const wm = store.get('wheelNav', 'volume');
     if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
-    if (wm === true && $('sheet').hidden) return navTab(d);
-    wheels[tab]?.(d);
+    if (wm === true && $('sheet').hidden) { lastWheel = 'screens'; return navTab(d) }
+    lastWheel = wheels[tab] ? 'this screen' : 'nothing on this screen'; wheels[tab]?.(d);
   };
+  let lastWheel = '';
+  // The wheel may also arrive as ordinary scroll events in the page (some Android builds): treat those the same.
+  let wAcc = 0, wT = 0;
+  addEventListener('wheel', e => {
+    const wm = store.get('wheelNav', 'volume'); if (wm === 'volume' && !side.down) return;
+    if (e.target.closest?.('.stlist,.sh,#snDig,.eLanes')) return;
+    e.preventDefault(); wAcc += e.deltaY; const t = performance.now();
+    if (Math.abs(wAcc) >= 40 || t - wT > 250) { if (wAcc) __wheel(wAcc < 0 ? 1 : -1); wAcc = 0; wT = t }
+  }, {passive: false});
+  window.__wheelSeen = (what, src) => setTimeout(() => { const el = $('wheelSeen'); if (el) el.textContent = 'Last: ' + what + ' [' + src + '] → ' + (store.get('wheelNav', 'volume') === 'volume' && /VOLUME/.test(what) && !side.down ? 'R1 volume' : lastWheel || '…') }, 80);
   /* Hold-and-slide dial: hold an element, then slide up/down without lifting to change a value. */
   function holdDial(el, cfg, holdMs = 380) {
     let t = 0, st = null;

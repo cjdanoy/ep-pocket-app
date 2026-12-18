@@ -945,8 +945,9 @@ public class MainActivity extends Activity {
       float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL), h = e.getAxisValue(MotionEvent.AXIS_HSCROLL), r = e.getAxisValue(MotionEvent.AXIS_SCROLL);
       if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
       if (armed && (v != 0 || r != 0 || h != 0)) { toggleRec(); return true; }
-      float d = r != 0 ? -r : v;
-      if (d != 0 && (sideHeld || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { if (sideHeld) wheelUsed = true; js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
+      float d = r != 0 ? -r : v != 0 ? v : -h;
+      if (d != 0) seen("SCROLL " + (r != 0 ? "rotary" : v != 0 ? "vertical" : "horizontal") + " " + (d > 0 ? "+" : "-"), sourceName(e.getSource()));
+      if (d != 0 && (held() || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { if (held()) wheelUsed = true; js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
     }
     return super.dispatchGenericMotionEvent(e);
   }
@@ -973,17 +974,25 @@ public class MainActivity extends Activity {
       else if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")"); }
       return true;
     }
-    if ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) && !inYt && (sideHeld || !wheelVolume)) {
-      // CipherOS sends the wheel as volume keys. When the page owns the wheel (or the side button is held), volume is left alone.
-      if (sideHeld) wheelUsed = true;
-      if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.__wheel&&__wheel(" + (k == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1) + ")");
+    int wd = wheelDir(k);
+    if (wd != 0 && !(armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN))) {
+      boolean vol = k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN;
+      boolean down = e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_MULTIPLE;
+      if (down) seen(KeyEvent.keyCodeToString(k).replace("KEYCODE_", ""), sourceName(e.getSource()));
+      if (vol && wheelVolume && !held()) return super.dispatchKeyEvent(e);     // wheel = R1 volume
+      if (held()) wheelUsed = true;
+      if (down) {
+        if (inYt && !vol) yt.scrollBy(0, -wd * 160);
+        else if (!inYt) js("window.__wheel&&__wheel(" + wd + ")");
+        else return super.dispatchKeyEvent(e);
+      }
       return true;
     }
     if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
     if (k == KeyEvent.KEYCODE_BACK) {
       // On the R1 the side button is BACK. Holding it while turning the wheel changes scenes; a plain press still goes back.
       if (e.getAction() == KeyEvent.ACTION_DOWN) {
-        if (e.getRepeatCount() == 0) { sideHeld = true; wheelUsed = false; js("window.__side&&__side('down')"); }
+        if (e.getRepeatCount() == 0) { sideHeld = true; sideAt = SystemClock.uptimeMillis(); wheelUsed = false; js("window.__side&&__side('down')"); }
         return true;
       }
       if (e.getAction() == KeyEvent.ACTION_UP) {
@@ -995,15 +1004,29 @@ public class MainActivity extends Activity {
       }
       return true;
     }
-    if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) { // R1 scroll wheel
-      int dir = k == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1;
-      if (sideHeld) wheelUsed = true;
-      if (e.getAction() == KeyEvent.ACTION_DOWN) {
-        if (inYt) yt.scrollBy(0, -dir * 160); else js("window.__wheel&&__wheel(" + dir + ")");
-      }
-      return true;
-    }
+    if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && k != KeyEvent.KEYCODE_BACK) seen(KeyEvent.keyCodeToString(k).replace("KEYCODE_", "") + " (not the wheel)", sourceName(e.getSource()));
     return super.dispatchKeyEvent(e);
+  }
+
+  /** Every key the R1's wheel might send, on any OS build: +1 = up/forward, -1 = down/back. */
+  private static int wheelDir(int k) {
+    switch (k) {
+      case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_PAGE_UP:
+      case KeyEvent.KEYCODE_NAVIGATE_PREVIOUS: case KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP: case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_ZOOM_IN:
+        return 1;
+      case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_VOLUME_DOWN: case KeyEvent.KEYCODE_PAGE_DOWN:
+      case KeyEvent.KEYCODE_NAVIGATE_NEXT: case KeyEvent.KEYCODE_SYSTEM_NAVIGATION_DOWN: case KeyEvent.KEYCODE_CHANNEL_DOWN: case KeyEvent.KEYCODE_ZOOM_OUT:
+        return -1;
+      default: return 0;
+    }
+  }
+  private long sideAt;
+  /** Side button held (stale holds expire, in case Android never sent the release). */
+  private boolean held() { if (sideHeld && SystemClock.uptimeMillis() - sideAt > 8000) sideHeld = false; return sideHeld; }
+  private long lastSeen;
+  private void seen(String what, String src) {
+    long t = SystemClock.uptimeMillis(); if (t - lastSeen < 60) return; lastSeen = t;
+    js("window.__wheelSeen&&__wheelSeen(" + JSONObject.quote(what) + "," + JSONObject.quote(src) + ")");
   }
 
   @Override protected void onDestroy() {
