@@ -76,7 +76,11 @@
   const pattern = l => l.custom && l.custom.length === l.n ? l.custom : eu(l.n, effK(l), l.rot);
   const accents = l => l.acc ? eu(l.n, Math.min(l.acc, l.n), l.rot) : null;
   const effK = l => clamp(Math.round(l.k * S.density / 100), 0, l.n);
-  const noteOf = l => l.g === 4 ? null : 36 + l.g * 12 + l.o;
+  const padNote = l => l.g === 4 ? null : 36 + l.g * 12 + l.o;
+  const noteOf = l => l.note != null ? l.note : padNote(l);          // a custom MIDI note wins over the pad
+  const NN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const nName = n => NN[n % 12] + (Math.floor(n / 12) - 1);
+  const chOf = l => l.ch != null ? l.ch : App.Pads.settings.ch;
 
   /* ---------- UI ---------- */
   const seg = h('div', {class: 'seg', id: 'eView'}, h('button', {'data-v': 'steps'}, 'Steps'), h('button', {'data-v': 'euclid'}, 'Euclid'));
@@ -94,13 +98,16 @@
   const PARAMS = [
     ['k', 'Hits', l => 0, l => l.n], ['n', 'Steps', () => 1, () => 32], ['rot', 'Rotate', () => 0, l => l.n - 1],
     ['rate', 'Rate'], ['vel', 'Velocity', () => 1, () => 127], ['acc', 'Accents', () => 0, l => l.n],
-    ['prob', 'Chance %', () => 0, () => 100], ['rat', 'Ratchet %', () => 0, () => 100], ['mut', 'Mutate %', () => 0, () => 100]
+    ['prob', 'Chance %', () => 0, () => 100], ['rat', 'Ratchet %', () => 0, () => 100], ['mut', 'Mutate %', () => 0, () => 100],
+    ['note', 'MIDI note'], ['ch', 'MIDI ch']
   ];
-  const fmtParam = (key, l) => key === 'rate' ? RATES.find(r => r[0] === l.rate)?.[1] || l.rate : key === 'k' && S.density !== 100 ? l.k + '→' + effK(l) : l[key];
+  const fmtParam = (key, l) => key === 'note' ? (noteOf(l) == null ? 'R1 pad' : nName(noteOf(l)) + ' ' + noteOf(l) + (l.note != null ? '*' : '')) : key === 'ch' ? (l.ch != null ? l.ch + 1 : 'pads ' + (App.Pads.settings.ch + 1)) : key === 'rate' ? RATES.find(r => r[0] === l.rate)?.[1] || l.rate : key === 'k' && S.density !== 100 ? l.k + '→' + effK(l) : l[key];
 
   function bump(key, d) {
     const l = S.lanes[S.sel]; if (!l) return;
     if (key === 'rate') { const i = RATES.findIndex(r => r[0] === l.rate); l.rate = RATES[clamp(i + d, 0, RATES.length - 1)][0] }
+    else if (key === 'note') { l.note = clamp((noteOf(l) ?? 36) + d, 0, 127); if (!App.Seq.playing) App.hit(l.note, l.vel, chOf(l), 0, 120) }
+    else if (key === 'ch') { l.ch = clamp((l.ch ?? App.Pads.settings.ch) + d, 0, 15) }
     else {
       const p = PARAMS.find(x => x[0] === key);
       if (key === 'n') { l.n = clamp(l.n + d, 1, 32); l.k = Math.min(l.k, l.n); l.rot = l.rot % l.n; l.acc = Math.min(l.acc, l.n); l.custom = null }
@@ -114,7 +121,7 @@
     const pat = pattern(l), acc = accents(l);
     const cells = pat.map((x, j) => h('i', {class: 'ec' + (x ? ' on' : '') + (x && acc?.[j] ? ' ac' : ''), 'data-j': j}));
     const row = h('div', {class: 'erow' + (i === S.sel ? ' sel' : '') + (l.mute ? ' mute' : '') + (l.solo ? ' solo' : ''), 'data-i': i},
-      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.role), h('small', {}, GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)))),
+      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.role), h('small', {}, l.note != null ? nName(l.note) + (l.ch != null ? ' ch' + (l.ch + 1) : '') : GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)) + (l.ch != null ? ' ch' + (l.ch + 1) : ''))),
       h('div', {class: 'ecells', 'data-i': i, style: 'grid-template-columns:repeat(' + l.n + ',1fr)'}, cells),
       h('button', {class: 'enum', 'data-i': i}, effK(l) + '/' + l.n));
     return row;
@@ -139,7 +146,7 @@
       l ? h('div', {class: 'row scrollx'},
         h('button', {onclick: () => { l.mute = !l.mute; save(); draw() }, class: l.mute ? 'on' : ''}, 'Mute'),
         h('button', {onclick: () => { l.solo = !l.solo; save(); draw() }, class: l.solo ? 'on' : ''}, 'Solo'),
-        h('button', {onclick: () => padSheet(l)}, 'Pad / sound'),
+        h('button', {onclick: () => padSheet(l)}, 'Sound / MIDI note'),
         h('button', {onclick: () => { mutate(l, true); save(); draw() }}, 'Mutate now'),
         h('button', {onclick: () => { const b = S.base?.[S.sel]; if (b) { S.lanes[S.sel] = clone(b); save(); draw() } }}, 'Reset lane'),
         h('button', {onclick: () => { if (S.lanes.length < 8) { S.lanes.push(mkLane({role: 'perc', n: 16, k: 3, rot: 0, rate: 6, vel: 90, prob: 100, acc: 0, rat: 0}, S.kit)); S.sel = S.lanes.length - 1; save(); draw() } else App.toast('8 lanes max') }}, '+ Lane'),
@@ -211,7 +218,27 @@
       const role = h('select', {'aria-label': 'Sound'}, ...ROLES.map(r => h('option', {value: r}, r)));
       role.value = l.role;
       role.onchange = () => { l.role = role.value; const k = S.kit[l.role]; l.g = k[0]; l.o = k[1]; save(); App.closeSheet(); padSheet(l) };
-      b.append(h('h3', {}, 'Lane sound'), h('label', {}, 'Name', role), ...padPicker({g: l.g, o: l.o}, c => { l.g = c.g; l.o = c.o; save() }));
+      b.append(h('h3', {}, 'Lane sound'), h('label', {}, 'Name', role), ...padPicker({g: l.g, o: l.o}, c => { l.g = c.g; l.o = c.o; l.note = null; save(); midi() }));
+      const mBox = h('div', {});
+      b.append(h('h3', {}, 'MIDI out'), mBox);
+      function midi() {
+        const n = noteOf(l);
+        const inp = h('input', {type: 'number', min: 0, max: 127, value: n ?? '', placeholder: 'R1 pad', inputmode: 'numeric', 'aria-label': 'MIDI note'});
+        inp.onchange = () => { if (inp.value === '') l.note = null; else l.note = clamp(Math.round(+inp.value), 0, 127); save(); midi() };
+        const set = d => { l.note = clamp((noteOf(l) ?? 36) + d, 0, 127); save(); midi(); App.hit(l.note, l.vel, chOf(l), 0, 120) };
+        const chS = h('select', {'aria-label': 'MIDI channel'}, h('option', {value: ''}, 'Same as pads (' + (App.Pads.settings.ch + 1) + ')'), ...Array.from({length: 16}, (_, i) => h('option', {value: i}, 'Channel ' + (i + 1))));
+        chS.value = l.ch != null ? l.ch : ''; chS.onchange = () => { l.ch = chS.value === '' ? null : +chS.value; save() };
+        mBox.replaceChildren(
+          h('div', {class: 'lbl'}, n == null ? 'Plays the R1 sampler pad. Set a note to send MIDI instead.' : 'Sends ' + nName(n) + ' (note ' + n + ')' + (l.note != null ? ', custom' : ', from the pad')),
+          h('div', {class: 'row'}, h('button', {class: 'nf', onclick: () => set(-12)}, '−oct'), h('button', {class: 'nf', onclick: () => set(-1)}, '−'), inp,
+            h('button', {class: 'nf', onclick: () => set(1)}, '+'), h('button', {class: 'nf', onclick: () => set(12)}, '+oct')),
+          h('label', {}, 'Channel', chS),
+          h('div', {class: 'row'},
+            h('button', {onclick: () => { l.note = null; save(); midi() }}, 'Use the pad\'s note'),
+            h('button', {onclick: () => { for (const x of S.lanes) if (x.role === l.role) { x.note = l.note; x.ch = l.ch } save(); App.toast('All ' + l.role + ' lanes use this') }}, 'Same for all ' + l.role)),
+          h('div', {class: 'row'}, h('button', {onclick: () => App.hit(noteOf(l) ?? 36, l.vel, chOf(l), 0, 150)}, '▶ Test')));
+      }
+      midi();
     }, draw);
   }
   function kitSheet() {
@@ -289,8 +316,8 @@
       if ((l.rat && Math.random() * 100 < l.rat) || (inFill && Math.random() < .2)) reps = [2, 3, 4][rnd(0, 2)];
       for (let r = 0; r < reps; r++) {
         const d = delay + r * stepMs / reps, v = r ? Math.max(1, Math.round(vel * (0.8 - r * 0.1))) : vel;
-        if (l.g === 4) App.Pads.playLocal(l.o, v, d);
-        else App.hit(noteOf(l), v, ch, d, Math.min(80, stepMs / reps * 0.8));
+        if (l.note == null && l.g === 4) App.Pads.playLocal(l.o, v, d);
+        else App.hit(noteOf(l), v, chOf(l), d, Math.min(80, stepMs / reps * 0.8));
       }
     });
   });
