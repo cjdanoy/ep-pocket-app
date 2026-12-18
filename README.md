@@ -1,7 +1,10 @@
-# EP Pocket
+# Rabbit Punch (formerly EP Pocket)
 
-Android app for playing and sampling a Teenage Engineering EP-133 K.O. II over USB.
+A Rabbit R1 (Android) companion for the Teenage Engineering EP-133 K.O. II.
 
-**Download the newest version:** [EP-Pocket.apk](https://github.com/cjdanoy/ep-pocket-app/raw/main/EP-Pocket.apk)
+**Download:** [Rabbit-Punch.apk](https://github.com/cjdanoy/ep-pocket-app/raw/main/Rabbit-Punch.apk)
 
-Current version: 2.0.0
+Current version: 2.1.0. It installs over EP Pocket and keeps your sounds and settings.
+(`EP-Pocket.apk` is the same file, kept so old links still work.)
+
+Not made by or affiliated with teenage engineering, rabbit or Ableton.
