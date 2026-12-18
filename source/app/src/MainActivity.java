@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
   // The page is served from inside the app. YouTube asks apps to identify themselves as https://<app id>.
   static final String HOST = "com.danoy.eppocket";
   static final String HOME = "https://" + HOST + "/";
-  static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4;
+  static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4, REQ_SCAN = 5, REQ_NOTE = 6;
   static final String FOLDER = "EP Pocket";
   static final int[] ORIENT = {
       ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
   private boolean loaded;
   private SharedPreferences prefs;
   private BleMidi ble;
+  private Voice voice;
+  private boolean wantVoice;
   private volatile String bleTarget = "";
   private volatile boolean bleToPage;
   // clip capture
@@ -242,6 +244,10 @@ public class MainActivity extends Activity {
       @Override public void onState(String s, String d) {
         js("window.__ble&&__ble(" + JSONObject.quote(s) + "," + JSONObject.quote(d == null ? "" : d) + ")");
       }
+    });
+    voice = new Voice(this, ui, new Voice.Listener() {
+      @Override public void onText(String alts, boolean fin) { js("window.__voice&&__voice('text'," + alts + "," + fin + ")"); }
+      @Override public void onState(String st, String d) { js("window.__voice&&__voice('state'," + JSONObject.quote(st) + "," + JSONObject.quote(d) + ")"); }
     });
     sched.start();
     startMidi();
@@ -797,6 +803,16 @@ public class MainActivity extends Activity {
     /* key logger + record key */
     @JavascriptInterface public void keyLog(boolean on) { keyLog = on; }
     @JavascriptInterface public void wheelVolume(boolean on) { wheelVolume = on; }
+    @JavascriptInterface public String voiceEngine() { return Voice.engine(MainActivity.this); }
+    @JavascriptInterface public String voiceStart() {
+      if (!has(Manifest.permission.RECORD_AUDIO)) { wantVoice = true; ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "asking"; }
+      final String[] r = {"none"};
+      java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+      ui.post(() -> { try { r[0] = voice.start(); } catch (Exception e) { r[0] = "none"; } l.countDown(); });
+      try { l.await(); } catch (InterruptedException e) { }
+      return r[0];
+    }
+    @JavascriptInterface public void voiceStop() { wantVoice = false; ui.post(() -> voice.stop()); }
     @JavascriptInterface public void learnRecKey() { learnKey = true; }
     @JavascriptInterface public void clearRecKey() { recKey = 0; prefs.edit().remove("recKey").apply(); }
     @JavascriptInterface public String recKey() { return recKey == 0 ? "" : KeyEvent.keyCodeToString(recKey); }
@@ -843,10 +859,10 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String btScan(boolean on) {
       if (Build.VERSION.SDK_INT >= 31 && (!has(Manifest.permission.BLUETOOTH_SCAN) || !has(Manifest.permission.BLUETOOTH_CONNECT))) {
-        ui.post(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT)); return "asking";
+        ui.post(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}, REQ_SCAN)); return "asking";
       }
       if (Build.VERSION.SDK_INT < 31 && !has(Manifest.permission.ACCESS_FINE_LOCATION)) {
-        ui.post(() -> requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION}, REQ_BT)); return "asking";
+        ui.post(() -> requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION}, REQ_SCAN)); return "asking";
       }
       final String[] r = {"?"};
       java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
@@ -866,7 +882,7 @@ public class MainActivity extends Activity {
       ui.post(() -> {
         Intent i = new Intent(MainActivity.this, BridgeService.class);
         if (on) {
-          if (Build.VERSION.SDK_INT >= 33 && !has("android.permission.POST_NOTIFICATIONS")) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, REQ_BT);
+          if (Build.VERSION.SDK_INT >= 33 && !has("android.permission.POST_NOTIFICATIONS")) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, REQ_NOTE);
           i.putExtra("text", text); startForegroundService(i);
         } else stopService(i);
       });
@@ -886,6 +902,12 @@ public class MainActivity extends Activity {
       if (ok) pendingMic.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
       else pendingMic.deny();
       pendingMic = null;
+    } else if (req == REQ_MIC && wantVoice) {
+      wantVoice = false;
+      if (ok) { String r = voice.start(); js("window.__voice&&__voice('started'," + JSONObject.quote(r) + ")"); }
+      else js("window.__voice&&__voice('state','error','mic')");
+    } else if (req == REQ_SCAN) {
+      js("window.__bt&&__bt('perm'," + ok + ")");
     } else if (req == REQ_MIC && wantArm) {
       if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','EP Pocket needs the audio permission to grab clips')"); }
     } else if (req == REQ_BT) {
@@ -979,6 +1001,7 @@ public class MainActivity extends Activity {
     synchronized (devs) { ids = devs.keySet().toArray(new String[0]); }
     for (String id : ids) detach(id);
     ble.stop();
+    voice.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();

@@ -131,6 +131,7 @@
     else if (ev === 'done') scanning = false;
     else if (ev === 'conn') { note = 'Connected to ' + x + '.'; App.toast(note) }
     else if (ev === 'err') note = 'Couldn\'t connect to ' + x + '. Wake it up and try again.';
+    else if (ev === 'perm') { if (x) { const r = N.btScan(true); scanning = r === 'scanning'; note = scanning ? 'Scanning for 15 s… put the controller in pairing mode.' : r } else note = 'Bluetooth permission was not allowed.' }
     else if (ev === 'fail') { scanning = false; note = 'Scan failed (code ' + x + ').' }
     cdraw();
   };

@@ -366,3 +366,7 @@ header b{font-size:13px}.conn{font-size:10px;letter-spacing:0}header small{font-
 .piano.tiles .key,.piano.ring .key{box-shadow:inset 0 -4px 0 #0008!important}
 .piano.tiles .key.root,.piano.ring .key.root{box-shadow:inset 0 0 0 2px #f4a6b8,inset 0 -4px 0 #0008!important}
 .piano.tiles .key.down,.piano.ring .key.down{box-shadow:inset 0 3px 0 #0006!important}
+.vdot{font:9px var(--px);color:#9ee6c9;margin-left:6px;white-space:nowrap}
+.vdot.listening{color:#ff5a1f}.vdot.pulse{animation:blink .4s steps(2) 3}
+.prep{margin:6px 0;padding:6px 8px;background:#1d1c1a;clip-path:var(--notch)}.prep summary{font:12px var(--px);color:#f4a6b8;text-transform:uppercase}
+.chk{display:inline-flex;align-items:center;gap:4px;font-size:13px;margin-right:8px}

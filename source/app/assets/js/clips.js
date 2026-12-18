@@ -54,7 +54,7 @@
     else if (ev === 'rec') { state = 'rec'; say('Recording…') }
     else if (ev === 'done') {
       state = N.clipState();
-      if (a) { say('Saved ' + a + (b ? ' (' + b + ')' : '')); drawList() } else say(b || 'Nothing was recorded', 1);
+      if (a) { say('Saved ' + a + (b ? ' (' + b + ')' : '')); drawList(); if (store.get('clips.autoEdit', true) && !App.Resample?.running) { App.show('sounds'); App.Sounds?.setView('clips'); edit(a) } } else say(b || 'Nothing was recorded', 1);
     }
     drawArm();
   };
@@ -129,7 +129,7 @@
   async function edit(name) {
     let ab;
     try { App.toast('Opening…', 900); ab = await decode(name) } catch (e) { return App.toast(e.message || 'Couldn\'t open that clip') }
-    E = {name, ab, a: 0, b: ab.length, h: 'b', src: null, peaks: null};
+    E = {name, ab, a: 0, b: ab.length, h: 'b', src: null, peaks: null, fx: Object.assign({norm: true, gain: 0, fin: 3, fout: 10, rev: false, semi: 0, trim: true, loop: false}, store.get('clips.prep', {}))};
     const cv = h('canvas', {class: 'wave', width: 640, height: 220}), info = h('div', {class: 'lbl'});
     const nm = h('input', {value: name.replace(/\.wav$/i, ''), maxLength: 50, 'aria-label': 'Name'});
     nm.onchange = () => { const r = N.clipRename(E.name, nm.value); if (r) { E.name = r; drawList() } else App.toast('Rename failed') };
@@ -140,9 +140,11 @@
       h('div', {class: 'row'}, nm), cv, info,
       h('div', {class: 'row'}, btn('▶ Play', playSel), btn('■', stopSel), hb),
       h('div', {class: 'row'}, btn('Save the cut as a new clip', saveCut)),
+      prepBox(),
       h('div', {class: 'row'}, btn('Split into stems', () => { const n = E.name; App.closeSheet(); splitClip(n) }), btn('Chop…', () => { const m = monoSel(); const nm = E.name.replace(/\.wav$/i, ''); const r = E.ab.sampleRate; App.closeSheet(); App.Chop.open(m, r, nm) })),
       h('h3', {}, 'Use the selection'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => toLib(true)), btn('Add to Saved sounds', () => toLib(false))),
+      h('p', {class: 'lbl'}, 'Both use the selection with the prep settings above, converted for the EP (mono, 46.9 kHz).'),
       h('div', {class: 'lbl'}, 'Put the whole clip on an SP-1 fader:'), spRow,
       h('div', {class: 'row'}, btn('Save .wav to Downloads', () => { const w = N.clipExport(E.name); App.toast(w ? 'Saved to ' + w : 'Couldn\'t save', 3000) })),
       h('div', {class: 'row'}, btn('Delete', () => {
@@ -194,8 +196,52 @@
     E.info.textContent = `Start ${(a / sr).toFixed(2)} s · end ${(b / sr).toFixed(2)} s · ${((b - a) / sr).toFixed(2)} s selected` + ((b - a) / sr > 40 ? ' (KO II slots hold 40 s)' : '');
   }
   function playSel() {
-    stopSel(); const ctx = App.ac(), s = ctx.createBufferSource(); s.buffer = E.ab; s.connect(ctx.destination);
-    s.start(0, E.a / E.ab.sampleRate, (E.b - E.a) / E.ab.sampleRate); E.src = s;
+    stopSel(); const ctx = App.ac(), f = prepped(), s = ctx.createBufferSource();
+    const b = ctx.createBuffer(1, Math.max(1, f.length), E.ab.sampleRate); b.getChannelData(0).set(f);
+    s.buffer = b; s.loop = E.fx.loop; s.connect(ctx.destination); s.start(); E.src = s;
+  }
+  /* ---------- prep for the EP: everything here is applied on the way out; the clip itself isn't changed ---------- */
+  function prepped() {
+    const F = E.fx, sr = E.ab.sampleRate;
+    let x = monoSel();
+    if (F.trim) {                                     // cut silence off both ends (below -48 dB)
+      const th = 0.004; let i = 0, j = x.length - 1;
+      while (i < j && Math.abs(x[i]) < th) i++; while (j > i && Math.abs(x[j]) < th) j--;
+      x = x.subarray(Math.max(0, i - Math.round(sr * 0.002)), Math.min(x.length, j + Math.round(sr * 0.02)));
+    }
+    if (F.semi) {                                     // varispeed: pitch and length change together, like the EP
+      const r = Math.pow(2, F.semi / 12), n = Math.max(1, Math.floor(x.length / r)), y = new Float32Array(n);
+      for (let k = 0; k < n; k++) { const p = k * r, i = p | 0, f = p - i; y[k] = x[i] * (1 - f) + (x[i + 1] ?? x[i]) * f }
+      x = y;
+    } else x = x.slice();
+    if (F.rev) x.reverse();
+    let g = Math.pow(10, F.gain / 20);
+    if (F.norm) { let pk = 0; for (const v of x) pk = Math.max(pk, Math.abs(v)); if (pk > 1e-5) g *= 0.966 / pk }
+    const fi = Math.min(x.length >> 1, Math.round(F.fin / 1000 * sr)), fo = Math.min(x.length >> 1, Math.round(F.fout / 1000 * sr));
+    for (let k = 0; k < x.length; k++) {
+      let e = g; if (k < fi) e *= k / fi; const kk = x.length - 1 - k; if (kk < fo) e *= kk / fo;
+      x[k] = Math.max(-1, Math.min(1, x[k] * e));
+    }
+    return x;
+  }
+  function prepBox() {
+    const F = E.fx, sv = () => store.set('clips.prep', Object.assign({}, F, {semi: 0, rev: false, gain: 0}));
+    const ck = (t, k) => { const c = h('input', {type: 'checkbox'}); c.checked = F[k]; c.onchange = () => { F[k] = c.checked; sv() }; return h('label', {class: 'chk'}, c, ' ' + t) };
+    const sl = (t, k, min, max, step, unit) => { const o = h('output', {}, F[k] + unit), r = h('input', {type: 'range', min, max, step, value: F[k]}); r.oninput = () => { F[k] = +r.value; o.textContent = F[k] + unit; sv() }; return h('label', {}, t, ' ', o, r) };
+    const beats = n => {                                // set the end so the selection is exactly n beats at the current tempo
+      const len = Math.round(n * 60 / App.Clock.bpm * E.ab.sampleRate * Math.pow(2, E.fx.semi / 12));
+      E.b = clamp(E.a + len, E.a + 1, E.ab.length); draw(); App.toast(n + ' beat' + (n > 1 ? 's' : '') + ' at ' + App.Clock.bpm + ' BPM', 900);
+    };
+    const zero = () => {                                // nudge start and end onto zero crossings (no clicks)
+      const L = E.ab.getChannelData(0), z = p => { for (let d = 0; d < 2000; d++) for (const q of [p + d, p - d]) if (q > 0 && q < L.length && (L[q - 1] <= 0) !== (L[q] <= 0)) return q; return p };
+      E.a = z(E.a); E.b = Math.max(E.a + 1, z(E.b)); draw();
+    };
+    return h('details', {class: 'prep', open: true}, h('summary', {}, 'Prep for the EP'),
+      h('div', {class: 'row'}, ck('Normalize', 'norm'), ck('Trim silence', 'trim'), ck('Reverse', 'rev'), ck('Loop preview', 'loop')),
+      sl('Gain', 'gain', -12, 12, 1, ' dB'), sl('Pitch (varispeed)', 'semi', -12, 12, 1, ' st'),
+      sl('Fade in', 'fin', 0, 200, 1, ' ms'), sl('Fade out', 'fout', 0, 500, 5, ' ms'),
+      h('div', {class: 'lbl'}, 'Make the selection a loop at the current tempo:'),
+      h('div', {class: 'row'}, ...[1, 2, 4, 8, 16].map(n => h('button', {onclick: () => beats(n)}, n + (n === 1 ? ' beat' : ''))), h('button', {onclick: zero}, '0-cross')));
   }
   function stopSel() { try { E?.src?.stop() } catch {} }
   function saveCut() {
@@ -205,11 +251,9 @@
   }
   async function toLib(ko) {
     try {
-      const sr = E.ab.sampleRate, len = E.b - E.a;
-      const part = App.ac().createBuffer(E.ab.numberOfChannels, len, sr);
-      for (let c = 0; c < E.ab.numberOfChannels; c++) part.getChannelData(c).set(E.ab.getChannelData(c).subarray(E.a, E.b));
-      if (len / sr > 60) App.toast('Only the first 60 s go into the library');
-      const pcm = await Lib.fromAudioBuffer(part);
+      const sr = E.ab.sampleRate, f = prepped();
+      if (f.length / sr > 60) App.toast('Only the first 60 s go into the library');
+      const pcm = await Lib.fromFloat(f, sr);
       const id = await Lib.add({name: E.name.replace(/\.wav$/i, ''), pcm, src: 'clip'});
       App.closeSheet();
       if (ko) App.KO.uploadFromLib(id); else App.toast('In Sounds → Saved');
@@ -256,7 +300,7 @@
   function stopMon() { if (M.rec) recMon(); N.monStop(); M.on = false; clearInterval(M.poll); drawMon() }
   function recMon() {
     if (!M.rec) { if (N.monRecStart()) M.rec = true; else App.toast('Couldn\'t start recording') }
-    else { M.rec = false; const n = N.monRecStop(); if (n) { say('Saved ' + n + ' from the K.O. II'); drawList() } else App.toast('Nothing was recorded') }
+    else { M.rec = false; const n = N.monRecStop(); if (n) { say('Saved ' + n + ' from the K.O. II'); drawList(); if (store.get('clips.autoEdit', true)) edit(n) } else App.toast('Nothing was recorded') }
     drawMon();
   }
   function pollMon() {
