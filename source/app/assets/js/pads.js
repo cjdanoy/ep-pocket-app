@@ -1,0 +1,106 @@
+/* Pads: the EP's 12 pads per group (A-D), the R1's own sampler pads, and the FX X/Y pad. */
+(() => {
+  const {$, h, store, clamp, on, emit} = App;
+  // EP keypad layout top-left to bottom-right, with each pad's note offset in its group
+  const LAY = [['7', 9], ['8', 10], ['9', 11], ['4', 6], ['5', 7], ['6', 8], ['1', 3], ['2', 4], ['3', 5], ['.', 0], ['0', 1], ['ENT', 2]];
+  const GROUPS = ['A', 'B', 'C', 'D', 'R1'];
+  const S = Object.assign({group: 0, vel: 100, ch: 0, view: 'pads', r1: Array(12).fill(null)}, store.get('pads', {}));
+  const save = () => store.set('pads', S);
+
+  const root = $('t-pads');
+  root.append(
+    h('div', {class: 'seg', id: 'pView'}, h('button', {'data-v': 'pads'}, 'Pads'), h('button', {'data-v': 'fx'}, 'FX X/Y')),
+    h('div', {id: 'pPads', class: 'padwrap'},
+      h('div', {},
+        h('div', {class: 'seg', id: 'pGroups'}, GROUPS.map((g, i) => h('button', {'data-g': i}, g))),
+        h('div', {class: 'grid', id: 'pGrid', style: 'grid-template-columns:repeat(3,1fr)'})),
+      h('div', {},
+        h('label', {}, 'Velocity ', h('output', {id: 'pVelV'}), h('input', {type: 'range', id: 'pVel', min: 1, max: 127})),
+        h('p', {class: 'lbl', id: 'pTip'}))),
+    h('div', {id: 'pFx', hidden: true},
+      h('div', {class: 'xy', id: 'xy'}, h('div', {class: 'dot', id: 'dot'})),
+      h('div', {class: 'msg', id: 'xyv'}),
+      h('p', {class: 'lbl'}, 'X and Y move the EP\'s two FX knobs (CC 12 and 13). The wheel moves X.'))
+  );
+
+  const isR1 = () => S.group === 4;
+  const noteOf = off => 36 + S.group * 12 + off;
+  function draw() {
+    for (const b of $('pGroups').children) b.setAttribute('aria-pressed', +b.dataset.g === S.group);
+    for (const b of $('pView').children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
+    $('pPads').hidden = S.view !== 'pads'; $('pFx').hidden = S.view !== 'fx';
+    $('pGrid').replaceChildren(...LAY.map(([t, o], i) => {
+      if (!isR1()) return h('button', {class: 'pad', 'data-n': noteOf(o), 'data-o': o}, t);
+      const id = S.r1[o], nm = id != null ? App.Lib?.name(id) : null;
+      return h('button', {class: 'pad', 'data-o': o, 'data-l': 1}, t, h('small', {}, nm || 'hold to load'));
+    }));
+    $('pTip').textContent = isR1()
+      ? 'R1 pads play your saved sounds from the R1 itself (into the EP over USB if it\'s plugged in). Hold a pad to load a sound.'
+      : 'Group ' + GROUPS[S.group] + ' on MIDI channel ' + (S.ch + 1) + '.';
+  }
+  function setVel(v) { S.vel = clamp(v, 1, 127); $('pVel').value = S.vel; $('pVelV').textContent = S.vel; save() }
+
+  /** Play one of the R1's own sampler pads (offset 0-11). */
+  function playLocal(o, vel, delay = 0) {
+    const id = S.r1[o]; if (id == null || !App.Lib) return;
+    App.Lib.play(id, vel / 127, delay);
+    const b = $('pGrid').querySelector(`[data-o="${o}"][data-l]`);
+    if (b) { setTimeout(() => b.classList.add('down'), delay); setTimeout(() => b.classList.remove('down'), delay + 120) }
+  }
+
+  const ptr = new Map(); let longT = 0;
+  $('pGrid').addEventListener('pointerdown', e => {
+    const b = e.target.closest('.pad'); if (!b) return;
+    e.preventDefault(); try { $('pGrid').setPointerCapture(e.pointerId) } catch {}
+    const o = +b.dataset.o;
+    if (isR1()) {
+      clearTimeout(longT);
+      longT = setTimeout(() => { ptr.delete(e.pointerId); pick(o) }, 550);
+      ptr.set(e.pointerId, {local: o});
+      if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}) }
+      return;
+    }
+    App.noteOn('p' + e.pointerId, +b.dataset.n, S.vel, S.ch);
+    ptr.set(e.pointerId, {note: +b.dataset.n});
+    emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
+  });
+  on('up', id => {
+    const p = ptr.get(id); if (!p) return;
+    ptr.delete(id); clearTimeout(longT);
+    if (p.note != null) App.noteOff('p' + id);
+  });
+  $('pGrid').addEventListener('contextmenu', e => e.preventDefault());
+  on('light', ([n, onn]) => { const b = $('pGrid').querySelector(`[data-n="${n}"]`); if (b) b.classList.toggle('down', onn) });
+  on('in', ([st, n, v]) => { if ((st & 0xE0) === 0x80) emit('light', [n, (st & 0xF0) === 0x90 && v > 0]) });
+
+  function pick(o) {
+    const L = App.Lib?.list() || [];
+    App.sheet(b => b.append(
+      h('h3', {}, 'Load a sound onto R1 pad ' + LAY.find(x => x[1] === o)[0]),
+      L.length ? null : h('p', {class: 'dim'}, 'Nothing saved yet. Record or download sounds in the Sounds tab.'),
+      ...L.map(s => h('button', {class: 'hit', onclick: () => { S.r1[o] = s.id; save(); App.closeSheet(); draw() }}, s.name, h('small', {}, s.dur.toFixed(1) + ' s'))),
+      S.r1[o] != null ? h('button', {class: 'hit', onclick: () => { S.r1[o] = null; save(); App.closeSheet(); draw() }}, 'Clear this pad') : null
+    ));
+  }
+
+  $('pGroups').onclick = e => { const b = e.target.closest('button'); if (b) { App.allOff(); S.group = +b.dataset.g; save(); draw() } };
+  $('pView').onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); draw() } };
+  $('pVel').oninput = e => setVel(+e.target.value);
+
+  /* FX X/Y */
+  let x = 64, y = 64;
+  function fx(nx, ny) {
+    nx = clamp(Math.round(nx), 0, 127); ny = clamp(Math.round(ny), 0, 127);
+    if (nx !== x) App.cc(12, x = nx, S.ch); if (ny !== y) App.cc(13, y = ny, S.ch);
+    $('dot').style.left = x / 1.27 + '%'; $('dot').style.top = 100 - y / 1.27 + '%'; $('xyv').textContent = `X ${x}   Y ${y}`;
+  }
+  const mv = e => { const r = $('xy').getBoundingClientRect(); fx((e.clientX - r.left) / r.width * 127, (1 - (e.clientY - r.top) / r.height) * 127) };
+  $('xy').onpointerdown = e => { try { $('xy').setPointerCapture(e.pointerId) } catch {} mv(e) };
+  $('xy').onpointermove = e => { if (e.buttons) mv(e) };
+
+  App.wheels.pads = d => { if (S.view === 'fx') fx(x + d * 4, y); else { setVel(S.vel + d * 5); App.toast('Velocity ' + S.vel, 700) } };
+  App.Pads = {LAY, GROUPS, settings: S, playLocal, redraw: draw};
+  App.shows.pads = draw;
+  on('libchange', () => { if (isR1()) draw() });
+  setVel(S.vel); draw(); fx(64, 64);
+})();

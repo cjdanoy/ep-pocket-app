@@ -1,0 +1,226 @@
+/* Rabbit Punch core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
+window.App = (() => {
+  const VERSION = '2.3.0';
+  const $ = id => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('epp.' + k); return v == null ? d : JSON.parse(v) } catch { return d } },
+    set(k, v) { try { localStorage.setItem('epp.' + k, JSON.stringify(v)) } catch {} }
+  };
+  const subs = {};
+  const on = (e, f) => (subs[e] = subs[e] || []).push(f);
+  const emit = (e, x) => { for (const f of subs[e] || []) try { f(x) } catch (err) { console.error(e, err) } };
+  const N = window.EPNative || null;
+  const hex = a => Array.from(a, b => (b & 255).toString(16).padStart(2, '0')).join('');
+  const unhex = s => { const a = new Uint8Array(s.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(s.substr(i * 2, 2), 16); return a };
+
+  /* ---------- toast + sheet + back ---------- */
+  let tt;
+  function toast(t, ms = 2200) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('show'), ms) }
+  let sheetClose = null;
+  function sheet(build, onClose) {
+    const body = $('shBody'); body.replaceChildren();
+    if (typeof build === 'string') body.innerHTML = build; else if (build instanceof Node) body.append(build); else build(body);
+    $('sheet').hidden = false; sheetClose = onClose || null;
+    return body;
+  }
+  function closeSheet() { if ($('sheet').hidden) return false; $('sheet').hidden = true; $('shBody').replaceChildren(); const f = sheetClose; sheetClose = null; f && f(); return true }
+  const backs = [];
+  window.__back = () => {
+    if (closeSheet()) return;
+    while (backs.length) { const f = backs.pop(); if (f()) return }
+    if (tab !== 'chords') return show('chords');
+    N?.minimize?.();
+  };
+
+  /* ---------- tabs ---------- */
+  const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', sounds: 'Sounds', ko: 'KO II', more: 'More'};
+  let tab = 'chords';
+  const wheels = {}, shows = {};
+  function show(t) {
+    if (!TABS[t]) return;
+    allOff(); tab = t; store.set('tab', t);
+    for (const k in TABS) $('t-' + k).hidden = k !== t;
+    for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === t);
+    shows[t]?.();
+  }
+  window.__wheel = d => { if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d); wheels[tab]?.(d) };
+  addEventListener('keydown', e => {
+    if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
+    const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+    if (d) { e.preventDefault(); __wheel(d) }
+  });
+
+  /* ---------- MIDI ---------- */
+  let access = null, out = null, webIn = [];
+  const ports = () => access ? [...access.outputs.values()].filter(o => !/wavetable|through/i.test(o.name) && o.state !== 'disconnected') : [];
+  const isEP = n => /EP.?(133|40|1320)|K\.?O\.?.?II/i.test(n || '');
+  function refresh() {
+    const L = ports(), ep = L.find(o => isEP(o.name));
+    if (!L.includes(out)) out = null;
+    if (!out && ep) out = ep;
+    const s = $('out');
+    s.hidden = !L.length || (!!ep && out === ep);
+    s.replaceChildren(new Option('Pick device', ''), ...L.map(o => new Option(o.name, o.id))); s.value = out ? out.id : '';
+    $('conn').textContent = out ? '✓ ' + out.name : (L.length ? 'Pick your EP' : 'No EP found');
+    $('conn').classList.toggle('ok', !!out);
+    if (access && !N) for (const i of access.inputs.values()) i.onmidimessage = webMsg;
+    emit('ports', out);
+  }
+  function webMsg(e) {
+    const d = e.data;
+    if (d[0] === 0xF0) return emit('sysex', d);
+    if (d[0] >= 0xF8) return rt(d[0]);
+    if ((d[0] & 0xE0) === 0x80 || (d[0] & 0xF0) === 0xB0) emit('in', [d[0], d[1], d[2] || 0]);
+  }
+  if (N) {
+    const acc = {outputs: new Map(), inputs: new Map()};
+    window.__midiPorts = list => {
+      const old = acc.outputs;
+      acc.outputs = new Map(list.map(d => [d.id, old.get(d.id) || {id: d.id, name: d.name, state: 'connected'}]));
+      refresh();
+    };
+    window.__midiIn = (a, b, c) => emit('in', [a, b, c]);
+    window.__midiRT = b => rt(b);
+    window.__midiSx = (id, h) => emit('sysex', unhex(h));
+    access = acc;
+  }
+  async function connect() {
+    if (N) { try { window.__midiPorts(JSON.parse(N.list())) } catch {} return }
+    if (!navigator.requestMIDIAccess) { $('conn').textContent = 'Needs Chrome'; return }
+    try {
+      if (!access) { access = await navigator.requestMIDIAccess({sysex: true}); access.onstatechange = refresh }
+      refresh();
+    } catch { $('conn').textContent = 'MIDI blocked: allow it' }
+  }
+  /** Send raw bytes to the EP. delay (ms) schedules it ahead for steady timing. */
+  function send(bytes, delay = 0) {
+    if (!out) return false;
+    try {
+      if (N) N.sendAt(out.id, hex(bytes), delay > 0.5 ? delay : 0);
+      else out.send(bytes, delay > 0.5 ? performance.now() + delay : undefined);
+      return true;
+    } catch { refresh(); return false }
+  }
+  const held = new Map();
+  const lights = new Set();
+  function light(n, onn) { emit('light', [n, onn]) }
+  function noteOn(id, n, vel, ch, delay = 0) {
+    if (n < 0 || n > 127) return;
+    noteOff(id, delay); held.set(id, [n, ch]);
+    send([0x90 | ch, n, clamp(vel | 0, 1, 127)], delay); if (!delay) light(n, true);
+  }
+  function noteOff(id, delay = 0) {
+    const h = held.get(id); if (!h) return; held.delete(id);
+    send([0x80 | h[1], h[0], 0], delay); if (!delay) light(h[0], false);
+  }
+  function allOff() { for (const id of [...held.keys()]) noteOff(id); emit('alloff') }
+  /** One-shot note with a scheduled release (for the sequencer and strums). */
+  function hit(n, vel, ch, delay, lenMs) {
+    if (n < 0 || n > 127) return;
+    send([0x90 | ch, n, clamp(vel | 0, 1, 127)], delay);
+    send([0x80 | ch, n, 0], delay + Math.max(10, lenMs));
+    setTimeout(() => light(n, true), delay); setTimeout(() => light(n, false), delay + Math.max(60, lenMs));
+  }
+  const cc = (c, v, ch) => send([0xB0 | ch, c, clamp(v | 0, 0, 127)]);
+  function panic() {
+    held.clear(); emit('alloff');
+    for (let c = 0; c < 16; c++) { send([0xB0 | c, 64, 0]); send([0xB0 | c, 123, 0]) }
+  }
+
+  /* ---------- clock (24 PPQN) ---------- */
+  const Clock = {
+    bpm: store.get('bpm', 120), src: store.get('clockSrc', 'int'), sendOut: store.get('clockOut', false),
+    run: false, n: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0,
+    setBpm(b) { this.bpm = clamp(Math.round(b * 10) / 10, 40, 300); store.set('bpm', this.bpm); emit('bpm', this.bpm) },
+    want(who, yes) {
+      yes ? this.users.add(who) : this.users.delete(who);
+      if (this.src !== 'int') return;
+      if (this.users.size && !this.run) this.start(); else if (!this.users.size && this.run) this.halt();
+    },
+    start() {
+      this.n = 0; this.run = true; this.next = performance.now() + 40;
+      if (this.sendOut) send([0xFA], 30);
+      clearInterval(this.timer); this.timer = setInterval(() => this.loop(), 20); this.loop();
+    },
+    restart() { if (this.src === 'int' && this.run) { const t = this.next; this.n = 0; if (this.sendOut) send([0xFA], Math.max(0, t - performance.now() - 1)) } },
+    halt() { this.run = false; clearInterval(this.timer); if (this.sendOut) send([0xFC]) },
+    loop() {
+      const now = performance.now(), tick = 60000 / this.bpm / 24;
+      if (this.next < now - 200) this.next = now;                        // the app was paused: don't burst
+      while (this.next < now + 110) {
+        const delay = Math.max(0, this.next - now);
+        if (this.sendOut) send([0xF8], delay);
+        emit('tick', {n: this.n, delay, ms: tick});
+        this.n++; this.next += tick;
+      }
+    },
+    tickMs() { return 60000 / (this.src === 'ext' && this.extBpm ? this.extBpm : this.bpm) / 24 }
+  };
+  function rt(b) {
+    if (Clock.src !== 'ext') return;
+    if (b === 0xF8) {
+      const t = performance.now();
+      if (Clock.lastExt) { const d = t - Clock.lastExt; if (d > 2 && d < 200) { const inst = 2500 / d; Clock.extBpm = Clock.extBpm ? Clock.extBpm * 0.95 + inst * 0.05 : inst } }
+      Clock.lastExt = t;
+      emit('tick', {n: Clock.n++, delay: 0, ms: Clock.tickMs()});
+    } else if (b === 0xFA) { Clock.n = 0; emit('extstart') }
+    else if (b === 0xFB) emit('extstart')
+    else if (b === 0xFC) emit('extstop');
+  }
+
+  /* ---------- audio ---------- */
+  let ctx = null;
+  function ac() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  /* ---------- battery + rotation ---------- */
+  function battery() {
+    if (!N?.battery) return;
+    try {
+      const b = JSON.parse(N.battery());
+      if (b.pct >= 0) { $('bat').textContent = (b.charging ? '⚡' : '') + b.pct + '%'; $('bat').classList.toggle('low', b.pct <= 20 && !b.charging) }
+    } catch {}
+  }
+
+  /** Small helper to make elements: h('button', {class:'x', onclick}, 'text', child) */
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) {
+      const v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'class') e.className = v;
+      else if (k === 'html') e.innerHTML = v;
+      else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
+    return e;
+  }
+
+  function boot() {
+    $('ver').textContent = 'v' + VERSION;
+    $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
+    $('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.t) };
+    $('conn').onclick = connect;
+    $('out').onchange = e => { allOff(); out = access?.outputs.get(e.target.value) || null; refresh() };
+    $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet() };
+    $('rot').onclick = () => { if (N?.rotate) N.rotate(); else toast('Rotation works in the R1 app') };
+    if (!N?.rotate) $('rot').hidden = true;
+    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => emit('up', e.pointerId));
+    addEventListener('blur', allOff);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) allOff() });
+    emit('boot');
+    if (N) connect(); else navigator.permissions?.query({name: 'midi', sysex: true}).then(p => p.state === 'granted' && connect()).catch(() => {});
+    battery(); setInterval(battery, 30000);
+    show(store.get('tab', 'chords'));
+  }
+
+  return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
+    get tab() { return tab }, get out() { return out }, get native() { return N },
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, ac, hex, unhex, boot, isEP, refresh};
+})();

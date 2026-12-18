@@ -1,0 +1,146 @@
+// Rabbit Punch: receive Ableton Link Audio and hand it to Java as interleaved stereo int16.
+// Uses Ableton Link (GPLv2+, https://github.com/Ableton/link).
+#include <ableton/LinkAudio.hpp>
+#include <jni.h>
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace {
+std::mutex gApi;                       // guards gLink / gSource
+std::unique_ptr<ableton::LinkAudio> gLink;
+std::unique_ptr<ableton::LinkAudioSource> gSource;
+
+// Ring buffer of stereo frames, written on Link's thread, read by the Java audio thread.
+constexpr size_t RING = 48000 * 2 * 2; // ~2 s of stereo at 48 kHz
+std::vector<int16_t> gRing(RING);
+size_t gW = 0, gR = 0, gFill = 0;
+std::mutex gRingM;
+std::condition_variable gRingCv;
+std::atomic<int> gRate{0};
+std::atomic<double> gTempo{0};
+std::atomic<long long> gDropped{0};
+
+void push(const int16_t* s, size_t frames, size_t ch, int rate) {
+  std::lock_guard<std::mutex> l(gRingM);
+  if (rate != gRate.load()) { gW = gR = gFill = 0; gRate = rate; }
+  for (size_t i = 0; i < frames; ++i) {
+    int16_t L = s[i * ch], R = ch > 1 ? s[i * ch + 1] : L;
+    if (gFill + 2 > RING) { gR = (gR + 2) % RING; gFill -= 2; gDropped++; }
+    gRing[gW] = L; gRing[(gW + 1) % RING] = R;
+    gW = (gW + 2) % RING; gFill += 2;
+  }
+  gRingCv.notify_one();
+}
+
+std::string esc(const std::string& s) {
+  std::string o;
+  for (unsigned char c : s) {
+    if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+    else if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+    else o += (char)c;
+  }
+  return o;
+}
+std::string hex(const std::array<std::uint8_t, 8>& a) {
+  static const char* d = "0123456789abcdef";
+  std::string o;
+  for (auto b : a) { o += d[b >> 4]; o += d[b & 15]; }
+  return o;
+}
+} // namespace
+
+#define FN(name) Java_com_danoy_eppocket_LinkAudioBridge_##name
+
+extern "C" {
+
+JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (gLink) return JNI_TRUE;
+  const char* c = env->GetStringUTFChars(jname, nullptr);
+  std::string name = c ? c : "Rabbit Punch";
+  if (c) env->ReleaseStringUTFChars(jname, c);
+  try {
+    gLink.reset(new ableton::LinkAudio(120.0, name));
+    gLink->enable(true);
+    gLink->enableLinkAudio(true);
+  } catch (...) { gLink.reset(); return JNI_FALSE; }
+  return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL FN(nStop)(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> l(gApi);
+  gSource.reset();
+  if (gLink) { gLink->enableLinkAudio(false); gLink->enable(false); }
+  gLink.reset();
+  { std::lock_guard<std::mutex> r(gRingM); gW = gR = gFill = 0; gRate = 0; }
+  gRingCv.notify_all();
+}
+
+JNIEXPORT jstring JNICALL FN(nChannels)(JNIEnv* env, jclass) {
+  std::lock_guard<std::mutex> l(gApi);
+  std::string o = "[";
+  if (gLink) {
+    bool first = true;
+    for (const auto& c : gLink->channels()) {
+      if (!first) o += ",";
+      first = false;
+      o += "{\"id\":\"" + hex(c.id) + "\",\"name\":\"" + esc(c.name) + "\",\"peer\":\"" + esc(c.peerName) + "\"}";
+    }
+  }
+  o += "]";
+  return env->NewStringUTF(o.c_str());
+}
+
+JNIEXPORT jint JNICALL FN(nPeers)(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> l(gApi);
+  return gLink ? (jint)gLink->numPeers() : -1;
+}
+
+JNIEXPORT jboolean JNICALL FN(nListen)(JNIEnv* env, jclass, jstring jid) {
+  std::lock_guard<std::mutex> l(gApi);
+  gSource.reset();
+  { std::lock_guard<std::mutex> r(gRingM); gW = gR = gFill = 0; }
+  if (!gLink || !jid) return JNI_FALSE;
+  const char* c = env->GetStringUTFChars(jid, nullptr);
+  std::string s = c ? c : "";
+  if (c) env->ReleaseStringUTFChars(jid, c);
+  if (s.size() != 16) return JNI_FALSE;
+  ableton::ChannelId id{};
+  for (size_t i = 0; i < 8; ++i) id[i] = (std::uint8_t)std::stoi(s.substr(i * 2, 2), nullptr, 16);
+  try {
+    gSource.reset(new ableton::LinkAudioSource(*gLink, id, [](ableton::LinkAudioSource::BufferHandle b) {
+      if (!b.samples || b.info.numChannels == 0) return;
+      gTempo = b.info.tempo;
+      push(b.samples, b.info.numFrames, b.info.numChannels, (int)b.info.sampleRate);
+    }));
+  } catch (...) { gSource.reset(); return JNI_FALSE; }
+  return JNI_TRUE;
+}
+
+// Copy up to out.length/2 stereo frames; waits up to 50 ms for data. Returns frames copied.
+JNIEXPORT jint JNICALL FN(nRead)(JNIEnv* env, jclass, jshortArray out) {
+  jsize cap = env->GetArrayLength(out) & ~1;
+  std::vector<int16_t> tmp;
+  {
+    std::unique_lock<std::mutex> l(gRingM);
+    gRingCv.wait_for(l, std::chrono::milliseconds(50), [] { return gFill > 0; });
+    size_t n = std::min<size_t>(gFill, (size_t)cap);
+    tmp.resize(n);
+    for (size_t i = 0; i < n; ++i) tmp[i] = gRing[(gR + i) % RING];
+    gR = (gR + n) % RING; gFill -= n;
+  }
+  if (!tmp.empty()) env->SetShortArrayRegion(out, 0, (jsize)tmp.size(), tmp.data());
+  return (jint)(tmp.size() / 2);
+}
+
+JNIEXPORT jint JNICALL FN(nRate)(JNIEnv*, jclass) { return gRate.load(); }
+JNIEXPORT jdouble JNICALL FN(nTempo)(JNIEnv*, jclass) { return gTempo.load(); }
+JNIEXPORT jint JNICALL FN(nBuffered)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gRingM); return (jint)(gFill / 2); }
+
+} // extern "C"

@@ -1,0 +1,836 @@
+package com.danoy.eppocket;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
+import android.media.midi.MidiDevice;
+import android.media.midi.MidiDeviceInfo;
+import android.media.midi.MidiInputPort;
+import android.media.midi.MidiManager;
+import android.media.midi.MidiOutputPort;
+import android.media.midi.MidiReceiver;
+import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.FileInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+public class MainActivity extends Activity {
+  // The page is served from inside the app. YouTube asks apps to identify themselves as https://<app id>.
+  static final String HOST = "com.danoy.eppocket";
+  static final String HOME = "https://" + HOST + "/";
+  static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4;
+  static final String FOLDER = "Rabbit Punch";
+  static final int[] ORIENT = {
+      ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+      ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE};
+
+  static class Dev { MidiDevice device; MidiInputPort in; MidiOutputPort out; String name; }
+
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private final Map<String, Dev> devs = new HashMap<>();
+  private final Map<String, OutputStream> saves = new HashMap<>();
+  private MidiManager midi;
+  private WebView web, yt;
+  private LinearLayout ytBox;
+  private ValueCallback<Uri[]> picker;
+  private PermissionRequest pendingMic;
+  private String pending;
+  private boolean loaded;
+  private SharedPreferences prefs;
+  private BleMidi ble;
+  private volatile String bleTarget = "";
+  private volatile boolean bleToPage;
+  // clip capture
+  private Clips clips;
+  private volatile Clips.Rec rec;
+  private boolean armed, wantArm, keyLog, learnKey;
+  private int recKey;
+  private long lastToggle;
+  private TextView recView;
+  private Button clipBtn;
+  private final Map<String, File> clipWrites = new HashMap<>();
+  private final Map<String, File> imports = new HashMap<>();
+  // Link Audio
+  private LinkAudioBridge link;
+  private WifiManager.MulticastLock mlock;
+  private long lastLinkLvl;
+  private Stems stems;
+  private volatile File monRecFile;
+  private android.os.PowerManager.WakeLock wake;
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    prefs = getSharedPreferences("ep", MODE_PRIVATE);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    setRequestedOrientation(ORIENT[prefs.getInt("rot", 0) & 3]);
+    web = new WebView(this);
+    setup(web);
+    web.addJavascriptInterface(new Bridge(), "EPNative");
+    web.setWebViewClient(new WebViewClient() {
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+        Uri u = r.getUrl();
+        if (!HOST.equals(u.getHost())) return null;
+        String p = u.getPath() == null ? "/" : u.getPath();
+        if ("/proxy".equals(p)) return proxy(u.getQueryParameter("u"));
+        if (p.startsWith("/clips/")) {
+          try { return new WebResourceResponse("audio/wav", null, clips.open(Uri.decode(p.substring(7)))); } catch (IOException e) { return notFound(); }
+        }
+        if (p.startsWith("/import/")) {
+          File f; synchronized (imports) { f = imports.get(p.substring(8)); }
+          try { if (f != null) return new WebResourceResponse("application/octet-stream", null, new FileInputStream(f)); } catch (IOException ignored) {}
+          return notFound();
+        }
+        if ("/".equals(p)) p = "/index.html";
+        if (p.contains("..")) return notFound();
+        try {
+          return new WebResourceResponse(mime(p), "utf-8", getAssets().open(p.substring(1)));
+        } catch (IOException e) { return notFound(); }
+      }
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        if (!r.isForMainFrame() || HOST.equals(r.getUrl().getHost())) return false;
+        browse(r.getUrl().toString());
+        return true;
+      }
+      @Override public void onPageFinished(WebView v, String u) {
+        loaded = true;
+        if (pending != null) { open(pending); pending = null; }
+      }
+    });
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+        if (picker != null) picker.onReceiveValue(null);
+        picker = cb;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/*"});
+        try { startActivityForResult(i, REQ_FILE); } catch (Exception e) { picker = null; return false; }
+        return true;
+      }
+      @Override public void onPermissionRequest(PermissionRequest r) {
+        boolean wantsMic = false;
+        for (String s : r.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(s)) wantsMic = true;
+        if (!wantsMic) { r.deny(); return; }
+        if (has(Manifest.permission.RECORD_AUDIO)) {
+          r.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+          pendingMic = r;
+          requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+        }
+      }
+    });
+
+    // Built-in YouTube browser, so no other browser is needed.
+    yt = new WebView(this);
+    setup(yt);
+    yt.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        return !"https".equals(r.getUrl().getScheme()); // ignore intent:// and app links
+      }
+    });
+    Button back = new Button(this), use = new Button(this);
+    back.setText("Back");
+    use.setText("Use this video");
+    back.setOnClickListener(v -> closeYt());
+    use.setOnClickListener(v -> { String u = yt.getUrl(); closeYt(); if (u != null) open(u); });
+    clipBtn = new Button(this);
+    clipBtn.setText("● Clip");
+    clipBtn.setOnClickListener(v -> setArm(!armed && !wantArm));
+    LinearLayout bar = new LinearLayout(this);
+    bar.addView(back, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(clipBtn, new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(use, new LinearLayout.LayoutParams(0, -2, 2));
+    ytBox = new LinearLayout(this);
+    ytBox.setOrientation(LinearLayout.VERTICAL);
+    ytBox.setBackgroundColor(0xff16201f);
+    ytBox.addView(bar);
+    ytBox.addView(yt, new LinearLayout.LayoutParams(-1, 0, 1));
+    ytBox.setVisibility(View.GONE);
+
+    FrameLayout root = new FrameLayout(this);
+    root.addView(web);
+    root.addView(ytBox);
+    recView = new TextView(this);
+    recView.setTextColor(0xffffffff);
+    recView.setTextSize(22);
+    recView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+    recView.setPadding(28, 10, 28, 10);
+    recView.setVisibility(View.GONE);
+    FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    rl.topMargin = 120;
+    root.addView(recView, rl);
+    setContentView(root);
+
+    clips = new Clips(getFilesDir());
+    recKey = prefs.getInt("recKey", 0);
+    ClipService.listener = (proj, err) -> ui.post(() -> {
+      if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')"); }
+      else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
+      else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error'," + JSONObject.quote(err) + ")"); }
+    });
+    stems = new Stems(getFilesDir(), json -> js("window.__stem&&__stem(" + json + ")"));
+    link = new LinkAudioBridge(new LinkAudioBridge.Listener() {
+      @Override public void onLevel(int peak, int rate, double tempo) {
+        js("window.__link&&__link('lvl'," + peak + "," + rate + "," + tempo + ")");
+      }
+      @Override public void onRecDone(String name, String err) {
+        js("window.__link&&__link('rec'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + ")");
+      }
+    });
+
+    ble = new BleMidi(this, new BleMidi.Listener() {
+      @Override public void onMidi(byte[] m) { fromBle(m); }
+      @Override public void onState(String s, String d) {
+        js("window.__ble&&__ble(" + JSONObject.quote(s) + "," + JSONObject.quote(d == null ? "" : d) + ")");
+      }
+    });
+    sched.start();
+    startMidi();
+    share(getIntent());
+    web.loadUrl(HOME);
+  }
+
+  static String mime(String p) {
+    if (p.endsWith(".js")) return "text/javascript";
+    if (p.endsWith(".css")) return "text/css";
+    if (p.endsWith(".svg")) return "image/svg+xml";
+    if (p.endsWith(".json")) return "application/json";
+    return "text/html";
+  }
+
+  private static WebResourceResponse notFound() {
+    return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+        new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+  }
+
+  /** Lets the page download sound files from any site (runs on a WebView background thread). */
+  private WebResourceResponse proxy(String target) {
+    try {
+      if (target == null || !(target.startsWith("https://") || target.startsWith("http://"))) return notFound();
+      HttpURLConnection c = null;
+      for (int hop = 0; hop < 6; hop++) {
+        c = (HttpURLConnection) new URL(target).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent", "EPPocket/2 (Android)");
+        int code = c.getResponseCode();
+        if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) {
+          target = new URL(new URL(target), c.getHeaderField("Location")).toString();
+          c.disconnect();
+          continue;
+        }
+        if (code >= 400) return notFound();
+        break;
+      }
+      Map<String, String> h = new HashMap<>();
+      h.put("Access-Control-Allow-Origin", "*");
+      String type = c.getContentType() == null ? "application/octet-stream" : c.getContentType().split(";")[0];
+      return new WebResourceResponse(type, null, 200, "OK", h, c.getInputStream());
+    } catch (Exception e) { return notFound(); }
+  }
+
+  private void setup(WebView w) {
+    WebSettings s = w.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setDatabaseEnabled(true);
+    s.setMediaPlaybackRequiresUserGesture(false);
+    s.setAllowFileAccess(false);
+    w.setBackgroundColor(0xff16201f);
+  }
+
+  private boolean has(String perm) { return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
+
+  private void js(String code) { ui.post(() -> web.evaluateJavascript(code, null)); }
+  private void open(String s) { js("window.__open&&__open(" + JSONObject.quote(s) + ")"); }
+  private void browse(String u) {
+    if (!u.startsWith("https://")) return;
+    yt.loadUrl(u);
+    ytBox.setVisibility(View.VISIBLE);
+    yt.requestFocus();
+  }
+  private void closeYt() {
+    if (rec != null) stopRec();
+    ytBox.setVisibility(View.GONE);
+    yt.loadUrl("about:blank"); // stops its sound
+    web.requestFocus();
+  }
+
+  /* ---- clip capture ---- */
+  private void setArm(boolean on) {
+    if (!on) { armed = false; wantArm = false; if (rec != null) stopRec(); drawRec(0, 0); js("window.__clip&&__clip('disarmed')"); return; }
+    if (ClipService.projection != null) { armed = true; drawRec(0, 0); js("window.__clip&&__clip('ready')"); return; }
+    if (!has(Manifest.permission.RECORD_AUDIO)) { wantArm = true; requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC); return; }
+    wantArm = true;
+    try { startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), REQ_PROJ); }
+    catch (Exception e) { wantArm = false; js("window.__clip&&__clip('error','This Android can\\'t capture app audio')"); }
+  }
+  private void toggleRec() {
+    long now = System.currentTimeMillis();
+    if (now - lastToggle < 700) return;
+    lastToggle = now;
+    if (rec != null) { stopRec(); return; }
+    if (ClipService.projection == null) { setArm(true); return; }
+    Clips.Rec r = clips.new Rec(ClipService.projection, new Clips.RecListener() {
+      long last;
+      @Override public void onLevel(double sec, int peak) {
+        long t = System.currentTimeMillis(); if (t - last < 200) return; last = t;
+        ui.post(() -> drawRec(sec, peak));
+      }
+      @Override public void onDone(String name, String err) {
+        ui.post(() -> {
+          rec = null; buzz(); drawRec(0, 0);
+          js("window.__clip&&__clip('done'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + ")");
+        });
+      }
+    });
+    rec = r; r.start(); buzz(); drawRec(0, 0);
+    js("window.__clip&&__clip('rec')");
+  }
+  private void stopRec() { Clips.Rec r = rec; if (r != null) r.stop = true; }
+  private void drawRec(double sec, int peak) {
+    if (clipBtn != null) clipBtn.setText(rec != null ? "■ Stop" : armed ? "◉ Armed" : wantArm ? "…" : "● Clip");
+    GradientDrawable bg = new GradientDrawable();
+    bg.setCornerRadius(40);
+    if (rec != null) {
+      int bars = Math.min(8, (int) Math.round(Math.sqrt(peak / 32768.0) * 8));
+      String meter = "▮▮▮▮▮▮▮▮".substring(0, bars) + "▯▯▯▯▯▯▯▯".substring(0, 8 - bars);
+      int s = (int) sec;
+      recView.setText("● REC " + s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60 + "  " + meter);
+      bg.setColor(0xeee0302a);
+      recView.setVisibility(View.VISIBLE);
+    } else if (armed) {
+      recView.setText("◉ ARMED · turn wheel to record");
+      bg.setColor(0xcc222222);
+      recView.setTextSize(15);
+      recView.setVisibility(View.VISIBLE);
+    } else recView.setVisibility(View.GONE);
+    if (rec != null) recView.setTextSize(22);
+    recView.setBackground(bg);
+  }
+  private void buzz() {
+    try { recView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING | HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING); } catch (Exception ignored) {}
+    try { Vibrator v = getSystemService(Vibrator.class); if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (Exception ignored) {}
+  }
+  private OutputStream downloads(String name, String type) throws IOException {
+    name = name.replaceAll("[^A-Za-z0-9 ._-]", "_");
+    if (Build.VERSION.SDK_INT >= 29) {
+      ContentValues cv = new ContentValues();
+      cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+      cv.put(MediaStore.MediaColumns.MIME_TYPE, type);
+      cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+      Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+      if (u == null) throw new IOException("no file");
+      return getContentResolver().openOutputStream(u);
+    }
+    File d = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER);
+    d.mkdirs();
+    return new FileOutputStream(new File(d, name));
+  }
+  /** Copy a shared or picked file into the cache and hand JS a URL for it. */
+  private void importUri(Uri u, String name) {
+    new Thread(() -> {
+      try {
+        File f = File.createTempFile("imp", ".bin", getCacheDir());
+        try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(f)) {
+          byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        }
+        String tok = Long.toString(System.nanoTime(), 36);
+        synchronized (imports) { imports.put(tok, f); }
+        String js = "window.__importUrl&&__importUrl(" + JSONObject.quote(HOME + "import/" + tok) + "," + JSONObject.quote(name == null ? "shared sound" : name) + ")";
+        if (loaded) js(js); else ui.postDelayed(() -> js(js), 1500);
+      } catch (Exception e) { js("App.toast&&App.toast('That file could not be opened')"); }
+    }).start();
+  }
+
+  /* ---- USB MIDI ---- */
+  private void startMidi() {
+    midi = (MidiManager) getSystemService(Context.MIDI_SERVICE);
+    if (midi == null) return;
+    midi.registerDeviceCallback(new MidiManager.DeviceCallback() {
+      @Override public void onDeviceAdded(MidiDeviceInfo i) { attach(i); }
+      @Override public void onDeviceRemoved(MidiDeviceInfo i) { detach("" + i.getId()); }
+    }, ui);
+    for (MidiDeviceInfo i : midi.getDevices()) attach(i);
+  }
+
+  private void attach(MidiDeviceInfo info) {
+    final String id = "" + info.getId();
+    if (info.getInputPortCount() < 1) return;
+    synchronized (devs) { if (devs.containsKey(id)) return; devs.put(id, new Dev()); }
+    midi.openDevice(info, d -> {
+      if (d == null) { detach(id); return; }
+      boolean gone;
+      synchronized (devs) { gone = !devs.containsKey(id); }
+      if (gone) { try { d.close(); } catch (IOException e) { } return; } // unplugged while opening
+      Dev x = new Dev();
+      x.device = d;
+      x.in = d.openInputPort(0);
+      if (x.in == null) { try { d.close(); } catch (IOException e) { } detach(id); return; }
+      String n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_PRODUCT);
+      if (n == null) n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME);
+      x.name = n == null ? "USB MIDI" : n;
+      if (info.getOutputPortCount() > 0) {
+        x.out = d.openOutputPort(0);
+        if (x.out != null) x.out.connect(new Reader(id));
+      }
+      synchronized (devs) { devs.put(id, x); }
+      changed();
+    }, ui);
+  }
+
+  private void detach(String id) {
+    Dev x;
+    synchronized (devs) { x = devs.remove(id); }
+    if (x != null) {
+      try { if (x.in != null) x.in.close(); } catch (IOException e) { }
+      try { if (x.out != null) x.out.close(); } catch (IOException e) { }
+      try { if (x.device != null) x.device.close(); } catch (IOException e) { }
+    }
+    changed();
+  }
+
+  private void changed() { js("window.__midiPorts&&__midiPorts(" + list() + ")"); }
+
+  private String list() {
+    JSONArray a = new JSONArray();
+    synchronized (devs) {
+      for (Map.Entry<String, Dev> e : devs.entrySet()) {
+        if (e.getValue().in == null) continue;
+        try { a.put(new JSONObject().put("id", e.getKey()).put("name", e.getValue().name)); } catch (JSONException x) { }
+      }
+    }
+    return a.toString();
+  }
+
+  private MidiInputPort port(String id) {
+    synchronized (devs) { Dev x = devs.get(id); return x == null ? null : x.in; }
+  }
+
+  static byte[] hex(String h) {
+    int n = h.length() / 2;
+    byte[] b = new byte[n];
+    for (int i = 0; i < n; i++) b[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16);
+    return b;
+  }
+
+  static String toHex(byte[] b, int off, int n) {
+    StringBuilder s = new StringBuilder(n * 2);
+    for (int i = off; i < off + n; i++) { int v = b[i] & 0xff; if (v < 16) s.append('0'); s.append(Integer.toHexString(v)); }
+    return s.toString();
+  }
+
+  /** Splits the incoming byte stream into whole messages for the page (and the iPad). */
+  private class Reader extends MidiReceiver {
+    private final String id;
+    private int status, need, have;
+    private final byte[] msg = new byte[3];
+    private final java.io.ByteArrayOutputStream sx = new java.io.ByteArrayOutputStream();
+    private boolean inSx;
+    Reader(String id) { this.id = id; }
+    @Override public void onSend(byte[] m, int off, int n, long t) {
+      for (int i = off; i < off + n; i++) {
+        int v = m[i] & 0xff;
+        if (v >= 0xF8) {                                   // clock and transport
+          js("window.__midiRT&&__midiRT(" + v + ")");
+          ble.send(new byte[] {(byte) v}, 0, 1);
+          continue;
+        }
+        if (inSx) {
+          if (v == 0xF7) {
+            sx.write(v); inSx = false;
+            byte[] b = sx.toByteArray();
+            js("window.__midiSx&&__midiSx(" + JSONObject.quote(id) + ",'" + toHex(b, 0, b.length) + "')");
+            continue;
+          }
+          if ((v & 0x80) == 0) { if (sx.size() < 1 << 20) sx.write(v); continue; }
+          inSx = false;                                    // aborted sysex: treat as a new status
+        }
+        if (v == 0xF0) { inSx = true; sx.reset(); sx.write(v); continue; }
+        if ((v & 0x80) != 0) {
+          status = v; need = BleMidi.dataLen(v); have = 0; msg[0] = (byte) v;
+          if (need > 0) continue;
+        } else {
+          if (status == 0) continue;
+          msg[1 + have++] = (byte) v;
+          if (have < need) continue;
+        }
+        int kind = status & 0xF0;
+        if (kind == 0x80 || kind == 0x90 || kind == 0xB0) {
+          js("window.__midiIn&&__midiIn(" + (msg[0] & 0xff) + "," + (msg[1] & 0xff) + "," + (need > 1 ? (msg[2] & 0xff) : 0) + ")");
+        }
+        ble.send(msg, 0, 1 + need);
+        have = 0;
+        if (status >= 0xF0) status = 0;                   // no running status for system messages
+      }
+    }
+  }
+
+  /* ---- Bluetooth MIDI (iPad -> R1 -> EP) ---- */
+  private void fromBle(byte[] m) {
+    if (bleToPage) {
+      js("window.__bleIn&&__bleIn('" + toHex(m, 0, m.length) + "')");
+      int k = m[0] & 0xF0;
+      if (k == 0x80 || k == 0x90) return;                 // notes go through the chord engine instead
+    }
+    MidiInputPort p = port(bleTarget);
+    if (p != null) { try { p.send(m, 0, m.length); } catch (IOException e) { } }
+    if (!bleToPage) js("window.__bleIn&&__bleIn('" + toHex(m, 0, Math.min(m.length, 3)) + "')");
+  }
+
+  /** Sends scheduled MIDI at the right moment on its own high-priority thread (sequencer, strums, clock). */
+  static class Sched extends Thread {
+    static class Ev { final MidiInputPort p; final byte[] m; final long t; final long seq; Ev(MidiInputPort p, byte[] m, long t, long q) { this.p = p; this.m = m; this.t = t; this.seq = q; } }
+    private final java.util.PriorityQueue<Ev> q = new java.util.PriorityQueue<>(64,
+        (a, b) -> a.t != b.t ? Long.compare(a.t, b.t) : Long.compare(a.seq, b.seq));
+    private long n;
+    private volatile boolean alive = true;
+    Sched() { super("ep-midi-sched"); setPriority(Thread.MAX_PRIORITY); setDaemon(true); }
+    void add(MidiInputPort p, byte[] m, long t) {
+      synchronized (q) { q.add(new Ev(p, m, t, n++)); }
+      java.util.concurrent.locks.LockSupport.unpark(this);
+    }
+    void quit() { alive = false; java.util.concurrent.locks.LockSupport.unpark(this); }
+    @Override public void run() {
+      while (alive) {
+        Ev e;
+        synchronized (q) { e = q.peek(); }
+        if (e == null) { java.util.concurrent.locks.LockSupport.park(this); continue; }
+        long wait = e.t - System.nanoTime();
+        if (wait > 200_000L) { java.util.concurrent.locks.LockSupport.parkNanos(this, wait - 150_000L); continue; }
+        while (System.nanoTime() < e.t) { /* spin the last few hundred microseconds */ }
+        synchronized (q) { q.remove(e); }
+        try { e.p.send(e.m, 0, e.m.length); } catch (Exception x) { }
+      }
+    }
+  }
+  private final Sched sched = new Sched();
+
+  private class Bridge {
+    @JavascriptInterface public String list() { return MainActivity.this.list(); }
+    @JavascriptInterface public void send(String id, String hexMsg) { sendAt(id, hexMsg, 0); }
+    /** delayMs > 0 schedules the message on Android's MIDI clock for steady timing. */
+    @JavascriptInterface public void sendAt(String id, String hexMsg, double delayMs) {
+      MidiInputPort p = port(id);
+      if (p == null || hexMsg == null || hexMsg.length() < 2) return;
+      try {
+        byte[] m = hex(hexMsg);
+        if (delayMs > 0.5) sched.add(p, m, System.nanoTime() + (long) (delayMs * 1e6));
+        else p.send(m, 0, m.length);
+      } catch (IOException | NumberFormatException e) { /* unplugged mid-send */ }
+    }
+    @JavascriptInterface public void youtube(String u) { ui.post(() -> browse(u)); }
+    @JavascriptInterface public int rotation() { return prefs.getInt("rot", 0) & 3; }
+    @JavascriptInterface public int rotate() {
+      int r = (prefs.getInt("rot", 0) + 1) & 3;
+      prefs.edit().putInt("rot", r).apply();
+      ui.post(() -> setRequestedOrientation(ORIENT[r]));
+      return r;
+    }
+    @JavascriptInterface public String battery() {
+      Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+      if (i == null) return "{}";
+      int lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), sc = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+      int st = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0);
+      boolean chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
+      return "{\"pct\":" + (lvl < 0 ? -1 : Math.round(lvl * 100f / sc)) + ",\"charging\":" + chg + "}";
+    }
+    @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
+    @JavascriptInterface public void minimize() { ui.post(() -> moveTaskToBack(true)); }
+
+    /* chunked file save into Downloads/Rabbit Punch */
+    @JavascriptInterface public String saveBegin(String name, String type) {
+      try {
+        OutputStream os = downloads(name, type);
+        String tok = Long.toString(System.nanoTime(), 36);
+        synchronized (saves) { saves.put(tok, os); }
+        return tok;
+      } catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public boolean saveChunk(String tok, String b64) {
+      OutputStream os;
+      synchronized (saves) { os = saves.get(tok); }
+      if (os == null) return false;
+      try { os.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
+    }
+    @JavascriptInterface public boolean saveEnd(String tok) {
+      OutputStream os;
+      synchronized (saves) { os = saves.remove(tok); }
+      if (os == null) return false;
+      try { os.close(); return true; } catch (IOException e) { return false; }
+    }
+
+    /* clips */
+    @JavascriptInterface public void clipArm(boolean on) { ui.post(() -> setArm(on)); }
+    @JavascriptInterface public void clipToggle() { ui.post(MainActivity.this::toggleRec); }
+    @JavascriptInterface public String clipState() { return rec != null ? "rec" : armed ? "armed" : ClipService.projection != null ? "ready" : "off"; }
+    @JavascriptInterface public String clipList() { return clips.list(); }
+    @JavascriptInterface public boolean clipDelete(String n) { return clips.delete(n); }
+    @JavascriptInterface public String clipRename(String a, String b) { String r = clips.rename(a, b); return r == null ? "" : r; }
+    @JavascriptInterface public String clipTrim(String n, double a, double b, String to) { String r = clips.trim(n, (long) a, (long) b, to); return r == null ? "" : r; }
+    @JavascriptInterface public String clipBegin(String name) {
+      try { File f = clips.unique(name); new FileOutputStream(f).close(); String tok = "c" + Long.toString(System.nanoTime(), 36);
+        synchronized (saves) { saves.put(tok, new FileOutputStream(f)); } synchronized (clipWrites) { clipWrites.put(tok, f); } return tok; }
+      catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public String clipEnd(String tok) {
+      File f; synchronized (clipWrites) { f = clipWrites.remove(tok); }
+      return saveEnd(tok) && f != null ? f.getName() : "";
+    }
+    @JavascriptInterface public String clipExport(String n) {
+      try (InputStream in = clips.open(n); OutputStream out = downloads(n, "audio/wav")) {
+        byte[] b = new byte[65536]; int k; while ((k = in.read(b)) > 0) out.write(b, 0, k);
+        return "Downloads/" + FOLDER + "/" + n;
+      } catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public void importDone(String url) {
+      String tok = url.substring(url.lastIndexOf('/') + 1); File f; synchronized (imports) { f = imports.remove(tok); } if (f != null) f.delete();
+    }
+    /* stem splitting */
+    @JavascriptInterface public String stemState() { return stems.state(); }
+    @JavascriptInterface public boolean stemDownload() { return stems.download(); }
+    @JavascriptInterface public void stemCancel() { stems.cancel(); }
+    @JavascriptInterface public boolean stemDeleteModel() { return stems.deleteModel(); }
+    @JavascriptInterface public String stemSplit(String clip, int threads) {
+      File in = clips.file(clip);
+      if (in == null || !in.exists()) return "That clip is gone";
+      if (!Stems.AVAILABLE) return "This build has no stem splitter";
+      if (!stems.haveModel()) return "Download the stem model first";
+      String base = clip.replaceAll("(?i)\\.wav$", "");
+      File out = new File(clips.dir, base);
+      for (int i = 2; new File(clips.dir, out.getName() + "-drums.wav").exists(); i++) out = new File(clips.dir, base + "-" + i);
+      int t = Math.max(1, Math.min(threads, Runtime.getRuntime().availableProcessors()));
+      boolean ok = stems.split(in, out, t, () -> ui.post(() -> {
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try { if (wake == null) wake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "rabbitpunch:stems"); wake.acquire(60 * 60 * 1000L); } catch (Exception ignored) {}
+      }), () -> ui.post(() -> {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) {}
+      }));
+      return ok ? "" : "The splitter is busy";
+    }
+
+    /* monitor mode */
+    @JavascriptInterface public boolean monAvailable() { return Monitor.AVAILABLE; }
+    @JavascriptInterface public String monDevices() { return Monitor.devices(MainActivity.this); }
+    @JavascriptInterface public String monStart(int in, int out) {
+      if (!Monitor.AVAILABLE) return "This build has no monitor mode";
+      if (!has(Manifest.permission.RECORD_AUDIO)) { ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "Allow audio recording, then tap Monitor again"; }
+      return Monitor.nStart(in, out);
+    }
+    @JavascriptInterface public void monStop() { if (Monitor.AVAILABLE) { monRecFile = null; Monitor.nStop(); } }
+    @JavascriptInterface public void monMute(boolean m) { if (Monitor.AVAILABLE) Monitor.nMute(m); }
+    @JavascriptInterface public String monState() { return Monitor.AVAILABLE ? Monitor.nState() : "{}"; }
+    @JavascriptInterface public boolean monRecStart() {
+      if (!Monitor.AVAILABLE) return false;
+      File f = clips.unique("ko-" + Clips.stamp());
+      if (!Monitor.nRecStart(f.getPath())) return false;
+      monRecFile = f; return true;
+    }
+    @JavascriptInterface public String monRecStop() {
+      File f = monRecFile; monRecFile = null;
+      if (f == null) return "";
+      long frames = Monitor.nRecStop();
+      if (frames <= 0) { f.delete(); return ""; }
+      return f.getName();
+    }
+
+    /* key logger + record key */
+    @JavascriptInterface public void keyLog(boolean on) { keyLog = on; }
+    @JavascriptInterface public void learnRecKey() { learnKey = true; }
+    @JavascriptInterface public void clearRecKey() { recKey = 0; prefs.edit().remove("recKey").apply(); }
+    @JavascriptInterface public String recKey() { return recKey == 0 ? "" : KeyEvent.keyCodeToString(recKey); }
+
+    /* Ableton Link Audio */
+    @JavascriptInterface public boolean linkAvailable() { return LinkAudioBridge.AVAILABLE; }
+    @JavascriptInterface public boolean linkStart() {
+      if (!LinkAudioBridge.AVAILABLE) return false;
+      try { if (mlock == null) { mlock = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("rabbitpunch-link"); mlock.setReferenceCounted(false); } mlock.acquire(); } catch (Exception ignored) {}
+      return link.start("Rabbit Punch");
+    }
+    @JavascriptInterface public void linkStop() { link.stop(); try { if (mlock != null) mlock.release(); } catch (Exception ignored) {} }
+    @JavascriptInterface public String linkChannels() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nChannels() : "[]"; }
+    @JavascriptInterface public int linkPeers() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nPeers() : -1; }
+    @JavascriptInterface public boolean linkListen(String id) { return LinkAudioBridge.AVAILABLE && LinkAudioBridge.nListen(id); }
+    @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
+    @JavascriptInterface public boolean linkRecStart() { return link.startRec(clips.unique("link-" + Clips.stamp())); }
+    @JavascriptInterface public String linkRecStop() { String n = link.stopRec(); return n == null ? "" : n; }
+
+    /* Bluetooth MIDI */
+    @JavascriptInterface public String bleStart() {
+      if (Build.VERSION.SDK_INT >= 31
+          && (!has(Manifest.permission.BLUETOOTH_ADVERTISE) || !has(Manifest.permission.BLUETOOTH_CONNECT))) {
+        ui.post(() -> requestPermissions(new String[] {
+            Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT));
+        return "asking";
+      }
+      final String[] r = new String[1];
+      Runnable go = () -> r[0] = ble.start();
+      if (Looper.myLooper() == Looper.getMainLooper()) go.run();
+      else {
+        java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        ui.post(() -> { go.run(); l.countDown(); });
+        try { l.await(); } catch (InterruptedException e) { return "interrupted"; }
+      }
+      return r[0];
+    }
+    @JavascriptInterface public void bleStop() { ui.post(() -> { ble.stop(); js("window.__ble&&__ble('off','')"); }); }
+    @JavascriptInterface public void bleRoute(String target, boolean toPage) { bleTarget = target == null ? "" : target; bleToPage = toPage; }
+    @JavascriptInterface public void bleSend(String hexMsg) {
+      try { byte[] m = hex(hexMsg); ble.send(m, 0, m.length); } catch (Exception e) { }
+    }
+  }
+
+  @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+    boolean ok = res.length > 0;
+    for (int r : res) if (r != PackageManager.PERMISSION_GRANTED) ok = false;
+    if (req == REQ_MIC && pendingMic != null) {
+      if (ok) pendingMic.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+      else pendingMic.deny();
+      pendingMic = null;
+    } else if (req == REQ_MIC && wantArm) {
+      if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','Rabbit Punch needs the audio permission to grab clips')"); }
+    } else if (req == REQ_BT) {
+      if (ok) { String s = ble.start(); if (!"starting".equals(s) && !"on".equals(s)) js("window.__ble&&__ble('error'," + JSONObject.quote(s) + ")"); }
+      else js("window.__ble&&__ble('error','Bluetooth permission was not allowed.')");
+    }
+  }
+
+  /* ---- Android plumbing ---- */
+  private void share(Intent i) {
+    if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+    Uri st = i.getParcelableExtra(Intent.EXTRA_STREAM);
+    if (st != null) { importUri(st, st.getLastPathSegment()); return; }
+    String t = i.getStringExtra(Intent.EXTRA_TEXT);
+    if (t == null) return;
+    if (loaded) open(t); else pending = t;
+  }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); share(i); }
+
+  @Override protected void onActivityResult(int req, int res, Intent d) {
+    super.onActivityResult(req, res, d);
+    if (req == REQ_PROJ) {
+      if (res == RESULT_OK && d != null) startForegroundService(new Intent(this, ClipService.class).putExtra("code", res).putExtra("data", d));
+      else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error','Capture was not allowed')"); }
+      return;
+    }
+    if (req != REQ_FILE || picker == null) return;
+    picker.onReceiveValue(res == RESULT_OK && d != null && d.getData() != null ? new Uri[] {d.getData()} : null);
+    picker = null;
+  }
+
+  @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+    if (e.getAction() == MotionEvent.ACTION_SCROLL) {
+      float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL), h = e.getAxisValue(MotionEvent.AXIS_HSCROLL), r = e.getAxisValue(MotionEvent.AXIS_SCROLL);
+      if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
+      if (armed && (v != 0 || r != 0 || h != 0)) { toggleRec(); return true; }
+    }
+    return super.dispatchGenericMotionEvent(e);
+  }
+  private static String sourceName(int s) {
+    if ((s & InputDevice.SOURCE_ROTARY_ENCODER) == InputDevice.SOURCE_ROTARY_ENCODER) return "rotary";
+    if ((s & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) return "mouse";
+    if ((s & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD) return "dpad";
+    if ((s & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) return "keys";
+    return "0x" + Integer.toHexString(s);
+  }
+
+  @Override public boolean dispatchKeyEvent(KeyEvent e) {
+    int k = e.getKeyCode();
+    boolean inYt = ytBox.getVisibility() == View.VISIBLE;
+    if (keyLog) js("window.__key&&__key(" + JSONObject.quote(KeyEvent.keyCodeToString(k) + " (" + k + ") " + (e.getAction() == KeyEvent.ACTION_DOWN ? "down" : "up") + (e.getRepeatCount() > 0 ? " x" + e.getRepeatCount() : "")) + ",'key'," + JSONObject.quote(sourceName(e.getSource())) + ")");
+    if (learnKey && e.getAction() == KeyEvent.ACTION_UP && k != KeyEvent.KEYCODE_BACK) {
+      learnKey = false; recKey = k; prefs.edit().putInt("recKey", k).apply();
+      js("window.__recKey&&__recKey(" + JSONObject.quote(KeyEvent.keyCodeToString(k)) + ")");
+      return true;
+    }
+    if (recKey != 0 && k == recKey) { if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { if (armed || rec != null) toggleRec(); else setArm(true); } return true; }
+    if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
+    if (k == KeyEvent.KEYCODE_BACK) {
+      if (e.getAction() == KeyEvent.ACTION_UP) {
+        if (!inYt) js("window.__back?__back():0");
+        else if (yt.canGoBack()) yt.goBack();
+        else closeYt();
+      }
+      return true;
+    }
+    if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) { // R1 scroll wheel
+      int dir = k == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1;
+      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+        if (inYt) yt.scrollBy(0, -dir * 160); else js("window.__wheel&&__wheel(" + dir + ")");
+      }
+      return true;
+    }
+    return super.dispatchKeyEvent(e);
+  }
+
+  @Override protected void onDestroy() {
+    String[] ids;
+    synchronized (devs) { ids = devs.keySet().toArray(new String[0]); }
+    for (String id : ids) detach(id);
+    ble.stop();
+    stopRec();
+    link.stop();
+    if (Monitor.AVAILABLE) Monitor.nStop();
+    if (stems.busy()) stems.cancel();
+    ClipService.release();
+    stopService(new Intent(this, ClipService.class));
+    ClipService.listener = null;
+    sched.quit();
+    web.destroy();
+    yt.destroy();
+    super.onDestroy();
+  }
+}

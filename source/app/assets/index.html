@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Rabbit Punch</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+ <b id="ttl">Rabbit Punch <small id="ver"></small></b>
+ <button id="conn" class="conn">Connect EP</button>
+ <select id="out" aria-label="MIDI output" hidden></select>
+ <span id="bat" class="bat" title="R1 battery"></span>
+ <button id="rot" class="icon" aria-label="Rotate screen">⟳</button>
+</header>
+<main>
+ <section id="t-chords"></section>
+ <section id="t-pads" hidden></section>
+ <section id="t-seq" hidden></section>
+ <section id="t-sounds" hidden></section>
+ <section id="t-ko" hidden></section>
+ <section id="t-more" hidden></section>
+</main>
+<nav id="nav"></nav>
+<div id="sheet" hidden><div class="sh"><div id="shBody"></div></div></div>
+<div id="toast" role="status"></div>
+<script src="js/core.js"></script>
+<script src="js/chords.js"></script>
+<script src="js/pads.js"></script>
+<script src="js/seq.js"></script>
+<script src="js/library.js"></script>
+<script src="js/sounds.js"></script>
+<script src="js/clips.js"></script>
+<script src="js/ko.js"></script>
+<script src="js/more.js"></script>
+<script>App.boot()</script>
+</body></html>

@@ -1,0 +1,248 @@
+/* Step sequencer: 8 patterns, tracks for EP groups A-D, the R1 sampler and a chord track.
+   Runs on the shared clock (its own tempo, or follows the EP's clock). */
+(() => {
+  const {$, h, store, clamp, on, emit, Clock} = App;
+  const TR = ['A', 'B', 'C', 'D', 'R1', 'Chd'];
+  const blank = () => ({len: 16, swing: 0, tracks: {}, chords: {}});
+  const D = Object.assign({pats: Array.from({length: 8}, blank), cur: 0, song: [], mode: 'pat'}, store.get('seq', {}));
+  while (D.pats.length < 8) D.pats.push(blank());
+  let saveT = 0;
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('seq', D), 300) };
+  const V = {track: 0, pad: 9, page: 0, sel: -1};     // pad = note offset in the group (9 = pad "7")
+  let playing = false, rec = false, startN = 0, stepCount = 0, nowStep = -1, songPos = 0, playPat = D.cur;
+  const recent = [];                                    // [step index, time] of scheduled steps, for live record
+  const chordPrev = {notes: null};
+
+  const P = () => D.pats[D.cur];
+  const keyOf = (g, o) => g + ':' + o;
+  const padLabel = o => App.Pads.LAY.find(x => x[1] === o)[0];
+
+  const root = $('t-seq');
+  root.append(
+    h('div', {class: 'row'},
+      h('button', {id: 'sPlay', class: 'nf', style: 'width:54px'}, '▶'),
+      h('button', {id: 'sRec', class: 'nf', style: 'width:46px'}, '●'),
+      h('button', {id: 'sPat'}, ''),
+      h('button', {id: 'sBpm'}, ''),
+      h('button', {id: 'sSet', class: 'nf', 'aria-label': 'Sequencer settings'}, '⚙')),
+    h('div', {class: 'seg', id: 'sTracks'}, TR.map((t, i) => h('button', {'data-t': i}, t))),
+    h('div', {class: 'mini', id: 'sPads'}),
+    h('div', {class: 'seg', id: 'sPages'}),
+    h('div', {class: 'steps', id: 'sSteps'}),
+    h('div', {class: 'msg', id: 'sMsg'})
+  );
+
+  function trackSteps() {
+    if (V.track === 5) return P().chords;
+    const k = keyOf(V.track, V.pad);
+    return P().tracks[k] || (P().tracks[k] = {});
+  }
+  function draw() {
+    const p = P();
+    $('sPlay').textContent = playing ? '■' : (Clock.src === 'ext' ? '▶ EP' : '▶');
+    $('sPlay').classList.toggle('on', playing);
+    $('sRec').classList.toggle('on', rec);
+    $('sPat').textContent = (D.mode === 'song' ? 'Song · ' : '') + 'Pattern ' + (D.cur + 1) + ' · ' + p.len;
+    $('sBpm').textContent = Clock.src === 'ext' ? 'EP clock' + (Clock.extBpm ? ' ' + Math.round(Clock.extBpm) : '') : Clock.bpm + ' BPM';
+    for (const b of $('sTracks').children) b.setAttribute('aria-pressed', +b.dataset.t === V.track);
+    const pads = $('sPads');
+    pads.hidden = V.track === 5;
+    pads.replaceChildren(...App.Pads.LAY.map(([t, o]) => {
+      const st = p.tracks[keyOf(V.track, o)], has = st && Object.keys(st).length;
+      return h('button', {'data-o': o, class: has ? 'has' : '', 'aria-pressed': o === V.pad}, t);
+    }));
+    const pages = Math.ceil(p.len / 16);
+    if (V.page >= pages) V.page = 0;
+    $('sPages').hidden = pages < 2;
+    $('sPages').replaceChildren(...Array.from({length: pages}, (_, i) => h('button', {'data-p': i, 'aria-pressed': i === V.page}, 'Steps ' + (i * 16 + 1) + '–' + (i * 16 + 16))));
+    const steps = trackSteps();
+    $('sSteps').replaceChildren(...Array.from({length: 16}, (_, j) => {
+      const i = V.page * 16 + j, s = steps[i];
+      const lab = V.track === 5 && s ? App.Chord.NN[s.root] + (s.quals?.length ? '·' : '') : (s && s.c < 100 ? s.c + '%' : '');
+      return h('button', {class: 'st' + (s ? ' on' : '') + (j % 4 === 0 ? ' q4' : '') + (i === nowStep ? ' now' : '') + (i === V.sel ? ' sel' : ''), 'data-i': i},
+        s ? h('span', {class: 'vb', style: `right:${100 - (s.v || 100) / 1.27}%`}) : null, h('small', {}, lab || (j + 1 + V.page * 16)));
+    }));
+    $('sMsg').textContent = rec ? (playing ? 'Recording: play pads or chords.' : 'Step input: play a pad or chord to fill the selected step.')
+      : V.sel >= 0 ? 'Step ' + (V.sel + 1) + ' selected: the wheel sets its velocity. Hold a step to edit it.'
+      : 'Tap steps to switch them on. The wheel changes tempo.';
+  }
+  function markNow(i) {
+    const prevB = $('sSteps').querySelector('.now'); if (prevB) prevB.classList.remove('now');
+    const b = $('sSteps').querySelector(`[data-i="${i}"]`); if (b) b.classList.add('now');
+  }
+
+  /* ---------- editing ---------- */
+  let longT = 0, longDone = false;
+  $('sSteps').addEventListener('pointerdown', e => {
+    const b = e.target.closest('.st'); if (!b) return;
+    const i = +b.dataset.i; longDone = false;
+    clearTimeout(longT); longT = setTimeout(() => { longDone = true; editStep(i) }, 500);
+  });
+  $('sSteps').addEventListener('click', e => {
+    clearTimeout(longT);
+    const b = e.target.closest('.st'); if (!b || longDone) return;
+    const i = +b.dataset.i, steps = trackSteps();
+    if (steps[i]) { delete steps[i]; if (V.sel === i) V.sel = -1 }
+    else if (V.track === 5) { const last = App.Seq.lastChord; if (last) steps[i] = {...last, l: 2}; else { editStep(i); return } }
+    else steps[i] = {v: App.Pads.settings.vel, c: 100, l: 1};
+    if (steps[i]) V.sel = i;
+    save(); draw();
+  });
+  $('sSteps').addEventListener('contextmenu', e => e.preventDefault());
+  $('sTracks').onclick = e => { const b = e.target.closest('button'); if (b) { V.track = +b.dataset.t; V.sel = -1; draw() } };
+  $('sPads').onclick = e => { const b = e.target.closest('button'); if (b) { V.pad = +b.dataset.o; V.sel = -1; draw() } };
+  $('sPages').onclick = e => { const b = e.target.closest('button'); if (b) { V.page = +b.dataset.p; draw() } };
+
+  function editStep(i) {
+    const steps = trackSteps(), isC = V.track === 5;
+    if (!steps[i]) steps[i] = isC ? {root: 0, quals: [], oct: App.Chord.settings.oct, vel: 100, l: 2} : {v: 100, c: 100, l: 1};
+    const s = steps[i]; V.sel = i;
+    const num = (label, k, min, max, unit = '') => {
+      const o = h('output', {}, s[k] + unit), r = h('input', {type: 'range', min, max, value: s[k]});
+      r.oninput = () => { s[k] = +r.value; o.textContent = s[k] + unit; save() };
+      return h('label', {}, label, ' ', o, r);
+    };
+    App.sheet(b => {
+      b.append(h('h3', {}, (isC ? 'Chord' : TR[V.track] + ' pad ' + padLabel(V.pad)) + ', step ' + (i + 1)));
+      if (isC) {
+        const r = h('select', {}, App.Chord.NN.map((n, k) => h('option', {value: k}, n))); r.value = s.root;
+        r.onchange = () => { s.root = +r.value; save() };
+        const q = h('div', {class: 'quals'}, App.Chord.QUALS.map(([k, l]) => {
+          const bt = h('button', {class: s.quals.includes(k) ? 'arm' : ''}, l);
+          bt.onclick = () => { s.quals = s.quals.includes(k) ? s.quals.filter(x => x !== k) : [...s.quals, k]; bt.classList.toggle('arm'); save() };
+          return bt;
+        }));
+        const oc = h('select', {}, [2, 3, 4, 5, 6].map(o => h('option', {value: o}, 'Octave ' + o))); oc.value = s.oct;
+        oc.onchange = () => { s.oct = +oc.value; save() };
+        b.append(h('div', {class: 'row'}, h('label', {}, 'Root', r), h('label', {}, 'Octave', oc)), q, num('Velocity', 'vel', 1, 127), num('Length (steps)', 'l', 1, 16));
+        b.append(h('div', {class: 'row'}, h('button', {onclick: () => App.Chord.play(s, 0, 500, {notes: null})}, 'Hear it')));
+      } else {
+        b.append(num('Velocity', 'v', 1, 127), num('Chance', 'c', 5, 100, '%'), num('Length (steps)', 'l', 1, 16));
+      }
+      b.append(h('div', {class: 'row'},
+        h('button', {onclick: () => { delete steps[i]; V.sel = -1; save(); App.closeSheet() }}, 'Clear step'),
+        h('button', {onclick: () => App.closeSheet()}, 'Done')));
+    }, draw);
+  }
+
+  /* ---------- transport ---------- */
+  function play() {
+    if (playing) return stop();
+    if (Clock.src === 'ext') { App.toast('Press play on the EP. It needs MIDI clock out on (system code 102).'); armedExt = true; return }
+    begin();
+    if (Clock.run) { Clock.restart(); startN = 0 } else startN = 0;
+    Clock.want('seq', true);
+  }
+  let armedExt = false;
+  function begin() { playing = true; stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
+  function stop() {
+    playing = false; armedExt = false; nowStep = -1; markNow(-1);
+    if (Clock.src === 'int') { Clock.want('seq', false); if (Clock.run && Clock.sendOut) App.send([0xFC]) }
+    App.panic(); draw();
+  }
+  on('extstart', () => { if (Clock.src === 'ext') { begin(); startN = Clock.n } });
+  on('extstop', () => { if (Clock.src === 'ext' && playing) { playing = false; nowStep = -1; markNow(-1); draw() } });
+
+  on('tick', t => {
+    if (!playing) return;
+    const rel = t.n - startN;
+    if (rel < 0 || rel % 6) return;
+    let pat = D.pats[playPat];
+    let i = stepCount % pat.len;
+    if (i === 0 && stepCount > 0 && D.mode === 'song' && D.song.length) {
+      songPos = (songPos + 1) % D.song.length; playPat = D.song[songPos]; pat = D.pats[playPat];
+    }
+    stepCount++;
+    const stepMs = t.ms * 6;
+    const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
+    const padCh = App.Pads.settings.ch;
+    for (const k in pat.tracks) {
+      const s = pat.tracks[k][i]; if (!s) continue;
+      if (s.c < 100 && Math.random() * 100 >= s.c) continue;
+      const [g, o] = k.split(':').map(Number);
+      if (g === 4) App.Pads.playLocal(o, s.v, delay);
+      else App.hit(36 + g * 12 + o, s.v, padCh, delay, s.l * stepMs * 0.9);
+    }
+    const c = pat.chords[i];
+    if (c) App.Chord.play(c, delay, c.l * stepMs * 0.95, chordPrev);
+    const when = performance.now() + delay;
+    recent.push([i, when, playPat]); if (recent.length > 8) recent.shift();
+    if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (App.tab === 'seq') markNow(i) } }, delay);
+  });
+
+  /* ---------- recording ---------- */
+  on('rec', ev => {
+    if (ev.kind === 'chord') App.Seq.lastChord = {root: ev.root, quals: ev.quals, oct: ev.oct, vel: ev.vel};
+    if (!rec) return;
+    const pat = P();
+    let i;
+    if (playing) {
+      const now = performance.now(), stepMs = Clock.tickMs() * 6;
+      const past = recent.filter(r => r[1] <= now + 1 && r[2] === D.cur);
+      if (!past.length) return;
+      const [si, st] = past[past.length - 1];
+      i = now - st > stepMs / 2 ? (si + 1) % pat.len : si;
+    } else {
+      if (V.sel < 0) V.sel = V.page * 16;
+      i = V.sel;
+    }
+    if (ev.kind === 'chord') pat.chords[i] = {root: ev.root, quals: ev.quals, oct: ev.oct, vel: ev.vel, l: 2};
+    else { const k = keyOf(ev.g, ev.o); (pat.tracks[k] = pat.tracks[k] || {})[i] = {v: ev.vel, c: 100, l: 1} }
+    if (!playing) { V.sel = (i + 1) % pat.len; V.page = Math.floor(V.sel / 16) }
+    save();
+    if (App.tab === 'seq') draw();
+  });
+
+  $('sPlay').onclick = play;
+  $('sRec').onclick = () => { rec = !rec; draw() };
+  $('sPat').onclick = () => settings();
+  $('sBpm').onclick = () => App.show('more');
+  $('sSet').onclick = () => settings();
+
+  function settings() {
+    const p = P();
+    const pat = h('select', {}, D.pats.map((x, i) => h('option', {value: i}, 'Pattern ' + (i + 1) + (Object.keys(x.tracks).some(k => Object.keys(x.tracks[k]).length) || Object.keys(x.chords).length ? ' •' : ''))));
+    pat.value = D.cur; pat.onchange = () => { D.cur = +pat.value; V.sel = -1; save(); App.closeSheet(); settings() };
+    const len = h('select', {}, [8, 16, 24, 32, 48, 64].map(n => h('option', {value: n}, n + ' steps'))); len.value = p.len;
+    len.onchange = () => { p.len = +len.value; save() };
+    const sw = h('input', {type: 'range', min: 0, max: 60, value: p.swing}), swo = h('output', {}, p.swing + '%');
+    sw.oninput = () => { p.swing = +sw.value; swo.textContent = p.swing + '%'; save() };
+    const mode = h('select', {}, h('option', {value: 'pat'}, 'Loop this pattern'), h('option', {value: 'song'}, 'Play the song chain')); mode.value = D.mode;
+    mode.onchange = () => { D.mode = mode.value; save() };
+    const chain = h('input', {value: D.song.map(x => x + 1).join(' '), placeholder: 'e.g. 1 1 2 3', inputmode: 'numeric'});
+    chain.onchange = () => { D.song = chain.value.split(/[\s,]+/).map(Number).filter(n => n >= 1 && n <= 8).map(n => n - 1); save() };
+    const copyTo = h('select', {}, h('option', {value: ''}, 'Copy this pattern to…'), D.pats.map((x, i) => i === D.cur ? null : h('option', {value: i}, 'Pattern ' + (i + 1))));
+    copyTo.onchange = () => { if (copyTo.value !== '') { D.pats[+copyTo.value] = JSON.parse(JSON.stringify(p)); save(); App.toast('Copied to pattern ' + (+copyTo.value + 1)) } };
+    let clearArmed = false;
+    const clr = h('button', {onclick: () => {
+      if (!clearArmed) { clearArmed = true; clr.textContent = 'Tap again to clear pattern ' + (D.cur + 1); return }
+      D.pats[D.cur] = blank(); save(); App.closeSheet(); App.toast('Pattern cleared');
+    }}, 'Clear pattern');
+    App.sheet(b => b.append(
+      h('h3', {}, 'Sequencer'),
+      h('div', {class: 'row'}, h('label', {}, 'Pattern', pat), h('label', {}, 'Length', len)),
+      h('label', {}, 'Swing ', swo, sw),
+      h('label', {}, 'Play mode', mode),
+      h('label', {}, 'Song chain (pattern numbers in order)', chain),
+      h('div', {class: 'row'}, copyTo),
+      h('div', {class: 'row'}, clr),
+      h('details', {}, h('summary', {}, 'How it works'),
+        h('ul', {}, h('li', {}, 'Pick a track (A–D are the EP groups, R1 is the R1\'s own sampler, Chd is chords), pick a pad, tap steps.'),
+          h('li', {}, 'Hold a step to set velocity, chance and length.'),
+          h('li', {}, '● records what you play on the Pads and Chords screens while it runs. Stopped, it fills one step at a time.'),
+          h('li', {}, 'Tempo and EP clock sync are in More.')))
+    ), draw);
+  }
+
+  App.wheels.seq = d => {
+    if (V.sel >= 0) {
+      const s = trackSteps()[V.sel];
+      if (s) { if (V.track === 5) s.vel = clamp((s.vel || 100) + d * 6, 1, 127); else s.v = clamp(s.v + d * 6, 1, 127); save(); draw(); App.toast('Velocity ' + (s.v || s.vel), 600); return }
+    }
+    if (Clock.src === 'int') { Clock.setBpm(Clock.bpm + d); draw() }
+  };
+  on('bpm', () => { if (App.tab === 'seq') draw() });
+  on('clocksrc', () => { if (playing) stop(); draw() });
+  App.Seq = {lastChord: null, get playing() { return playing }, stop};
+  App.shows.seq = draw;
+})();

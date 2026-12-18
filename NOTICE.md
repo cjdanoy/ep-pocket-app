@@ -1,0 +1,19 @@
+# Licenses
+
+Rabbit Punch is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License, version 3 or (at your option) any later version. See `LICENSE`.
+Copyright (C) 2026 Christian Danoy.
+
+The app's complete source is in `source/`. Third-party parts in the published APK:
+
+| Part | License | Source |
+|---|---|---|
+| Ableton Link (Link Audio) | GPL-2.0-or-later | `third_party/ableton-link-fd3cc12-src.tar.gz` (commit fd3cc12, with asio-standalone); github.com/Ableton/link |
+| asio (standalone, bundled with Link) | Boost Software License 1.0 | inside the Link tarball |
+| demucs.cpp (stem splitting) | MIT | github.com/sevagh/demucs.cpp, commit 4edae49 |
+| Eigen (used by demucs.cpp) | MPL-2.0 | gitlab.com/libeigen/eigen, commit dd8c71e6 |
+| Demucs v4 model weights (downloaded in the app, not bundled) | MIT (Meta Platforms) | github.com/facebookresearch/demucs; ggml conversion: huggingface.co/datasets/Retrobear/demucs.cpp |
+
+The EP-133 file-transfer code follows the protocol notes in kmorrill/ep-series-sysex (MIT).
+The SP-1 pack format follows dombeef/te-sp-1-stem-packer-player (Apache-2.0).
+Not made by or affiliated with teenage engineering, rabbit, Ableton or Meta.
