@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.10.1';
+  const VERSION = '2.11.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -52,7 +52,7 @@ window.App = (() => {
     if (side.down && performance.now() - side.down > 8000) side.down = 0;     // a hold that never got its release
     if (side.down) { side.usedWheel = true; lastWheel = 'scenes'; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
-    const wm = store.get('wheelNav', 'volume');
+    const wm = store.get('wheelNav', true);
     if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
     if (wm === true && $('sheet').hidden) { lastWheel = 'screens'; return navTab(d) }
     lastWheel = wheels[tab] ? 'this screen' : 'nothing on this screen'; wheels[tab]?.(d);
@@ -61,12 +61,12 @@ window.App = (() => {
   // The wheel may also arrive as ordinary scroll events in the page (some Android builds): treat those the same.
   let wAcc = 0, wT = 0;
   addEventListener('wheel', e => {
-    const wm = store.get('wheelNav', 'volume'); if (wm === 'volume' && !side.down) return;
+    const wm = store.get('wheelNav', true); if (wm === 'volume' && !side.down) return;
     if (e.target.closest?.('.stlist,.sh,#snDig,.eLanes')) return;
     e.preventDefault(); wAcc += e.deltaY; const t = performance.now();
     if (Math.abs(wAcc) >= 40 || t - wT > 250) { if (wAcc) __wheel(wAcc < 0 ? 1 : -1); wAcc = 0; wT = t }
   }, {passive: false});
-  window.__wheelSeen = (what, src) => setTimeout(() => { const el = $('wheelSeen'); if (el) el.textContent = 'Last: ' + what + ' [' + src + '] → ' + (store.get('wheelNav', 'volume') === 'volume' && /VOLUME/.test(what) && !side.down ? 'R1 volume' : lastWheel || '…') }, 80);
+  window.__wheelSeen = (what, src) => setTimeout(() => { const el = $('wheelSeen'); if (el) el.textContent = 'Last: ' + what + ' [' + src + '] → ' + (store.get('wheelNav', true) === 'volume' && /VOLUME/.test(what) && !side.down ? 'R1 volume' : lastWheel || '…') }, 80);
   /* Hold-and-slide dial: hold an element, then slide up/down without lifting to change a value. */
   function holdDial(el, cfg, holdMs = 380) {
     let t = 0, st = null;
@@ -101,7 +101,7 @@ window.App = (() => {
   let swallow = false;
   let scT = 0;
   function sceneWheel(d) { const now = performance.now(); if (now - scT < 150) return; scT = now; if (App.Scenes) App.Scenes.step(d > 0 ? 1 : -1); else toast('No scenes saved yet', 900) }
-  const syncWheel = () => N?.wheelVolume?.(store.get('wheelNav', 'volume') === 'volume');
+  const syncWheel = () => N?.wheelVolume?.(store.get('wheelNav', true) === 'volume');
   let navT = 0;
   function navTab(d) {
     const now = performance.now(); if (now - navT < 120) return; navT = now;
@@ -125,7 +125,7 @@ window.App = (() => {
       case 'monrec': App.Clips?.monRec?.(); break;
       case 'next': navTab(1); break;
       case 'prev': navTab(-1); break;
-      case 'wheelmode': { const order = ['volume', false, true], v = order[(order.indexOf(store.get('wheelNav', 'volume')) + 1) % 3]; store.set('wheelNav', v); syncWheel(); say(v === 'volume' ? 'Wheel: R1 volume' : v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
+      case 'wheelmode': { const order = ['volume', false, true], v = order[(order.indexOf(store.get('wheelNav', true)) + 1) % 3]; store.set('wheelNav', v); syncWheel(); say(v === 'volume' ? 'Wheel: R1 volume' : v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
       case 'hold': $('cHold')?.click(); say('Hold ' + ($('cHold')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'arp': $('cArp')?.click(); say('Arp ' + ($('cArp')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'tap': $('tap')?.click(); say('Tap · ' + Clock.bpm + ' BPM'); break;
@@ -390,6 +390,7 @@ window.App = (() => {
   function setRotMode(m) { soft = m === 'app'; store.set('rotSoft', soft); if (!soft) softR = 0; applySoft() }
 
   function boot() {
+    if (!store.get('wheel211')) { store.set('wheelNav', true); store.set('wheel211', 1) }   // 2.11: the wheel switches screens by default
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
     $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');

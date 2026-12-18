@@ -40,7 +40,7 @@
     return ctx;
   }
   function fallback() {                                   // the station won't come through the app: play it directly
-    audio.pause(); how = 'direct-try'; direct.volume = R.vol;
+    killStream(); audio.pause(); how = 'direct-try'; direct.volume = R.vol;
     direct.src = cur.url; direct.play().catch(() => {});
     clearTimeout(dog); dog = setTimeout(() => { if (how === 'direct-try') { stopNoise(); status('No signal from ' + cur.name + '. Skipping…'); tune(R.idx + 1) } }, 8000);
   }
@@ -54,6 +54,35 @@
     clearTimeout(noiseT); if (ms) noiseT = setTimeout(stopNoise, ms);      // static is only a short tuning sound
   }
   function stopNoise() { clearTimeout(noiseT); try { noise?.stop() } catch {} noise = null }
+
+  /* Pull the stream with fetch and feed it to the player chunk by chunk (Media Source). Every byte passes through
+     EP Pocket, so the last 30 s are always in memory for Grab. */
+  let ms = null, abort = null;
+  function killStream() { try { abort?.abort() } catch {} abort = null; if (ms) { try { URL.revokeObjectURL(audio.src) } catch {} ms = null } }
+  async function streamIn(url) {
+    killStream();
+    if (!window.MediaSource) throw new Error('no MSE');
+    const ctl = new AbortController(); abort = ctl;
+    const r = await fetch(via(url), {signal: ctl.signal});
+    if (!r.ok || !r.body) throw new Error('http ' + r.status);
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    const mime = /aac|aacp|adts|mp4a/.test(ct) ? 'audio/aac' : /ogg|opus|flac/.test(ct) ? '' : 'audio/mpeg';
+    if (!mime || !MediaSource.isTypeSupported(mime)) { ctl.abort(); throw new Error('type ' + ct) }
+    const m = new MediaSource(); ms = m;
+    audio.src = URL.createObjectURL(m);
+    await new Promise(ok => m.addEventListener('sourceopen', ok, {once: true}));
+    const sb = m.addSourceBuffer(mime); sb.mode = 'sequence';
+    const q = []; let first = true, trimT = 0;
+    const pump = () => {
+      if (sb.updating || !q.length || m.readyState !== 'open') return;
+      const now = audio.currentTime;
+      if (now - trimT > 30 && sb.buffered.length && now - sb.buffered.start(0) > 45) { trimT = now; try { sb.remove(0, now - 20); return } catch {} }
+      try { sb.appendBuffer(q.shift()) } catch (e) { if (e.name === 'QuotaExceededError') q.length = 0 }
+    };
+    sb.addEventListener('updateend', () => { pump(); if (first && sb.buffered.length) { first = false; audio.play().catch(() => {}) } });
+    const rd = r.body.getReader();
+    (async () => { try { for (;;) { const {done, value} = await rd.read(); if (done || ctl.signal.aborted) break; q.push(value); pump() } } catch {} })();
+  }
 
   async function loadBand() {
     loading = true; status('Scanning the band…'); draw();
@@ -74,19 +103,25 @@
     const ctx = chain(); ctx.resume?.();
     audio.pause(); direct.pause(); startNoise(); 
     cur = stations[R.idx]; filled = 0; how = 'trying'; status('Tuning ' + cur.name + '…'); draw();
-    audio.src = via(cur.url); audio.play().catch(() => fallback());
-    clearTimeout(dog); dog = setTimeout(() => { if (how === 'trying') fallback() }, 6000);
+    const me = cur;
+    streamIn(cur.url).catch(() => {                        // stream through the app (recordable); if that can't work, let the player try
+      if (cur !== me || how !== 'trying') return;
+      audio.src = via(cur.url); audio.play().catch(() => fallback());
+    });
+    clearTimeout(dog); dog = setTimeout(() => { if (how === 'trying') fallback() }, 9000);
     if (cur.uuid) fetch(via('https://all.api.radio-browser.info/json/url/' + cur.uuid)).catch(() => {});   // counts the listen, as the directory asks
   }
-  function stop() { clearTimeout(dog); stopNoise(); for (const a of [audio, direct]) if (a) { a.pause(); a.removeAttribute('src'); a.load() } cur = null; how = ''; status('Off'); draw() }
+  function stop() { clearTimeout(dog); killStream(); stopNoise(); for (const a of [audio, direct]) if (a) { a.pause(); a.removeAttribute('src'); a.load() } cur = null; how = ''; status('Off'); draw() }
 
   async function grab() {
     if (!cur) return App.toast('Turn a station on first');
     if (how === 'direct') {
+      // This station only plays outside the app, so record it live instead: tap the red REC bar (or Grab) to stop.
       if (!N?.clipState) return;
       const st = N.clipState();
-      if (st !== 'armed' && st !== 'rec') { N.clipArm(true); return App.toast('Clip capture is getting ready. Tap Grab again to start, and again to stop.', 3000) }
-      N.clipToggle(); App.toast(st === 'rec' ? 'Saved to Clips' : '● Recording the radio. Tap Grab again to stop.', 1500); return;
+      if (st === 'rec') { N.clipToggle(); return }
+      if (st !== 'armed') { N.clipArm(true); return App.toast('This station can only be recorded live. Allow capture, then tap Grab again.', 3500) }
+      N.clipToggle(); App.toast('● Recording live. Tap the red bar at the top to stop.', 2500); return;
     }
     if (!ring || filled < ringRate) return App.toast('Let it play a moment first');
     const n = Math.min(filled, Math.round(R.grab * ringRate)), f = new Float32Array(n);
@@ -101,7 +136,7 @@
 
   /* ---------- UI ---------- */
   let msg = '';
-  const status = t => { msg = t; const el = $('rdSt'); if (el) el.textContent = t };
+  const status = t => { msg = t; const el = $('rdSt'); if (el) { el.replaceChildren(); if (/…$/.test(t)) el.append(h('span', {class: 'zzz'}, h('span', {class: 'bun'}, '🐇'), h('i', {}, 'z'), h('i', {}, 'z'), h('i', {}, 'z')), ' '); el.append(t) } };
   const freq = i => (87.5 + (i + 0.5) / Math.max(1, stations.length) * 20.5).toFixed(1);
   function dial() {
     const d = h('div', {class: 'rdial'}), n = stations.length;
@@ -133,11 +168,11 @@
         h('button', {onclick: () => tune(Math.floor(Math.random() * stations.length)), 'aria-label': 'Random station'}, '🎲')),
       h('div', {class: 'row'}, h('button', {class: 'rsbtn', onclick: grab}, '⏺ Grab last'), grabSel, h('button', {onclick: grabChop}, 'Grab + Chop')),
       h('label', {}, 'Volume', vol),
-      h('p', {class: 'lbl', id: 'rdSt'}, msg),
+      h('p', {class: 'lbl', id: 'rdSt'}),
       h('div', {class: 'stlist'}, ...stations.map((st, i) => h('button', {class: 'strow' + (i === R.idx && cur ? ' on' : ''), onclick: () => tune(i)}, h('span', {}, freq(i) + '  ' + st.name), h('small', {}, st.tags || st.where)))),
       h('p', {class: 'lbl'}, 'Internet radio laid out like an FM dial (the R1 has no FM tuner apps can use). Stations from radio-browser.info.'));
   }
-  const show = () => { if (!stations.length && !loading) loadBand(); draw() };
+  const show = () => { if (!stations.length && !loading) loadBand(); draw(); status(msg) };
   App.Radio = {show, stop, grab};
   draw();
 })();

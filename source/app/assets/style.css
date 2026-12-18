@@ -388,3 +388,16 @@ nav button[aria-pressed=true]::before{height:2px}
 #pTip.chhold small{font:9px var(--px);text-transform:uppercase;color:#f4a6b8}
 #pTip.chhold .grip{font-size:16px;color:#f4a6b8;line-height:1}
 .elab small::after{content:" ↕";color:#f4a6b8}
+/* 2.11: the scale's root is just a small pink dot; the key you played last gets the outline */
+.piano.tiles .key.root,.piano.ring .key.root{border-color:#34322e!important;box-shadow:inset 0 -4px 0 #0008!important}
+.piano.tiles .key.root::after,.piano.ring .key.root::after{display:block;background:#f4a6b8!important}
+.piano.tiles .key.last,.piano.ring .key.last,.piano .key.last{border-color:#f4a6b8!important;box-shadow:inset 0 0 0 2px #f4a6b8,inset 0 -4px 0 #0008!important}
+.piano.tiles .key.down,.piano.ring .key.down{border-color:#ff5a1f!important}
+#pVel,#t-pads label:has(#pVel){margin-top:14px}
+/* sleepy bunny loading */
+.zzz{display:inline-flex;align-items:flex-end;gap:1px;vertical-align:middle;margin-right:4px}
+.zzz .bun{font-size:16px;animation:bunnap 1.6s ease-in-out infinite}
+.zzz i{font:9px var(--px);font-style:normal;color:#9ee6c9;opacity:0;animation:zfloat 1.5s infinite}
+.zzz i:nth-of-type(2){animation-delay:.5s;font-size:11px}.zzz i:nth-of-type(3){animation-delay:1s;font-size:13px}
+@keyframes zfloat{0%{opacity:0;transform:translateY(4px)}40%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+@keyframes bunnap{50%{transform:translateY(1px) rotate(-6deg)}}

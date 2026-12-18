@@ -44,7 +44,7 @@
         h('li', {}, 'Tap the R1 to connect. Anything the iPad sends now plays the EP, and the EP\'s notes and clock go back to the iPad.'),
         h('li', {}, 'Not every phone chip can act as a Bluetooth MIDI device. If the R1\'s can\'t, this will say so.'))),
     h('h3', {}, 'R1 buttons'),
-    h('label', {}, 'Scroll wheel', selStore('wheelNav', [['volume', 'R1 volume (normal)'], [false, 'Controls the screen you\'re on'], [true, 'Switches screens (Chords → Pads → …)'], ['mod', 'Mod wheel (for the mod matrix)']], 'volume')),
+    h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens (Chords → Pads → Seq …)'], ['volume', 'R1 volume'], [false, 'Controls the screen you\'re on'], ['mod', 'Mod wheel (for the mod matrix)']], true)),
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
     h('p', {class: 'lbl'}, 'Hold the side button and turn the wheel to change scenes. Volume is left alone while you do, and a plain press still goes back.'),
     h('h3', {}, 'Screen'),

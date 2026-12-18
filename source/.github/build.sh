@@ -38,6 +38,15 @@ for ABI in arm64-v8a:aarch64-linux-android26 armeabi-v7a:armv7a-linux-androideab
   "$TC/$T-clang++" -shared $OBJS -o "out/lib/$A/libstems.so" -static-libstdc++ -latomic -Wl,-z,max-page-size=16384
   "$TC/$T-clang++" -std=c++17 -O2 -shared -fPIC -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__ -Werror=unguarded-availability \
     app/jni/monitor_jni.cpp -o "out/lib/$A/libmonitor.so" -laaudio -static-libstdc++ -Wl,-z,max-page-size=16384
+  if [ "$A" = arm64-v8a ]; then   # offline voice (whisper.cpp): arm64 only, the R1 is arm64
+    W=out/whisper.cpp; WB=out/wbuild-$A
+    cmake -S $W -B $WB -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=$A -DANDROID_PLATFORM=android-26 \
+      -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF \
+      -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF -DGGML_LLAMAFILE=OFF > out/wcmake.log 2>&1 || { tail -40 out/wcmake.log; exit 1; }
+    cmake --build $WB -j4 --target whisper > out/wbuild.log 2>&1 || { tail -60 out/wbuild.log; exit 1; }
+    "$TC/$T-clang++" -std=c++17 -O2 -shared -fPIC -I $W/include -I $W/ggml/include app/jni/voice_jni.cpp \
+      -Wl,--start-group $(find $WB -name '*.a') -Wl,--end-group -o "out/lib/$A/libvoice.so" -static-libstdc++ -llog -lm -Wl,-z,max-page-size=16384
+  fi
   "$TC/llvm-strip" --strip-unneeded out/lib/$A/*.so
   ls -la out/lib/$A/
 done

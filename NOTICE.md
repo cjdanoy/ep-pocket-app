@@ -19,3 +19,6 @@ The SP-1 pack format follows dombeef/te-sp-1-stem-packer-player (Apache-2.0).
 Not made by or affiliated with teenage engineering, rabbit, Ableton or Meta.
 
 The Pocket Pixel font (app/assets/PocketPixel.ttf) was drawn for EP Pocket and is under the same GPL-3.0-or-later license.
+
+## whisper.cpp
+EP Pocket's offline voice engine uses whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT License, Copyright (c) 2023-2024 The ggml authors), built from commit 96ec4d9823e9d0211944172da35f9f29134af990 (v1.9.6). The tiny English model (ggml-tiny.en.bin, MIT) is downloaded on the device on first use from huggingface.co/ggerganov/whisper.cpp.

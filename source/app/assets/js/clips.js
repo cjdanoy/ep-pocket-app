@@ -480,6 +480,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {split: n => splitClip(n), edit: n => edit(n), decode: n => decode(n), get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {split: n => splitClip(n), edit: n => edit(n), decode: n => decode(n), fromBuffer: async (ab, name) => { const n = await writeClip(name, wav16(await to48(ab))); drawList(); return n }, get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();

@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private BleMidi ble;
   private Voice voice;
+  private VoiceWhisper whisper;
+  private boolean voiceAndroid;
   private boolean wantVoice;
   private volatile String bleTarget = "";
   private volatile boolean bleToPage;
@@ -102,7 +104,7 @@ public class MainActivity extends Activity {
   private boolean armed, wantArm, keyLog, learnKey;
   private int recKey;
   private long sideDown;
-  private volatile boolean wheelVolume = true, sideHeld, wheelUsed;   // wheel = system volume unless the page takes it; side held + wheel = scenes
+  private volatile boolean wheelVolume = false, sideHeld, wheelUsed;   // wheel = system volume unless the page takes it; side held + wheel = scenes
   private long lastToggle;
   private TextView recView;
   private Button clipBtn;
@@ -217,6 +219,8 @@ public class MainActivity extends Activity {
     recView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
     recView.setPadding(28, 10, 28, 10);
     recView.setVisibility(View.GONE);
+    recView.setGravity(android.view.Gravity.CENTER);
+    recView.setOnClickListener(v -> { if (rec != null) toggleRec(); });
     FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     rl.topMargin = 120;
     root.addView(recView, rl);
@@ -246,6 +250,10 @@ public class MainActivity extends Activity {
       }
     });
     voice = new Voice(this, ui, new Voice.Listener() {
+      @Override public void onText(String alts, boolean fin) { js("window.__voice&&__voice('text'," + alts + "," + fin + ")"); }
+      @Override public void onState(String st, String d) { js("window.__voice&&__voice('state'," + JSONObject.quote(st) + "," + JSONObject.quote(d) + ")"); }
+    });
+    whisper = new VoiceWhisper(new File(getFilesDir(), "voice"), new Voice.Listener() {
       @Override public void onText(String alts, boolean fin) { js("window.__voice&&__voice('text'," + alts + "," + fin + ")"); }
       @Override public void onState(String st, String d) { js("window.__voice&&__voice('state'," + JSONObject.quote(st) + "," + JSONObject.quote(d) + ")"); }
     });
@@ -375,15 +383,10 @@ public class MainActivity extends Activity {
       int bars = Math.min(8, (int) Math.round(Math.sqrt(peak / 32768.0) * 8));
       String meter = "▮▮▮▮▮▮▮▮".substring(0, bars) + "▯▯▯▯▯▯▯▯".substring(0, 8 - bars);
       int s = (int) sec;
-      recView.setText("● REC " + s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60 + "  " + meter);
+      recView.setText("● REC " + s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60 + "  " + meter + "\n■ TAP HERE TO STOP");
       bg.setColor(0xeee0302a);
       recView.setVisibility(View.VISIBLE);
-    } else if (armed) {
-      recView.setText("◉ ARMED · turn wheel to record");
-      bg.setColor(0xcc222222);
-      recView.setTextSize(15);
-      recView.setVisibility(View.VISIBLE);
-    } else recView.setVisibility(View.GONE);
+    } else recView.setVisibility(View.GONE);      // ready-to-record shows nothing; only an actual recording shows the bar
     if (rec != null) recView.setTextSize(22);
     recView.setBackground(bg);
   }
@@ -804,16 +807,20 @@ public class MainActivity extends Activity {
     /* key logger + record key */
     @JavascriptInterface public void keyLog(boolean on) { keyLog = on; }
     @JavascriptInterface public void wheelVolume(boolean on) { wheelVolume = on; }
-    @JavascriptInterface public String voiceEngine() { return Voice.engine(MainActivity.this); }
-    @JavascriptInterface public String voiceStart() {
-      if (!has(Manifest.permission.RECORD_AUDIO)) { wantVoice = true; ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "asking"; }
-      final String[] r = {"none"};
-      java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
-      ui.post(() -> { try { r[0] = voice.start(); } catch (Exception e) { r[0] = "none"; } l.countDown(); });
-      try { l.await(); } catch (InterruptedException e) { }
-      return r[0];
+    /** JSON: which engines exist. builtin = EP Pocket's own offline engine; android = the phone's speech service. */
+    @JavascriptInterface public String voiceEngine() {
+      try { return new JSONObject().put("builtin", VoiceWhisper.libOk).put("model", whisper.haveModel()).put("android", Voice.engine(MainActivity.this)).toString(); }
+      catch (JSONException e) { return "{}"; }
     }
-    @JavascriptInterface public void voiceStop() { wantVoice = false; ui.post(() -> voice.stop()); }
+    @JavascriptInterface public void voiceDownload() {
+      whisper.download((st, f, d) -> js("window.__voice&&__voice('dl'," + JSONObject.quote(st) + "," + f + "," + JSONObject.quote(d) + ")"));
+    }
+    @JavascriptInterface public String voiceStart(String engine) {
+      voiceAndroid = "android".equals(engine);
+      if (!has(Manifest.permission.RECORD_AUDIO)) { wantVoice = true; ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "asking"; }
+      return startVoiceNow();
+    }
+    @JavascriptInterface public void voiceStop() { wantVoice = false; ui.post(() -> voice.stop()); new Thread(() -> whisper.stop()).start(); }
     @JavascriptInterface public void learnRecKey() { learnKey = true; }
     @JavascriptInterface public void clearRecKey() { recKey = 0; prefs.edit().remove("recKey").apply(); }
     @JavascriptInterface public String recKey() { return recKey == 0 ? "" : KeyEvent.keyCodeToString(recKey); }
@@ -905,7 +912,7 @@ public class MainActivity extends Activity {
       pendingMic = null;
     } else if (req == REQ_MIC && wantVoice) {
       wantVoice = false;
-      if (ok) { String r = voice.start(); js("window.__voice&&__voice('started'," + JSONObject.quote(r) + ")"); }
+      if (ok) { String r = startVoiceNow(); js("window.__voice&&__voice('started'," + JSONObject.quote(r) + ")"); }
       else js("window.__voice&&__voice('state','error','mic')");
     } else if (req == REQ_SCAN) {
       js("window.__bt&&__bt('perm'," + ok + ")");
@@ -944,7 +951,6 @@ public class MainActivity extends Activity {
     if (e.getAction() == MotionEvent.ACTION_SCROLL) {
       float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL), h = e.getAxisValue(MotionEvent.AXIS_HSCROLL), r = e.getAxisValue(MotionEvent.AXIS_SCROLL);
       if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
-      if (armed && (v != 0 || r != 0 || h != 0)) { toggleRec(); return true; }
       float d = r != 0 ? -r : v != 0 ? v : -h;
       if (d != 0) seen("SCROLL " + (r != 0 ? "rotary" : v != 0 ? "vertical" : "horizontal") + " " + (d > 0 ? "+" : "-"), sourceName(e.getSource()));
       if (d != 0 && (held() || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { if (held()) wheelUsed = true; js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
@@ -975,7 +981,7 @@ public class MainActivity extends Activity {
       return true;
     }
     int wd = wheelDir(k);
-    if (wd != 0 && !(armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN))) {
+    if (wd != 0) {
       boolean vol = k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN;
       boolean down = e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_MULTIPLE;
       if (down) seen(KeyEvent.keyCodeToString(k).replace("KEYCODE_", ""), sourceName(e.getSource()));
@@ -988,7 +994,6 @@ public class MainActivity extends Activity {
       }
       return true;
     }
-    if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
     if (k == KeyEvent.KEYCODE_BACK) {
       // On the R1 the side button is BACK. Holding it while turning the wheel changes scenes; a plain press still goes back.
       if (e.getAction() == KeyEvent.ACTION_DOWN) {
@@ -1006,6 +1011,16 @@ public class MainActivity extends Activity {
     }
     if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && k != KeyEvent.KEYCODE_BACK) seen(KeyEvent.keyCodeToString(k).replace("KEYCODE_", "") + " (not the wheel)", sourceName(e.getSource()));
     return super.dispatchKeyEvent(e);
+  }
+
+  private String startVoiceNow() {
+    if (!voiceAndroid) return whisper.start();
+    final String[] r = {"none"};
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return voice.start();
+    java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    ui.post(() -> { try { r[0] = voice.start(); } catch (Exception e) { r[0] = "none"; } l.countDown(); });
+    try { l.await(); } catch (InterruptedException e) { }
+    return r[0];
   }
 
   /** Every key the R1's wheel might send, on any OS build: +1 = up/forward, -1 = down/back. */
@@ -1035,6 +1050,7 @@ public class MainActivity extends Activity {
     for (String id : ids) detach(id);
     ble.stop();
     voice.stop();
+    whisper.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();

@@ -123,6 +123,7 @@
     stopArp();
   }
   function trigger(root, fromRetrigger) {
+    lastRoot = root;
     const q = qualsNow();
     const r = (root + transpose + 12) % 12;
     const c = build(r, q, opts(), prev, motionX);
@@ -216,6 +217,7 @@
   }
   layoutKeys();
 
+  let lastRoot = null;                       // the key you played last keeps an outline
   function markKeys() {
     const o = opts();
     for (const k of piano.children) {
@@ -223,6 +225,7 @@
       k.classList.toggle('inkey', inScale(r + transpose, o.key, o.scale));
       k.classList.toggle('root', (r + transpose) % 12 === o.key);
       k.classList.toggle('down', !!cur && cur.root === r && (sounding.length > 0 || !!arpNotes));
+      k.classList.toggle('last', lastRoot === r);
     }
     for (const b of $('quals').children) {
       const live = qualsNow().includes(b.dataset.q);
@@ -232,7 +235,7 @@
     $('cKey').textContent = NN[o.key] + ' ' + (S.scale.length > 6 ? S.scale.slice(0, 5) + '.' : S.scale) + (S.lock ? ' 🔒' : '');
     $('cHold').classList.toggle('on', S.hold);
     $('cArp').classList.toggle('on', S.arp);
-    $('cGyro')?.classList.toggle('on', S.mLR === 'quality' || S.mFB === 'ext' || S.mTwist === 'ext');
+    $('cGyro')?.classList.toggle('on', S.mFB === 'quality' || S.mLR === 'ext' || S.mTwist === 'ext');
     $('cOd').textContent = 'Oct ' + S.oct + ' −';
   }
   function show(c) {
@@ -323,15 +326,17 @@
     const dg = o.g - rest.g, db = o.b - rest.b;
     motionQ.clear(); motionX.inv = 0; motionX.spread = 0; motionX.vel = 0;
     const tags = [];
-    if (S.mLR === 'quality') {
-      if (dg < -28) motionQ.add('dim'); else if (dg < -8) motionQ.add('min');
-      else if (dg > 28) motionQ.add('sus'); else if (dg > 8) motionQ.add('maj');
-    } else if (S.mLR === 'inv') motionX.inv = Math.round(clamp(dg / 15, -3, 3));
+    // tilt away = brighter quality (Maj, Sus), towards you = darker (Min, Dim); tilt right = 7, 9 · left = M7, 6
+    const qOf = v => v > 28 ? 'sus' : v > 8 ? 'maj' : v < -28 ? 'dim' : v < -8 ? 'min' : null;
+    const xOf = v => v > 25 ? '9' : v > 8 ? '7' : v < -25 ? '6' : v < -8 ? 'M7' : null;
+    const add = x => x && motionQ.add(x);
+    if (S.mFB === 'quality') add(qOf(-db));
+    if (S.mLR === 'ext') add(xOf(dg));
+    if (S.mLR === 'quality') add(qOf(dg));
+    else if (S.mLR === 'inv') motionX.inv = Math.round(clamp(dg / 15, -3, 3));
     else if (S.mLR === 'spread') motionX.spread = Math.min(2, Math.floor(Math.abs(dg) / 20));
-    if (S.mFB === 'ext') {
-      if (db < -25) motionQ.add('9'); else if (db < -8) motionQ.add('7');
-      else if (db > 25) motionQ.add('6'); else if (db > 8) motionQ.add('M7');
-    } else if (S.mFB === 'vel') motionX.vel = Math.round(clamp(-db * 1.2, -80, 27));
+    if (S.mFB === 'ext') add(xOf(-db));
+    else if (S.mFB === 'vel') motionX.vel = Math.round(clamp(-db * 1.2, -80, 27));
     else if (S.mFB === 'fx' && App.out) { const v = clamp(Math.round(64 - db * 1.5), 0, 127); if (v !== motion.fx) { motion.fx = v; App.cc(12, v, S.ch) } }
     let tr = 0;
     if (S.mCompass === 'key' && o.a != null && rest.a != null) tr = Math.round(((((o.a - rest.a) % 360) + 360) % 360) / 30) % 12;
@@ -403,18 +408,19 @@
     return h('label', {}, label, ' ', o, r);
   }
   /* ---------- gyro: tilt picks the quality, tilt forward/back (or a twist) picks the extension ---------- */
-  const gyroOn = () => S.mLR === 'quality' || S.mFB === 'ext' || S.mTwist === 'ext';
+  if (S.mLR === 'quality' && S.mFB === 'ext') { S.mFB = 'quality'; S.mLR = 'ext' }        // 2.11: quality moved to forward/back
+  const gyroOn = () => S.mFB === 'quality' || S.mLR === 'ext' || S.mTwist === 'ext';
   function setGyro(on) {
-    if (on) { S.mLR = S.gyroQ === false ? S.mLR : 'quality'; S.mFB = S.gyroX === false ? S.mFB : 'ext'; calibrate() }
-    else { if (S.mLR === 'quality') S.mLR = 'off'; if (S.mFB === 'ext') S.mFB = 'off'; if (S.mTwist === 'ext') S.mTwist = 'off'; motionQ.clear(); twistQ.ext = null; $('cMotion').textContent = '' }
+    if (on) { if (S.gyroQ !== false) S.mFB = 'quality'; if (S.gyroX !== false) S.mLR = 'ext'; calibrate() }
+    else { if (S.mFB === 'quality') S.mFB = 'off'; if (S.mLR === 'ext') S.mLR = 'off'; if (S.mTwist === 'ext') S.mTwist = 'off'; motionQ.clear(); twistQ.ext = null; $('cMotion').textContent = '' }
     save(); lastSig = ''; markKeys(); retrigger();
   }
   function gyroRows() {
     const ck = (label, get, set) => { const c = h('input', {type: 'checkbox'}); c.checked = get(); c.onchange = () => { set(c.checked); save(); lastSig = ''; markKeys(); retrigger() }; return h('label', {class: 'row'}, h('span', {}, label), h('span', {class: 'nf'}, c)) };
     return [h('h3', {}, 'Gyro'),
       h('p', {class: 'lbl'}, 'Hold the R1 level and tap "Set level here". Then tilt while you play.'),
-      ck('Tilt left/right changes the quality (Dim ← Min · Maj → Sus)', () => S.mLR === 'quality', v => { S.mLR = v ? 'quality' : 'off'; S.gyroQ = v }),
-      ck('Tilt forward/back changes the extension (9, 7 · M7, 6)', () => S.mFB === 'ext', v => { S.mFB = v ? 'ext' : 'off'; S.gyroX = v }),
+      ck('Tilt away / towards you changes the quality (away: Maj → Sus · towards: Min → Dim)', () => S.mFB === 'quality', v => { S.mFB = v ? 'quality' : 'off'; S.gyroQ = v }),
+      ck('Tilt left / right changes the extension (right: 7 → 9 · left: M7 → 6)', () => S.mLR === 'ext', v => { S.mLR = v ? 'ext' : 'off'; S.gyroX = v }),
       ck('Quick twist steps through extensions', () => S.mTwist === 'ext', v => { S.mTwist = v ? 'ext' : 'off'; twistQ.ext = null }),
       h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here'))];
   }
@@ -451,8 +457,8 @@
         sel('Octaves', 'arpOct', {1: '1', 2: '2', 3: '3'})),
       h('p', {class: 'lbl'}, 'Arp follows the tempo in More (or the EP\'s clock).'),
       h('h3', {}, 'Motion (more options)'),
-      sel('Tilt left / right', 'mLR', {off: 'Off', quality: 'Chord quality (min ← → maj)', inv: 'Inversion', spread: 'Spread'}, calibrate),
-      sel('Tilt forward / back', 'mFB', {off: 'Off', ext: 'Extensions (7, 9, M7)', vel: 'Velocity', fx: 'EP FX knob X'}, calibrate),
+      sel('Tilt left / right', 'mLR', {off: 'Off', ext: 'Extensions (7, 9 · M7, 6)', quality: 'Chord quality', inv: 'Inversion', spread: 'Spread'}, calibrate),
+      sel('Tilt forward / back', 'mFB', {off: 'Off', quality: 'Chord quality (away: Maj, Sus · towards: Min, Dim)', ext: 'Extensions', vel: 'Velocity', fx: 'EP FX knob X'}, calibrate),
       sel('Turn around (compass)', 'mCompass', {off: 'Off', key: 'Shift the key', ext: 'Extension (turn left 7/9, right M7/6)'}, calibrate),
       sel('Quick twist (gyro)', 'mTwist', {off: 'Off', ext: 'Step through extensions'}, () => { twistQ.ext = null }),
       sel('Shake', 'shake', {off: 'Off', strum: 'Strum the chord again'}),

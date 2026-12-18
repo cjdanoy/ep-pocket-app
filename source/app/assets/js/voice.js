@@ -3,7 +3,8 @@
 (() => {
   const {$, h, store, clamp, on} = App;
   const N = App.native;
-  const V = Object.assign({on: false, idleMin: 5, feedback: true}, store.get('voice', {}));
+  const V = Object.assign({on: false, idleMin: 5, feedback: true, engine: 'builtin'}, store.get('voice', {}));
+  let dl = null;   // model download progress
   const save = () => store.set('voice', V);
   let mode = 'off', idleT = 0, heard = '', engine = '';
 
@@ -21,8 +22,8 @@
     total += cur; return any ? total : null;
   }
   const norm = t => ' ' + t.toLowerCase().replace(/[^a-z0-9#\s]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
-  const WAKE = /\b(hi|hey|high|hai|hiya|okay|ok) (computer|computa|compute her)\b/;
-  const SLEEP = /\b(bye|by|buy|goodbye|good bye|bye bye) (computer|computa|compute her)\b/;
+  const WAKE = /\b(hi|hey|high|hai|hiya|okay|ok|hay|a) (comput\w*|compute her)/;
+  const SLEEP = /\b(bye|by|buy|goodbye|good bye|bye bye) (comput\w*|compute her)/;
 
   /* ---------- commands ---------- */
   const NOTES = {c: 0, 'c sharp': 1, 'd flat': 1, d: 2, 'd sharp': 3, 'e flat': 3, e: 4, f: 5, 'f sharp': 6, 'g flat': 6, g: 7, 'g sharp': 8, 'a flat': 8, a: 9, 'a sharp': 10, 'b flat': 10, b: 11, see: 0, sea: 0, bee: 11, be: 11};
@@ -77,17 +78,24 @@
     badge(); if (App.tab === 'more') draw();
   }
   let lastAct = '', lastActT = 0;
-  window.__voice = (ev, a, b) => {
+  window.__voice = (ev, a, b, c) => {
     if (ev === 'state') {
       if (a === 'error') { V.on = false; save(); setMode('off'); App.toast(b === 'mic' ? 'Voice needs the microphone permission' : 'Voice stopped (' + b + ')', 2500) }
-      else if (a === 'hearing' && mode === 'listening') badge(true);
+      else if (a === 'hearing') { badge(true); if (App.tab === 'more') { const e = $('vHeard'); if (e) e.textContent = '…hearing something' } }
       return;
     }
-    if (ev === 'started') { if (a === 'none') { V.on = false; save(); setMode('off'); draw() } else { engine = a; setMode('standby') } return }
+    if (ev === 'dl') {
+      if (a === 'download') { dl = b; draw() }
+      else if (a === 'ready') { dl = null; App.toast('Voice model ready'); draw(); start() }
+      else { dl = null; App.toast('Voice model download failed: ' + c, 3000); draw() }
+      return;
+    }
+    if (ev === 'started') { if (!ok(a)) return; engine = a; setMode('standby'); return }
     if (ev !== 'text' || mode === 'off') return;
     const alts = a.map(norm), fin = b;
     heard = alts[0].trim(); if (App.tab === 'more') { const e = $('vHeard'); if (e) e.textContent = '“' + heard + '”' }
     if (mode === 'standby') {
+      if (fin && !alts.some(x => WAKE.test(x))) { dot.textContent = '○ heard “' + heard.slice(0, 18) + '”'; clearTimeout(dot.t); dot.t = setTimeout(() => badge(), 2500) }
       if (alts.some(x => WAKE.test(x))) { setMode('listening'); say('Hi! Listening. Say "Bye computer" to stop.'); try { navigator.vibrate?.(30) } catch {}
         const rest = alts[0].split(WAKE).pop(); if (fin && rest && rest.trim().length > 2) run(norm(rest)) }
       return;
@@ -97,11 +105,17 @@
     const now = performance.now(); if (alts[0] === lastAct && now - lastActT < 1200) return;
     for (const x of alts) if (run(x)) { lastAct = alts[0]; lastActT = now; setMode('listening'); return }
   };
+  function info() { try { return JSON.parse(N?.voiceEngine?.() || '{}') } catch { return {} } }
+  function ok(r) {
+    if (r === 'nomodel') { V.on = false; save(); setMode('off'); draw(); App.toast('Download the voice model first (More → Voice)', 3000); return false }
+    if (r === 'nolib' || r === 'none') { V.on = false; save(); setMode('off'); draw(); App.toast(r === 'none' ? 'No Android speech engine on this R1. Use the built-in one.' : 'The built-in voice engine isn\'t in this build', 3000); return false }
+    return true;
+  }
   function start() {
     if (!N?.voiceStart) return App.toast('Voice works in the R1 app');
-    const r = N.voiceStart();
+    const r = N.voiceStart(V.engine);
     if (r === 'asking') { V.on = true; save(); App.toast('Allow the microphone, then Voice starts'); return }
-    if (r === 'none') { V.on = false; save(); setMode('off'); draw(); return }
+    if (!ok(r)) return;
     engine = r; V.on = true; save(); setMode('standby');
   }
   function stop() { N?.voiceStop?.(); V.on = false; save(); setMode('off') }
@@ -123,13 +137,18 @@
   const box = h('div', {id: 'voiceBox'});
   $('t-more').append(h('h3', {}, 'Voice'), box);
   function draw() {
-    const eng = N?.voiceEngine?.() ?? '';
+    const I = info();
+    const engSel = h('div', {class: 'seg'}, ...[['builtin', 'Built-in (offline)'], ['android', 'Android\'s']].map(([v, t]) => h('button', {'aria-pressed': V.engine === v, onclick: () => { const was = V.on; if (was) stop(); V.engine = v; save(); draw(); if (was) start() }}, t)));
+    const needModel = V.engine === 'builtin' && N && I.builtin && !I.model;
     box.replaceChildren(
+      engSel,
+      needModel ? h('div', {class: 'row'}, dl != null ? h('span', {class: 'lbl'}, h('span', {class: 'zzz'}, h('span', {class: 'bun'}, '🐇'), h('i', {}, 'z'), h('i', {}, 'z'), h('i', {}, 'z')), ' Downloading the voice model… ' + Math.round(dl * 100) + '%')
+        : h('button', {onclick: () => { dl = 0; N.voiceDownload(); draw() }}, 'Download the voice model (78 MB, once)')) : '',
+      V.engine === 'android' && N && !I.android ? h('p', {class: 'lbl bad'}, 'This R1 has no Android speech engine. Use Built-in.') : '',
       h('p', {class: 'lbl'}, 'Say “Hi computer” to start giving commands and “Bye computer” to stop. Nothing to hold down.'),
       h('div', {class: 'row'}, h('button', {class: V.on ? 'on' : '', onclick: () => V.on ? stop() : start()}, V.on ? 'Voice: ON' : 'Voice: off'), h('button', {onclick: help}, 'What can I say?')),
       h('p', {class: 'lbl'}, mode === 'listening' ? 'Listening for commands.' : mode === 'standby' ? 'Waiting for “Hi computer”.' : ''),
       h('p', {class: 'lbl', id: 'vHeard'}, heard ? '“' + heard + '”' : ''),
-      N && !eng ? h('p', {class: 'lbl bad'}, 'This R1 has no Android speech engine installed, so Voice can\'t hear yet. An offline engine built into EP Pocket is on the way.') : '',
       h('p', {class: 'lbl'}, 'Works best with the EP turned down or on headphones: the R1\'s mic sits next to its speaker. While Voice is on the mic stays open, which uses more battery.'));
   }
   App.shows.more = (f => () => { f?.(); draw() })(App.shows.more);
