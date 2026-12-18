@@ -46,7 +46,14 @@
     h('h3', {}, 'R1 buttons'),
     h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens (Chords → Pads → Seq …)'], ['volume', 'R1 volume'], [false, 'Controls the screen you\'re on'], ['mod', 'Mod wheel (for the mod matrix)']], true)),
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
-    h('p', {class: 'lbl'}, 'Scenes: keep a finger on the bottom bar and turn the wheel. (Holding the R1 side button does the same only if R1-Muse\'s "Side button controls" accessibility service is off; with it on, Muse keeps that button.)'),
+    h('label', {}, 'Finger on the bottom bar + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
+    h('p', {class: 'lbl'}, 'Keep a finger anywhere on the bottom bar and turn the wheel. The R1 side button does the same, but only if R1-Muse\'s "Side button controls" accessibility service is off; with it on, Muse takes that button and holding it opens Muse.'),
+    h('h3', {}, 'Home screen'),
+    h('p', {class: 'lbl', id: 'homeSt'}, ''),
+    h('div', {class: 'row'},
+      h('button', {onclick: () => { if (!N?.openApp?.('home')) App.toast('Open Android Settings > Apps > Default apps > Home app') }}, 'Make EP Pocket the home screen'),
+      h('button', {onclick: () => { if (!N?.openApp?.('dev.cameronpak.muser1')) App.toast('R1-Muse isn\'t installed') }}, 'Open R1-Muse')),
+    h('p', {class: 'lbl'}, 'Pick EP Pocket as the Home app and the R1 starts in EP Pocket. Muse still works: open it from here. To switch back, pick Muse as the Home app the same way.'),
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
     h('label', {}, 'Keyboard style', (() => { const k = h('select', {}, h('option', {value: 'tiles'}, 'Tiles (colour per note)'), h('option', {value: 'ring'}, 'Ring (circle of fifths)'), h('option', {value: 'piano'}, 'Piano')); k.value = App.Chord.settings.keys || 'tiles'; k.onchange = () => App.Chord.setKeys(k.value); return k })()),
@@ -133,7 +140,7 @@
     if (B.route === 'chords' && (m[0] & 0xE0) === 0x80 && m.length >= 3) App.Chord.external(m[1], m[2], (m[0] & 0xF0) === 0x90 && m[2] > 0);
   };
 
-  App.shows.more = () => { padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock() };
+  App.shows.more = () => { padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

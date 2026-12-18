@@ -416,3 +416,10 @@ nav button[aria-pressed=true]::before{height:2px}
  html:not(.land) #cSet,html:not(.land) #cGyro{min-height:40px!important}
  html:not(.land) #pVel,html:not(.land) #t-pads label:has(#pVel){margin-top:14px}
 }
+/* 2.12: quiet screen-change cue + volume pill */
+nav button.blink{animation:navblink .45s steps(3)}
+@keyframes navblink{0%,66%{color:#141414;background:#ff5a1f!important}100%{}}
+#volPill{position:fixed;top:6px;right:8px;z-index:95;display:flex;align-items:center;gap:6px;padding:4px 8px;background:#141414e6;border:1px solid #34322e;font:9px var(--px);color:#9ee6c9;opacity:0;transition:opacity .2s;pointer-events:none}
+#volPill.show{opacity:1}#volPill .trk{display:block;width:60px;height:6px;border:1px solid #34322e}#volPill i{display:block;height:100%;background:#ff5a1f}
+#pTip.chhold{margin-top:14px}
+.iawave{display:block;width:100%;height:70px;margin:6px 0;touch-action:none;clip-path:var(--notch);cursor:pointer}

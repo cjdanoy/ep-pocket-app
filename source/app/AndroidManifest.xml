@@ -24,6 +24,7 @@
   <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
+  <queries><package android:name="dev.cameronpak.muser1"/></queries>
   <application android:label="EP Pocket" android:usesCleartextTraffic="true" android:icon="@drawable/icon" android:allowBackup="false"
       android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -32,6 +33,12 @@
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+      <!-- Lets EP Pocket be picked as the R1's home screen (Android Settings > Apps > Default apps > Home app). -->
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.HOME"/>
+        <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>

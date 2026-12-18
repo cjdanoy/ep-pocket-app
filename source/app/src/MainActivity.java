@@ -694,6 +694,27 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
     @JavascriptInterface public void minimize() { ui.post(() -> moveTaskToBack(true)); }
+    /** R1 media volume up/down one step. Returns "now/max". */
+    @JavascriptInterface public String volume(int dir) {
+      android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+      if (am == null) return "";
+      if (dir != 0) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir > 0 ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER, 0);
+      return am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+    }
+    /** Opens another app by package (e.g. R1-Muse) or, with "home", Android's default-home settings. */
+    @JavascriptInterface public boolean openApp(String pkg) {
+      try {
+        Intent i = "home".equals(pkg) ? new Intent(android.provider.Settings.ACTION_HOME_SETTINGS) : getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return true;
+      } catch (Exception e) { return false; }
+    }
+    @JavascriptInterface public boolean isHome() {
+      try {
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+      } catch (Exception e) { return false; }
+    }
 
     /* chunked file save into Downloads/EP Pocket */
     @JavascriptInterface public String saveBegin(String name, String type) {

@@ -181,19 +181,44 @@
     const ab = iaSlice(0, Math.min(IA.buf.duration, 300)); App.toast('Saving the whole track to Clips…');
     const n = await App.Clips.fromBuffer(ab, short()); App.Sounds?.setView('clips'); App.Clips.split(n);
   }
+  /* waveform you can scrub: tap or drag anywhere on it; the shaded part is what "Sample from here" takes */
+  let peaks = null, peaksOf = null;
+  function getPeaks() {
+    if (peaksOf === IA.buf) return peaks;
+    const b = IA.buf, n = 480, L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L, per = Math.max(1, Math.floor(b.length / n));
+    peaks = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let m = 0; for (let j = i * per, e = Math.min(b.length, j + per); j < e; j += 4) m = Math.max(m, Math.abs(L[j] + R[j]) / 2); peaks[i] = m }
+    let pk = 0; for (const v of peaks) pk = Math.max(pk, v); if (pk) for (let i = 0; i < n; i++) peaks[i] /= pk;
+    peaksOf = IA.buf; return peaks;
+  }
+  function drawWave() {
+    const cv = $('iaWave'); if (!cv || !IA.buf) return;
+    const W = cv.width = cv.clientWidth * 2 || 600, H = cv.height = 140, g = cv.getContext('2d'), p = getPeaks(), dur = IA.buf.duration, t = iaNow();
+    g.fillStyle = '#141414'; g.fillRect(0, 0, W, H);
+    const x0 = t / dur * W, x1 = Math.min(W, (t + D.len) / dur * W);
+    g.fillStyle = '#ff5a1f33'; g.fillRect(x0, 0, Math.max(2, x1 - x0), H);
+    for (let i = 0; i < p.length; i++) { const x = i / p.length * W, hh = Math.max(1, p[i] * H * 0.46); g.fillStyle = x < x0 ? '#8c8a84' : '#e8e4d8'; g.fillRect(x, H / 2 - hh, Math.max(1, W / p.length - 1), hh * 2) }
+    g.fillStyle = '#ff5a1f'; g.fillRect(x0 - 1, 0, 3, H);
+  }
   setInterval(() => {
     if (D.src !== 'ia' || !IA.buf) return;
-    const sc = $('iaScrub'), tm = $('iaTime'), t = iaNow();
-    if (sc && !sc.dragging) { sc.max = IA.buf.duration; sc.value = t }
+    const tm = $('iaTime'), t = iaNow();
+    drawWave();
     if (tm) tm.textContent = fmt(t) + ' / ' + fmt(IA.buf.duration);
     const pp = $('iaPP'); if (pp) pp.textContent = IA.playing ? '❚❚' : '▶';
   }, 200);
   function iaPlayer() {
     if (!IA.buf) return '';
-    const sc = h('input', {type: 'range', id: 'iaScrub', min: 0, max: IA.buf.duration, step: 0.05, value: iaNow(), 'aria-label': 'Scrub'});
-    sc.onpointerdown = () => { sc.dragging = true };
-    sc.oninput = () => { IA.off = +sc.value; if (IA.playing) iaPlay() };
-    sc.onchange = sc.onpointerup = () => { sc.dragging = false };
+    const sc = h('canvas', {id: 'iaWave', class: 'iawave', 'aria-label': 'Waveform: tap or drag to scrub'});
+    let drag = false, lastSeek = 0;
+    const seek = (e, force) => {
+      const x = clamp(App.localPt(e, sc).x, 0, 1); IA.off = x * IA.buf.duration; drawWave();
+      const t = performance.now(); if (IA.playing && (force || t - lastSeek > 70)) { lastSeek = t; iaPlay() }    // audible scrub
+    };
+    sc.onpointerdown = e => { drag = true; try { sc.setPointerCapture(e.pointerId) } catch {} seek(e, true) };
+    sc.onpointermove = e => { if (drag) seek(e) };
+    sc.onpointerup = sc.onpointercancel = e => { if (drag) { drag = false; seek(e, true) } };
+    setTimeout(drawWave);
     const lenSel = h('select', {'aria-label': 'Sample length'}, ...[1, 2, 4, 8, 16].map(v => h('option', {value: v}, v + ' s'))); lenSel.value = D.len; lenSel.onchange = () => { D.len = +lenSel.value; save() };
     const autoSel = h('select', {'aria-label': 'Auto 9 length'}, ...[[30, '30 s'], [60, '60 s'], [180, '3 min'], [9999, 'Rest of track']].map(([v, t]) => h('option', {value: v}, t))); autoSel.value = D.autoLen; autoSel.onchange = () => { D.autoLen = +autoSel.value; save() };
     return h('div', {class: 'digplayer'},

@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.11.3';
+  const VERSION = '2.12.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -38,7 +38,7 @@ window.App = (() => {
   };
 
   /* ---------- tabs ---------- */
-  const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', ko: 'KO II', more: 'More'};
+  const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', ko: 'KO II', more: 'CONF'};
   let tab = 'chords';
   const wheels = {}, shows = {};
   function show(t) {
@@ -50,7 +50,7 @@ window.App = (() => {
   }
   window.__wheel = d => {
     if (side.down && performance.now() - side.down > 8000) side.down = 0;     // a hold that never got its release
-    if (side.down) { side.usedWheel = true; lastWheel = 'scenes'; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
+    if (side.down) { side.usedWheel = true; const hw = store.get('holdWheel', 'volume'); lastWheel = hw; return hw === 'scenes' ? sceneWheel(d) : hw === 'screens' ? navTab(d) : volWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
     const wm = wheelMode();
     if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
@@ -81,14 +81,16 @@ window.App = (() => {
       clearTimeout(t);
       t = setTimeout(() => {
         const c = cfg.get(tgt); if (!c) return;
-        st = {c, v: c.value, y0, id, last: c.value}; ov().hidden = false; paint();
+        // Size the steps so one sweep reaches the top (or bottom) of the range from wherever the finger is.
+        const up = Math.max(1, c.max - c.value), dn = Math.max(1, c.value - c.min);
+        st = {c, v: c.value, y0, id, last: c.value, su: clamp((y0 - 24) / up, 4, 22), sd: clamp((innerHeight - 24 - y0) / dn, 4, 22)}; ov().hidden = false; paint();
         try { navigator.vibrate?.(15) } catch {}
       }, holdMs);
       const mv = ev => {
         if (ev.pointerId !== id) return;
         if (!st) { if (Math.abs(ev.clientY - y0) > 10) clearTimeout(t); return }
         ev.preventDefault();
-        const v = clamp(st.c.value + Math.round((y0 - ev.clientY) / 18), st.c.min, st.c.max);
+        const dy = y0 - ev.clientY, v = clamp(st.c.value + Math.round(dy > 0 ? dy / st.su : dy / st.sd), st.c.min, st.c.max);
         if (v !== st.v) { st.v = v; paint(); st.c.preview?.(v); try { navigator.vibrate?.(5) } catch {} }
       };
       const up = ev => {
@@ -101,6 +103,14 @@ window.App = (() => {
     el.addEventListener('click', e => { if (swallow) { e.stopPropagation(); e.preventDefault() } }, true);
   }
   let swallow = false;
+  // R1 volume from inside the app (the wheel is busy switching screens): a small pill instead of Android's panel.
+  let volT = 0;
+  function volWheel(d) {
+    const r = N?.volume?.(d > 0 ? 1 : -1); if (!r) return;
+    const [now, max] = r.split('/').map(Number), p = $('volPill') || document.body.appendChild(h('div', {id: 'volPill'}));
+    p.replaceChildren(h('span', {}, 'VOL ' + now), h('b', {class: 'trk'}, h('i', {style: 'width:' + Math.round(now / max * 100) + '%'})));
+    p.classList.add('show'); clearTimeout(volT); volT = setTimeout(() => p.classList.remove('show'), 900);
+  }
   let scT = 0;
   function sceneWheel(d) { const now = performance.now(); if (now - scT < 150) return; scT = now; if (App.Scenes) App.Scenes.step(d > 0 ? 1 : -1); else toast('No scenes saved yet', 900) }
   const syncWheel = () => N?.wheelVolume?.(wheelMode() === 'volume');
@@ -109,7 +119,8 @@ window.App = (() => {
     const now = performance.now(); if (now - navT < 120) return; navT = now;
     const ks = Object.keys(TABS), i = ks.indexOf(tab);
     show(ks[(i + (d > 0 ? 1 : -1) + ks.length) % ks.length]);
-    toast(TABS[tab], 600);
+    const b = $('nav').querySelector('[data-t="' + tab + '"]');            // quiet cue: the tab blinks, no pop-up
+    if (b) { b.classList.remove('blink'); void b.offsetWidth; b.classList.add('blink') }
   }
   /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
   const SIDE = {seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
@@ -122,7 +133,7 @@ window.App = (() => {
   // (With R1-Muse installed, Muse keeps the real side button, and holding it opens Muse.)
   { let navHeld = false, navT = 0;
     const nav = $('nav');
-    nav.addEventListener('pointerdown', () => { navT = setTimeout(() => { navHeld = true; side.down = performance.now(); side.usedWheel = false; toast('Turn the wheel: scenes', 900) }, 250) });
+    nav.addEventListener('pointerdown', () => { navT = setTimeout(() => { navHeld = true; side.down = performance.now(); side.usedWheel = false }, 250) });
     const up = () => { clearTimeout(navT); if (navHeld) { navHeld = false; side.down = 0 } };
     nav.addEventListener('pointerup', up); nav.addEventListener('pointercancel', up); nav.addEventListener('pointerleave', up);
     nav.addEventListener('click', e => { if (side.usedWheel) { e.stopPropagation(); e.preventDefault(); side.usedWheel = false } }, true);
@@ -425,5 +436,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out }, get native() { return N }, get devices() { return access?.all || [] },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel};
 })();
