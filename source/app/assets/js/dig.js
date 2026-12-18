@@ -116,7 +116,7 @@
   }
 
   /* ---------- Internet Archive (no token) ---------- */
-  const IA = {items: [], item: null, tracks: [], buf: null, name: '', node: null, t0: 0, off: 0, playing: false, loading: false};
+  const IA = {items: [], item: null, tracks: [], buf: null, name: '', node: null, t0: 0, off: 0, playing: false, loading: false, match: {}};
   const zz = () => h('span', {class: 'zzz', 'aria-label': 'loading'}, h('span', {class: 'bun'}, '🐇'), h('i', {}, 'z'), h('i', {}, 'z'), h('i', {}, 'z'));
   async function iaDig(random) {
     const [col, subj] = CRATES[D.crate] || CRATES.Jazz;
@@ -150,7 +150,8 @@
     try {
       const r = await fetch(via('https://archive.org/download/' + encodeURIComponent(IA.item.id) + '/' + encodeURIComponent(t.name)));
       if (!r.ok) throw new Error(r.status);
-      IA.buf = await App.ac().decodeAudioData(await r.arrayBuffer()); IA.off = 0; msg = '';
+      IA.buf = await App.ac().decodeAudioData(await r.arrayBuffer()); IA.off = 0; msg = ''; IA.match = {};
+      setTimeout(() => { if (!IA.buf) return; const ab = iaSlice(0, Math.min(IA.buf.duration, 60)); Object.assign(IA.match, App.Match.analyze(mono(ab), ab.sampleRate)); draw() }, 50);
     } catch { msg = 'That file wouldn\'t load. Try another track.' }
     IA.loading = false; draw(); if (IA.buf) iaPlay();
   }
@@ -170,12 +171,18 @@
   }
   const mono = ab => { const L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L, m = new Float32Array(ab.length); for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2; return m };
   const short = () => IA.name.replace(/\s+/g, ' ').slice(0, 14);
+  /** The sampled bit, stretched to the project tempo when "Stretch" is ticked (pitch stays). */
+  function matched(ab) {
+    if (!IA.match.match || !IA.match.bpm) return ab;
+    const y = App.Match.toTempo(mono(ab), ab.sampleRate, IA.match.bpm, App.Clock.bpm), out = App.ac().createBuffer(1, y.length, ab.sampleRate);
+    out.getChannelData(0).set(y); return out;
+  }
   async function iaSample(sec) {
-    const ab = iaSlice(iaNow(), sec);
+    const ab = matched(iaSlice(iaNow(), sec));
     if (N?.clipBegin) { const n = await App.Clips.fromBuffer(ab, short()); App.toast('Sampled ' + sec + ' s → Clips', 1200); App.Sounds?.setView('clips'); App.Clips.edit(n) }
     else { const id = await App.Lib.add({name: short(), pcm: await App.Lib.fromFloat(mono(ab), ab.sampleRate), src: 'dig'}); App.toast('Sampled → Saved', 1200); return id }
   }
-  function iaAuto(sec) { const ab = iaSlice(iaNow(), sec); App.Chop.auto9(mono(ab), ab.sampleRate, short()) }
+  function iaAuto(sec) { const ab = matched(iaSlice(iaNow(), sec)); App.Chop.auto9(mono(ab), ab.sampleRate, short()) }
   async function iaWhole() {
     if (!N?.clipBegin) return App.toast('Works in the R1 app');
     const ab = iaSlice(0, Math.min(IA.buf.duration, 300)); App.toast('Saving the whole track to Clips…');
@@ -223,6 +230,7 @@
     const autoSel = h('select', {'aria-label': 'Auto 9 length'}, ...[[30, '30 s'], [60, '60 s'], [180, '3 min'], [9999, 'Rest of track']].map(([v, t]) => h('option', {value: v}, t))); autoSel.value = D.autoLen; autoSel.onchange = () => { D.autoLen = +autoSel.value; save() };
     return h('div', {class: 'digplayer'},
       h('b', {class: 'lbl'}, IA.name), sc, h('div', {class: 'lbl', id: 'iaTime'}, ''),
+      App.Match.panel(() => { const ab = iaSlice(0, Math.min(IA.buf.duration, 60)); return {x: mono(ab), rate: ab.sampleRate} }, IA.match),
       h('div', {class: 'row'},
         h('button', {onclick: () => { IA.off = Math.max(0, iaNow() - 5); if (IA.playing) iaPlay() }}, '−5'),
         h('button', {id: 'iaPP', onclick: () => IA.playing ? iaStop() : iaPlay()}, '▶'),

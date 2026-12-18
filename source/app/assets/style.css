@@ -423,3 +423,29 @@ nav button.blink{animation:navblink .45s steps(3)}
 #volPill.show{opacity:1}#volPill .trk{display:block;width:60px;height:6px;border:1px solid #34322e}#volPill i{display:block;height:100%;background:#ff5a1f}
 #pTip.chhold{margin-top:14px}
 .iawave{display:block;width:100%;height:70px;margin:6px 0;touch-action:none;clip-path:var(--notch);cursor:pointer}
+/* EP Beats editor */
+.bpads{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin:6px 0}
+.bpads button{min-height:30px;font-size:12px;position:relative}
+.bpads button.has{border-color:#9ee6c9!important}.bpads button.on{background:#ff5a1f!important;color:#141414!important}
+.bpads small{position:absolute;right:4px;top:2px;font-size:8px;color:#9ee6c9}.bpads button.on small{color:#141414}
+.bgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:6px 0}
+.bgrid button{min-height:34px;padding:0;font-size:10px;background:#1d1c1a!important;touch-action:none}
+.bgrid button.beat{background:#262421!important}
+.bgrid button.hit{background:color-mix(in srgb,#ff5a1f calc(var(--v,1)*100%),#5a2a18)!important;color:#141414}
+.bgrid button.now{outline:2px solid #9ee6c9;outline-offset:-2px}
+.sc.song{min-width:3.2em;font-size:9px;color:#f4a6b8}
+.songnow{outline:2px solid #ff5a1f;outline-offset:2px}
+/* looper */
+.loopstate{font:12px var(--px);color:#9ee6c9;text-align:center;margin:6px 0;text-transform:uppercase}.loopstate.rec{color:#ff5a1f;animation:blink .6s steps(2) infinite}
+.loopbig{width:100%;min-height:72px;font-size:18px!important;color:#ff5a1f!important}.loopbig.on{background:#ff5a1f!important;color:#141414!important}
+/* tuner */
+.tnbox{text-align:center;padding:10px;background:#1d1c1a;clip-path:var(--notch);margin:6px 0}
+.tnnote{font:48px var(--px);color:#e8e4d8;line-height:1.1}
+.tnscale{position:relative;height:34px;margin:10px 6px;background:repeating-linear-gradient(90deg,#34322e 0 1px,transparent 1px 10%)}
+.tnscale i{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#9ee6c9;transform:translateX(-50%)}
+.tnneedle{position:absolute;top:2px;bottom:2px;width:6px;background:#f4a6b8;transform:translateX(-50%);transition:left .08s}
+.tnneedle.near{background:#ff5a1f}.tnneedle.ok{background:#9ee6c9;box-shadow:0 0 10px #9ee6c9}
+.tncents{font:12px var(--px);color:#8c8a84}
+.sharebox{text-align:center;padding:12px;background:#1d1c1a;clip-path:var(--notch);margin:6px 0}
+.shareurl{font:18px var(--px);color:#9ee6c9;margin:6px 0 10px;word-break:break-all}
+.sharepin{font:44px var(--px);color:#ff5a1f;letter-spacing:8px}

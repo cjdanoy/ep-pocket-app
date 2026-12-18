@@ -166,7 +166,7 @@
   const S = {bank: 0, empty: false, q: ''};
   const root = $('t-ko');
   root.append(
-    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kUp', class: 'nf'}, 'Upload'), h('button', {id: 'kVault', class: 'nf'}, 'Vault'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'More options'}, '…')),
+    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kUp', class: 'nf'}, 'Upload'), h('button', {id: 'kVault', class: 'nf'}, 'Vault'), h('button', {id: 'kBeats', class: 'nf'}, 'Beats'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'More options'}, '…')),
     h('div', {class: 'prog', id: 'kProgW', hidden: true}, h('i', {id: 'kProg'})),
     h('div', {class: 'msg', id: 'kMsg'}, 'Manage the KO II\'s sounds over the USB cable.'),
     h('div', {class: 'seg scrollx', id: 'kBanks'}, BANKS.map((b, i) => h('button', {'data-b': i}, b[0]))),
@@ -214,6 +214,7 @@
   $('kMore').onclick = backupSheet;
   $('kUp').onclick = () => batchSheet();
   $('kVault').onclick = () => App.Vault?.sheet();
+  $('kBeats').onclick = () => App.Beats?.open();
 
   /** Copy a slot to the R1 first, so a replace or delete can be undone. */
   /** Before anything touches a slot: if the EP has a sound there, copy it to Sounds → Saved.

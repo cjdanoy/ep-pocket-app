@@ -58,7 +58,7 @@
     const steps = trackSteps();
     $('sSteps').replaceChildren(...Array.from({length: 16}, (_, j) => {
       const i = V.page * 16 + j, s = steps[i];
-      const lab = V.track === 5 && s ? App.Chord.NN[s.root] + (s.quals?.length ? '·' : '') : (s && s.c < 100 ? s.c + '%' : '');
+      const lab = V.track === 5 && s ? App.Chord.NN[s.root] + (s.quals?.length ? '·' : '') : (s && s.r > 1 ? '×' + s.r : s && s.c < 100 ? s.c + '%' : '');
       return h('button', {class: 'st' + (s ? ' on' : '') + (j % 4 === 0 ? ' q4' : '') + (i === nowStep ? ' now' : '') + (i === V.sel ? ' sel' : ''), 'data-i': i},
         s ? h('span', {class: 'vb', style: `right:${100 - (s.v || 100) / 1.27}%`}) : null, h('small', {}, lab || (j + 1 + V.page * 16)));
     }));
@@ -118,6 +118,9 @@
         b.append(h('div', {class: 'row'}, h('button', {onclick: () => App.Chord.play(s, 0, 500, {notes: null})}, 'Hear it')));
       } else {
         b.append(num('Velocity', 'v', 1, 127), num('Chance', 'c', 5, 100, '%'), num('Length (steps)', 'l', 1, 16));
+        const seg = (opts, cur, set) => h('div', {class: 'seg'}, ...opts.map(([v, t]) => h('button', {'aria-pressed': cur() === v, onclick: e => { set(v); save(); draw(); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', x === e.currentTarget) }}, t)));
+        b.append(h('div', {class: 'lbl'}, 'Ratchet (hits in this step)'), seg([[1, 'Off'], [2, '2'], [3, '3'], [4, '4'], [6, '6'], [8, '8']], () => s.r || 1, v => { s.r = v }),
+          h('div', {class: 'lbl'}, 'Ratchet feel'), seg([['flat', 'Even'], ['up', 'Swell'], ['down', 'Fade']], () => s.rf || 'flat', v => { s.rf = v }));
       }
       b.append(h('div', {class: 'row'},
         h('button', {onclick: () => { delete steps[i]; V.sel = -1; save(); App.closeSheet() }}, 'Clear step'),
@@ -168,8 +171,12 @@
       const s = pat.tracks[k][i]; if (!s) continue;
       if (s.c < 100 && Math.random() * 100 >= s.c) continue;
       const [g, o] = k.split(':').map(Number);
-      if (g === 4) App.Pads.playLocal(o, s.v, delay);
-      else App.hit(36 + g * 12 + o, s.v, padCh, delay, s.l * stepMs * 0.9);
+      const rr = s.r > 1 ? s.r : 1, gap = stepMs / rr;                // ratchet: r even hits inside the step, a touch quieter after the first
+      for (let q = 0; q < rr; q++) {
+        const v = q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
+        if (g === 4) App.Pads.playLocal(o, v, delay + q * gap);
+        else App.hit(36 + g * 12 + o, v, padCh, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
+      }
     }
     const c = pat.chords[i];
     if (c) App.Chord.play(c, delay, c.l * stepMs * 0.95, chordPrev);

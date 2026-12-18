@@ -40,6 +40,39 @@
     }
     return out;
   }
+  /** A header in the EP's stripped dialect (null uid/gid/mtime/magic, unpadded octal size and checksum). */
+  function header(name, size, type = '0') {
+    const hd = new Uint8Array(512), enc = new TextEncoder(), put = (at, str) => hd.set(enc.encode(str), at);
+    put(0, name); put(100, (type === '5' ? '0000755' : '0000644') + '\0');
+    if (size > 0) put(124, size.toString(8));
+    hd.fill(32, 148, 156); hd[156] = type.charCodeAt(0);
+    let sum = 0; for (const b of hd) sum += b;
+    const ck = sum.toString(8); put(148, ck); hd[148 + ck.length] = 0; for (let i = 149 + ck.length; i < 156; i++) hd[i] = 32;
+    return hd;
+  }
+  /** Rebuild an archive with some members replaced or added ({name: Uint8Array}). Untouched members keep their exact bytes. */
+  function rebuild(tar, changes) {
+    const ms = members(tar), out = [], left = new Map(Object.entries(changes));
+    const pad = n => new Uint8Array((512 - n % 512) % 512);
+    const emit = (name, data, keepHeader) => { out.push(keepHeader || header(name, data.length)); out.push(data); out.push(pad(data.length)) };
+    const addNewPatternsBefore = name => {                     // keep patterns in group/index order (a01, a02, b01, ...)
+      for (const [n, d] of [...left].sort()) if (/^patterns\//.test(n) && (!name || n < name)) { emit(n, d); left.delete(n) }
+    };
+    for (const m of ms) {
+      const hd = tar.subarray(m.start - 512, m.start);
+      if (m.type === '5') { out.push(hd.slice()); continue }
+      if (/^patterns\/[a-d]\d+$/.test(m.name)) addNewPatternsBefore(m.name);
+      else if (m.name === 'scenes' || m.name === 'settings' || m.name === 'fx_settings') addNewPatternsBefore(null);
+      if (left.has(m.name)) { emit(m.name, left.get(m.name)); left.delete(m.name) }
+      else emit(m.name, tar.subarray(m.start, m.start + m.size), hd.slice());
+    }
+    addNewPatternsBefore(null);
+    for (const [n, d] of left) emit(n, d);
+    out.push(new Uint8Array(1024));
+    const total = out.reduce((s, b) => s + b.length, 0), r = new Uint8Array(total); let o = 0;
+    for (const b of out) { r.set(b, o); o += b.length }
+    return r;
+  }
   /** Empty every pattern member in place (same size, header kept as [0, bars, 0, 0]), so scenes still point at real members. */
   function clearPatterns(tar) {
     const t = tar.slice(); let n = 0;
@@ -265,5 +298,5 @@
         h('button', {class: 'nf', onclick: () => run('restore', () => restoreSounds(m, [s.slot]))}, '→ EP')))), () => {});
   }
 
-  App.Vault = {sheet, backup, list, clearPatterns, members, restoreProjects, restoreSounds, clearBeats};
+  App.Vault = {sheet, backup, list, clearPatterns, members, restoreProjects, restoreSounds, clearBeats, rebuild, header, readProject, writeProject};
 })();

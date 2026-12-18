@@ -129,7 +129,7 @@
   async function edit(name) {
     let ab;
     try { App.toast('Opening…', 900); ab = await decode(name) } catch (e) { return App.toast(e.message || 'Couldn\'t open that clip') }
-    E = {name, ab, a: 0, b: ab.length, h: 'b', src: null, peaks: null, fx: Object.assign({norm: true, gain: 0, fin: 3, fout: 10, rev: false, semi: 0, trim: true, loop: false}, store.get('clips.prep', {}))};
+    E = {name, ab, a: 0, b: ab.length, h: 'b', src: null, peaks: null, match: {}, fx: Object.assign({norm: true, gain: 0, fin: 3, fout: 10, rev: false, semi: 0, trim: true, loop: false}, store.get('clips.prep', {}))};
     const cv = h('canvas', {class: 'wave', width: 640, height: 220}), info = h('div', {class: 'lbl'});
     const nm = h('input', {value: name.replace(/\.wav$/i, ''), maxLength: 50, 'aria-label': 'Name'});
     nm.onchange = () => { const r = N.clipRename(E.name, nm.value); if (r) { E.name = r; drawList() } else App.toast('Rename failed') };
@@ -214,6 +214,7 @@
       for (let k = 0; k < n; k++) { const p = k * r, i = p | 0, f = p - i; y[k] = x[i] * (1 - f) + (x[i + 1] ?? x[i]) * f }
       x = y;
     } else x = x.slice();
+    if (E.match.match && E.match.bpm) x = App.Match.toTempo(x, sr, E.match.bpm * Math.pow(2, F.semi / 12), App.Clock.bpm);   // keep the groove at the project tempo
     if (F.rev) x.reverse();
     let g = Math.pow(10, F.gain / 20);
     if (F.norm) { let pk = 0; for (const v of x) pk = Math.max(pk, Math.abs(v)); if (pk > 1e-5) g *= 0.966 / pk }
@@ -237,6 +238,7 @@
       E.a = z(E.a); E.b = Math.max(E.a + 1, z(E.b)); draw();
     };
     return h('details', {class: 'prep', open: true}, h('summary', {}, 'Prep for the EP'),
+      App.Match.panel(() => ({x: monoSel(), rate: E.ab.sampleRate}), E.match),
       h('div', {class: 'row'}, ck('Normalize', 'norm'), ck('Trim silence', 'trim'), ck('Reverse', 'rev'), ck('Loop preview', 'loop')),
       sl('Gain', 'gain', -12, 12, 1, ' dB'), sl('Pitch (varispeed)', 'semi', -12, 12, 1, ' st'),
       sl('Fade in', 'fin', 0, 200, 1, ' ms'), sl('Fade out', 'fout', 0, 500, 5, ' ms'),

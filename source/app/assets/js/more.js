@@ -48,6 +48,7 @@
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
     h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
     h('div', {id: 'museBox'}),
+    h('h3', {}, 'EP as master'), h('div', {id: 'epMasterBox'}),
     h('h3', {}, 'Home screen'),
     h('p', {class: 'lbl', id: 'homeSt'}, ''),
     h('div', {class: 'row'},
@@ -152,7 +153,7 @@
       st === 'taken' || st === 'off' || st === 'absent' ? h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = st !== 'off'; c.onchange = () => { N.museTakeover(c.checked); setTimeout(drawMuse, 300) }; return c })(), ' Take the side button from Muse while EP Pocket is open') : '',
       h('p', {class: 'lbl'}, 'Without the side button, keep a finger on the bottom bar and turn the wheel instead.'));
   }
-  App.shows.more = () => { drawMuse(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
+  App.shows.more = () => { drawMuse(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

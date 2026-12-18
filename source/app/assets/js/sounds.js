@@ -18,6 +18,9 @@
     const c = $('snClips'); if (c) c.hidden = v !== 'clips';
     const rd = $('snRadio'); if (rd) rd.hidden = v !== 'radio';
     const dg = $('snDig'); if (dg) dg.hidden = v !== 'dig';
+    const lp = $('snLoop'); if (lp) lp.hidden = v !== 'loop'; if (v === 'loop') App.Looper?.show();
+    const sh = $('snShare'); if (sh) sh.hidden = v !== 'share'; if (v === 'share') App.Share?.show(); else App.Share?.stop();
+    const tn = $('snTune'); if (tn) tn.hidden = v !== 'tune'; if (v === 'tune') App.Tuner?.show(); else App.Tuner?.stop();
     if (v === 'radio') App.Radio?.show();
     if (v === 'saved') drawSaved();
     if (v === 'clips') App.Clips?.show();
@@ -163,7 +166,7 @@
   let E = null;   // editor state
   async function edit(id) {
     const s = await Lib.get(id); if (!s) return;
-    E = {id, name: s.name, pcm: s.pcm, a: 0, b: s.pcm.length, h: 'b', undo: null, src: null};
+    E = {id, name: s.name, pcm: s.pcm, a: 0, b: s.pcm.length, h: 'b', undo: null, src: null, match: {}};
     const cv = h('canvas', {class: 'wave', width: 640, height: 220});
     const info = h('div', {class: 'lbl'});
     const nm = h('input', {value: s.name, maxLength: 40, 'aria-label': 'Name'});
@@ -178,6 +181,7 @@
       h('div', {class: 'lbl'}, 'Loop length at ' + App.Clock.bpm + ' BPM:'),
       h('div', {class: 'row'}, ...[1, 2, 4, 8].map(n => btn(n + (n === 1 ? ' beat' : ''), () => { E.b = clamp(E.a + Math.round(n * 60 / App.Clock.bpm * Lib.RATE), E.a + 1, E.pcm.length); drawWave() })),
         btn('0-cross', () => { const P = E.pcm, z = q => { for (let d = 0; d < 2000; d++) for (const r of [q + d, q - d]) if (r > 0 && r < P.length && (P[r - 1] <= 0) !== (P[r] <= 0)) return r; return q }; E.a = z(E.a); E.b = Math.max(E.a + 1, z(E.b)); drawWave() })),
+      App.Match.panel(() => ({x: Float32Array.from(E.pcm, v => v / 32768), rate: Lib.RATE}), E.match, () => { if (E.match.match) { E.match.match = false; apply('stretch'); App.toast('Stretched to ' + App.Clock.bpm + ' BPM (Undo puts it back)', 1600) } }),
       h('div', {class: 'row'}, btn('Effects…', fxSheet), btn('Chop…', () => { const p = E.pcm.subarray(E.a, E.b), f = new Float32Array(p.length); for (let i = 0; i < p.length; i++) f[i] = p[i] / 32768; const nm = E.name; App.closeSheet(); App.Chop.open(f, Lib.RATE, nm) }), btn('Undo', () => apply('undo'), 'undo')),
       h('h3', {}, 'Use it'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => { App.closeSheet(); App.KO.uploadFromLib(id) }), btn('Load onto an R1 pad', loadPad)),
@@ -224,6 +228,10 @@
       if (op === 'trim') { p = p.slice(a, b) }
       else if (op === 'norm') { let m = 1; for (let i = a; i < b; i++) m = Math.max(m, Math.abs(p[i])); const k = 32767 / m; for (let i = a; i < b; i++) p[i] = clamp(Math.round(p[i] * k), -32768, 32767) }
       else if (op === 'rev') { p.subarray(a, b).reverse() }
+      else if (op === 'stretch') {                                 // whole sound to the project tempo, pitch kept
+        const f = Float32Array.from(p, v => v / 32768), y = App.Match.toTempo(f, Lib.RATE, E.match.bpm, App.Clock.bpm);
+        p = Int16Array.from(y, v => clamp(Math.round(v * 32767), -32768, 32767)); E.match.bpm = App.Clock.bpm;
+      }
       else if (op === 'fin' || op === 'fout') { const n = b - a; for (let i = 0; i < n; i++) { const f = op === 'fin' ? i / n : 1 - i / n; p[a + i] = Math.round(p[a + i] * f) } }
     }
     E.pcm = p; if (op === 'trim' || op === 'undo') { E.a = 0; E.b = p.length }

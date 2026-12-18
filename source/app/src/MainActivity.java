@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
   private SharedPreferences prefs;
   private BleMidi ble;
   private Voice voice;
+  private Share share;
   private VoiceWhisper whisper;
   private boolean voiceAndroid;
   private boolean wantVoice;
@@ -241,6 +242,12 @@ public class MainActivity extends Activity {
     setContentView(root);
 
     clips = new Clips(getFilesDir());
+    File shareSaved = new File(new File(getFilesDir(), "vault"), "share"); shareSaved.mkdirs();
+    share = new Share(clips.dir, shareSaved, getCacheDir(), (f, name) -> {
+      String tok = Long.toString(System.nanoTime(), 36);
+      synchronized (imports) { imports.put(tok, f); }
+      js("window.__importUrl&&__importUrl(" + JSONObject.quote(HOME + "import/" + tok) + "," + JSONObject.quote(name) + ")");
+    });
     recKey = 0; prefs.edit().remove("recKey").apply();   // the old "learn the side button" key could grab the wheel
     ClipService.listener = (proj, err) -> ui.post(() -> {
       if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')"); }
@@ -752,6 +759,9 @@ public class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return true;
       } catch (Exception e) { return false; }
     }
+    @JavascriptInterface public String shareStart() { return share.start(); }
+    @JavascriptInterface public void shareStop() { share.stop(); }
+    @JavascriptInterface public String shareInfo() { return share.info(); }
     @JavascriptInterface public String museSideState() {
       if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
       if (!prefs.getBoolean("museTakeover", true)) return "off";
@@ -1165,6 +1175,7 @@ public class MainActivity extends Activity {
     ble.stop();
     voice.stop();
     whisper.stop();
+    share.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();
