@@ -331,6 +331,46 @@ public class MainActivity extends Activity {
 
   private boolean has(String perm) { return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
 
+  /* ---- R1-Muse's side button: Muse's accessibility service grabs the side button everywhere, and holding it in another
+     app jumps to Muse. While EP Pocket is on screen we take that one service out of Android's enabled list, so the side
+     button reaches us (hold + wheel), and put it back the moment EP Pocket leaves the screen. Needs WRITE_SECURE_SETTINGS,
+     granted once with: adb shell pm grant com.danoy.eppocket android.permission.WRITE_SECURE_SETTINGS ---- */
+  static final String MUSE_PKG = "dev.cameronpak.muser1", MUSE_SVC = "dev.cameronpak.muser1.SideButtonService";
+  private static boolean isMuseSvc(String entry) {
+    android.content.ComponentName c = android.content.ComponentName.unflattenFromString(entry.trim());
+    return c != null && MUSE_PKG.equals(c.getPackageName()) && MUSE_SVC.equals(c.getClassName());
+  }
+  /** "ok" = paused or restored, "noperm" = needs the adb grant, "absent" = Muse's service isn't on, "off" = setting disabled. */
+  private String museSide(boolean takeOver) {
+    if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
+    try {
+      android.content.ContentResolver cr = getContentResolver();
+      String cur = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+      if (cur == null) cur = "";
+      if (takeOver) {
+        if (!prefs.getBoolean("museTakeover", true)) return "off";
+        StringBuilder keep = new StringBuilder(); String removed = null;
+        for (String e : cur.split(":")) { if (e.isEmpty()) continue; if (isMuseSvc(e)) { removed = e; continue; } if (keep.length() > 0) keep.append(':'); keep.append(e); }
+        if (removed == null) return prefs.getString("museSvc", null) != null ? "ok" : "absent";
+        prefs.edit().putString("museSvc", removed).commit();             // remember it before touching anything
+        android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, keep.toString());
+        return "ok";
+      } else {
+        String saved = prefs.getString("museSvc", null);
+        if (saved == null) return "ok";
+        boolean there = false; for (String e : cur.split(":")) if (!e.isEmpty() && isMuseSvc(e)) there = true;
+        if (!there) {
+          android.provider.Settings.Secure.putString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, cur.isEmpty() ? saved : cur + ":" + saved);
+          android.provider.Settings.Secure.putInt(cr, android.provider.Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+        }
+        prefs.edit().remove("museSvc").commit();
+        return "ok";
+      }
+    } catch (Exception e) { return "error"; }
+  }
+  @Override protected void onStart() { super.onStart(); museSide(true); }
+  @Override protected void onStop() { museSide(false); super.onStop(); }
+
   private void js(String code) { ui.post(() -> web.evaluateJavascript(code, null)); }
   private void open(String s) { js("window.__open&&__open(" + JSONObject.quote(s) + ")"); }
   private void browse(String u) {
@@ -693,7 +733,10 @@ public class MainActivity extends Activity {
       return "{\"pct\":" + (lvl < 0 ? -1 : Math.round(lvl * 100f / sc)) + ",\"charging\":" + chg + "}";
     }
     @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
-    @JavascriptInterface public void minimize() { ui.post(() -> moveTaskToBack(true)); }
+    @JavascriptInterface public void minimize() {
+      // As the home screen there's nothing behind EP Pocket, so leaving means opening Muse (if it's installed).
+      ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; moveTaskToBack(true); });
+    }
     /** R1 media volume up/down one step. Returns "now/max". */
     @JavascriptInterface public String volume(int dir) {
       android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
@@ -708,6 +751,15 @@ public class MainActivity extends Activity {
         if (i == null) return false;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return true;
       } catch (Exception e) { return false; }
+    }
+    @JavascriptInterface public String museSideState() {
+      if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
+      if (!prefs.getBoolean("museTakeover", true)) return "off";
+      return prefs.getString("museSvc", null) != null ? "taken" : "absent";
+    }
+    @JavascriptInterface public void museTakeover(boolean on) {
+      prefs.edit().putBoolean("museTakeover", on).apply();
+      ui.post(() -> museSide(on));
     }
     @JavascriptInterface public boolean isHome() {
       try {

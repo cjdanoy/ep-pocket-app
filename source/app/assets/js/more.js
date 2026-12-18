@@ -46,8 +46,8 @@
     h('h3', {}, 'R1 buttons'),
     h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens (Chords → Pads → Seq …)'], ['volume', 'R1 volume'], [false, 'Controls the screen you\'re on'], ['mod', 'Mod wheel (for the mod matrix)']], true)),
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
-    h('label', {}, 'Finger on the bottom bar + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
-    h('p', {class: 'lbl'}, 'Keep a finger anywhere on the bottom bar and turn the wheel. The R1 side button does the same, but only if R1-Muse\'s "Side button controls" accessibility service is off; with it on, Muse takes that button and holding it opens Muse.'),
+    h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
+    h('div', {id: 'museBox'}),
     h('h3', {}, 'Home screen'),
     h('p', {class: 'lbl', id: 'homeSt'}, ''),
     h('div', {class: 'row'},
@@ -140,7 +140,19 @@
     if (B.route === 'chords' && (m[0] & 0xE0) === 0x80 && m.length >= 3) App.Chord.external(m[1], m[2], (m[0] & 0xF0) === 0x90 && m[2] > 0);
   };
 
-  App.shows.more = () => { padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
+  function drawMuse() {
+    const b = $('museBox'); if (!b) return;
+    const st = N?.museSideState?.() || 'nonative';
+    b.replaceChildren(
+      st === 'noperm' ? h('div', {}, h('p', {class: 'lbl bad'}, 'Side button: R1-Muse keeps it, so holding it leaves EP Pocket. To hand it to EP Pocket while EP Pocket is open, run this once on your Mac (R1 plugged in):'),
+          h('pre', {class: 'lbl', style: 'white-space:pre-wrap;user-select:all'}, 'cd ~/Downloads/platform-tools && ./adb shell pm grant com.danoy.eppocket android.permission.WRITE_SECURE_SETTINGS'))
+      : st === 'taken' ? h('p', {class: 'lbl'}, '✓ Side button is EP Pocket\'s while it\'s open: hold + wheel works, a tap goes back. Muse gets it back the moment you leave.')
+      : st === 'absent' ? h('p', {class: 'lbl'}, 'Side button: Muse\'s side-button service isn\'t on, so EP Pocket already gets the button.')
+      : st === 'off' ? h('p', {class: 'lbl'}, 'Side button: left with Muse (takeover is off).') : '',
+      st === 'taken' || st === 'off' || st === 'absent' ? h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = st !== 'off'; c.onchange = () => { N.museTakeover(c.checked); setTimeout(drawMuse, 300) }; return c })(), ' Take the side button from Muse while EP Pocket is open') : '',
+      h('p', {class: 'lbl'}, 'Without the side button, keep a finger on the bottom bar and turn the wheel instead.'));
+  }
+  App.shows.more = () => { drawMuse(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();
