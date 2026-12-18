@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.5.0';
+  const VERSION = '2.5.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -254,6 +254,32 @@ window.App = (() => {
     return e;
   }
 
+  /* ---------- rotation: ask Android first; if the system ignores it, rotate inside the app ---------- */
+  let soft = store.get('rotSoft', false), softR = store.get('rotSoftR', 0);
+  function applySoft() {
+    const b = document.body, r = soft ? softR & 3 : 0;
+    if (!r) { b.style.cssText = ''; document.documentElement.classList.remove('softrot'); return }
+    const W = innerWidth, H = innerHeight, side = r % 2 === 1;
+    document.documentElement.classList.toggle('softrot', true);
+    b.style.position = 'fixed'; b.style.left = '0'; b.style.top = '0';
+    b.style.width = (side ? H : W) + 'px'; b.style.height = (side ? W : H) + 'px';
+    b.style.transformOrigin = '0 0';
+    b.style.transform = r === 1 ? `translate(${W}px,0) rotate(90deg)` : r === 2 ? `translate(${W}px,${H}px) rotate(180deg)` : `translate(0,${H}px) rotate(-90deg)`;
+    document.documentElement.classList.toggle('land', side);
+  }
+  function rotate() {
+    if (!N?.rotate) return toast('Rotation works in the R1 app');
+    if (soft) { softR = (softR + 1) & 3; store.set('rotSoftR', softR); applySoft(); return }
+    const r = N.rotate(), wantLand = r % 2 === 1;
+    setTimeout(() => {
+      if ((innerWidth > innerHeight) === wantLand) return;               // Android did it
+      soft = true; softR = r; store.set('rotSoft', true); store.set('rotSoftR', softR);
+      while (N.rotation() !== 0) N.rotate();                             // put the system request back to normal
+      applySoft(); toast('Rotating inside the app (this R1 ignores Android rotation)', 3000);
+    }, 1500);
+  }
+  function setRotMode(m) { soft = m === 'app'; store.set('rotSoft', soft); if (!soft) softR = 0; applySoft() }
+
   function boot() {
     $('ver').textContent = 'v' + VERSION;
     $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
@@ -261,7 +287,9 @@ window.App = (() => {
     $('conn').onclick = connect;
     $('out').onchange = e => { allOff(); out = access?.outputs.get(e.target.value) || null; refresh() };
     $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet() };
-    $('rot').onclick = () => { if (N?.rotate) N.rotate(); else toast('Rotation works in the R1 app') };
+    $('rot').onclick = rotate;
+    applySoft();
+    addEventListener('resize', () => applySoft());
     if (!N?.rotate) $('rot').hidden = true;
     for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => emit('up', e.pointerId));
     addEventListener('blur', allOff);
@@ -274,5 +302,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out }, get native() { return N },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, ac, hex, unhex, boot, isEP, refresh};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
 })();

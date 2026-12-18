@@ -193,3 +193,45 @@ canvas.wave{border:0;border-radius:12px}
 .st.q4{border-left:0;box-shadow:inset 3px 0 0 #3a3a40}
 .mini button{border-radius:8px;background:var(--panel)}
 .mini button.has{box-shadow:inset 0 -2px 0 var(--ok)}
+/* ---- key styles ---- */
+.key span{pointer-events:none}
+/* tiles: two rows of squircles, a colour for each note */
+.piano.tiles{display:grid;grid-template-columns:repeat(14,1fr);grid-template-rows:44% 56%;gap:5px;height:min(160px,32vh)}
+.piano.tiles .key{position:relative;left:auto!important;top:auto!important;width:auto!important;height:auto;border-radius:16px;
+  background:hsl(var(--h) 22% 13%);border:1px solid hsl(var(--h) 40% 22%);color:hsl(var(--h) 60% 72%);font-size:11px;font-weight:700;
+  display:flex;align-items:flex-end;justify-content:flex-start;padding:0 0 7px 9px;transition:background .1s,box-shadow .1s,transform .08s}
+.piano.tiles .key.b{z-index:1;margin:0 4px;border-radius:14px;background:hsl(var(--h) 18% 10%);opacity:.92}
+.piano.tiles .key::after{left:auto;right:9px;bottom:9px;margin:0}
+.piano.tiles .key:not(.inkey){filter:saturate(.25) brightness(.7)}
+.piano.tiles .key.inkey::after{background:hsl(var(--h) 80% 65%)}
+.piano.tiles .key.root{border-color:hsl(var(--h) 85% 60%);box-shadow:inset 0 0 0 1px hsl(var(--h) 85% 60%)!important}
+.piano.tiles .key.down{background:radial-gradient(circle at 30% 20%,hsl(var(--h) 95% 72%),hsl(var(--h) 85% 50%))!important;color:#0b0b0d!important;
+  box-shadow:0 0 22px -2px hsl(var(--h) 90% 55%)!important;transform:scale(.96);filter:none}
+/* ring: circle of fifths, chord name in the middle */
+.piano.ring{height:min(185px,34vh);aspect-ratio:1;margin:8px auto 0;border-radius:50%;background:radial-gradient(circle,#151518 35%,transparent 36%),conic-gradient(from -15deg,#ffffff06,#ffffff10,#ffffff06)}
+.piano.ring .key{position:absolute;width:21%;height:21%;transform:translate(-50%,-50%);border-radius:50%;bottom:auto;
+  background:hsl(var(--h) 22% 14%);border:1.5px solid hsl(var(--h) 45% 28%);color:hsl(var(--h) 65% 74%);font-size:11px;font-weight:700;align-items:center;padding:0;justify-content:center}
+.piano.ring .key::after{display:none}
+.piano.ring .key:not(.inkey){filter:saturate(.2) brightness(.65)}
+.piano.ring .key.root{border-color:hsl(var(--h) 85% 60%);box-shadow:0 0 0 2px #0e0e10,0 0 0 3.5px hsl(var(--h) 85% 60%)!important}
+.piano.ring .key.down{background:hsl(var(--h) 88% 58%)!important;color:#0b0b0d!important;box-shadow:0 0 24px hsl(var(--h) 90% 55%)!important;transform:translate(-50%,-50%) scale(1.12)}
+.ringmid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:800;font-size:20px;color:var(--ink);pointer-events:none;text-align:center}
+@media (orientation:landscape){.piano.tiles{height:min(170px,46vh)}.piano.ring{height:min(200px,60vh)}}
+.sy-keys.tiles,.sy-keys.ring{grid-template-columns:repeat(16,1fr);grid-template-rows:40px 50px;gap:4px}
+.sy-keys.tiles .sy-k,.sy-keys.ring .sy-k{min-height:0;border-radius:14px;background:hsl(var(--h) 22% 13%);border:1px solid hsl(var(--h) 40% 22%);color:hsl(var(--h) 60% 72%);font-weight:700;justify-content:flex-start;padding:0 0 5px 7px}
+.sy-keys.tiles .sy-k.b,.sy-keys.ring .sy-k.b{margin:0 3px;background:hsl(var(--h) 18% 10%)}
+.sy-keys.tiles .sy-k.down,.sy-keys.ring .sy-k.down{background:radial-gradient(circle at 30% 20%,hsl(var(--h) 95% 72%),hsl(var(--h) 85% 50%))!important;color:#0b0b0d;box-shadow:0 0 20px -2px hsl(var(--h) 90% 55%)}
+
+/* soft-rotation copies of the landscape rules */
+html.land .eparams{grid-template-columns:repeat(5,1fr)}
+html.land .egrid{grid-template-columns:repeat(4,1fr)}
+html.land .chwrap{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:8px;align-items:start}
+html.land .quals{grid-template-columns:repeat(2,1fr)}
+html.land .piano{height:min(170px,46vh)}
+html.land .padwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,32%);gap:8px}
+html.land .steps{grid-template-columns:repeat(16,1fr)}
+html.land .st{min-height:44px}
+html.land .xy{height:52vh}
+html.land .pad{min-height:min(40px,8.5vh)}
+html.land .piano.tiles{height:min(170px,46vh)}
+html.land .piano.ring{height:min(200px,60vh)}

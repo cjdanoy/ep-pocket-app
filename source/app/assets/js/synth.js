@@ -411,9 +411,13 @@
     if (!SECNAMES[kind][S.sec]) S.sec = Object.keys(SECNAMES[kind])[0];
     const keys = h('div', {class: 'sy-keys'});
     const KN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const style = App.Chord?.settings.keys || 'tiles';
+    keys.className = 'sy-keys ' + style;
+    const COL = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 7, 6: 8, 7: 9, 8: 10, 9: 11, 10: 12, 11: 13, 12: 15};
     for (let i = 0; i < 13; i++) {
       const n = (S.oct + 1) * 12 + i, black = [1, 3, 6, 8, 10].includes(i % 12);
-      keys.append(h('button', {class: 'sy-k' + (black ? ' b' : ''), 'data-n': n}, kind === 'drum' ? (i === 0 ? '●' : '') : KN[i % 12]));
+      const st = `--h:${((i % 12) * 210) % 360}` + (style !== 'piano' ? `;grid-row:${black ? 1 : 2};grid-column:${COL[i]} / span 2` : '');
+      keys.append(h('button', {class: 'sy-k' + (black ? ' b' : ''), 'data-n': n, style: st}, kind === 'drum' ? (i === 0 ? '●' : '') : KN[i % 12]));
     }
     TAB.replaceChildren(
       h('div', {class: 'row'},

@@ -48,7 +48,8 @@
     h('div', {class: 'lbl', id: 'rkeyT'}),
     h('pre', {id: 'klogT', class: 'lbl', hidden: true, style: 'white-space:pre-wrap;max-height:30vh;overflow:auto;margin:4px 0'}),
     h('h3', {}, 'Screen'),
-    h('div', {class: 'row'}, h('button', {onclick: () => N?.rotate ? N.rotate() : App.toast('Rotation works in the R1 app')}, 'Rotate 90°')),
+    h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
+    h('label', {}, 'How to rotate', (() => { const sl = h('select', {}, h('option', {value: 'system'}, 'Android rotates the screen'), h('option', {value: 'app'}, 'Rotate inside the app (always works)')); sl.value = App.rotSoft ? 'app' : 'system'; sl.onchange = () => App.setRotMode(sl.value); return sl })()),
     h('h3', {}, 'About'),
     h('p', {class: 'lbl'}, 'EP Pocket ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
   );

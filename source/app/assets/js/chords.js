@@ -17,7 +17,7 @@
     key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
     arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, wheel: 'inv',
-    mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep'
+    mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
 
@@ -185,8 +185,30 @@
   // piano: 7 white + 5 black keys, one octave
   const WH = [0, 2, 4, 5, 7, 9, 11], BL = {1: 0, 3: 1, 6: 3, 8: 4, 10: 5};
   const piano = $('piano');
-  WH.forEach((pc, i) => piano.append(h('div', {class: 'key w', 'data-r': pc, style: `left:${i * 100 / 7}%;width:${100 / 7}%`}, NN[pc])));
-  for (const pc in BL) piano.append(h('div', {class: 'key b', 'data-r': pc, style: `left:${(BL[pc] + 0.68) * 100 / 7}%;width:${0.64 * 100 / 7}%`}, NN[pc]));
+  // Key styles: 'tiles' (two rows of glowing squircles, one colour per note), 'ring' (circle of fifths), 'piano'.
+  const FIFTHS = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+  const TILECOL = {0: 1, 2: 3, 4: 5, 5: 7, 7: 9, 9: 11, 11: 13, 1: 2, 3: 4, 6: 8, 8: 10, 10: 12};
+  function layoutKeys() {
+    piano.className = 'piano ' + S.keys;
+    piano.replaceChildren();
+    const key = (pc, cls, style) => h('div', {class: 'key ' + cls, 'data-r': pc, style: style + `;--h:${(pc * 210) % 360}`}, h('span', {}, NN[pc]));
+    if (S.keys === 'piano') {
+      WH.forEach((pc, i) => piano.append(key(pc, 'w', `left:${i * 100 / 7}%;width:${100 / 7}%`)));
+      for (const pc in BL) piano.append(key(+pc, 'b', `left:${(BL[pc] + 0.68) * 100 / 7}%;width:${0.64 * 100 / 7}%`));
+    } else if (S.keys === 'ring') {
+      FIFTHS.forEach((pc, i) => {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        piano.append(key(pc, [1, 3, 6, 8, 10].includes(pc) ? 'b' : 'w', `left:${50 + 39 * Math.cos(a)}%;top:${50 + 39 * Math.sin(a)}%`));
+      });
+      piano.append(h('div', {class: 'ringmid', id: 'ringMid'}));
+    } else {
+      for (let pc = 0; pc < 12; pc++) {
+        const sharp = [1, 3, 6, 8, 10].includes(pc), c = TILECOL[pc] * 1;
+        piano.append(key(pc, sharp ? 'b' : 'w', `grid-row:${sharp ? 1 : 2};grid-column:${c} / span 2`));
+      }
+    }
+  }
+  layoutKeys();
 
   function markKeys() {
     const o = opts();
@@ -208,6 +230,7 @@
   }
   function show(c) {
     $('cName').textContent = c.name;
+    const mid = $('ringMid'); if (mid) mid.textContent = c.name;
     $('cNotes').textContent = c.notes.map(n => NN[n % 12] + (Math.floor(n / 12) - 1)).join(' ');
     markKeys();
   }
@@ -387,6 +410,7 @@
         sel('Quality buttons', 'qmode', {hold: 'Hold to arm', toggle: 'Tap to toggle'}, () => { armed.clear(); markKeys() }),
         sel('Change while held', 'trigger', {auto: 'Retrigger (AUTO)', wait: 'Next key (WAIT)'})),
       chk('One quality per row (Dim/Min/Maj/Sus, and 6/7/M7/9)', 'excl'),
+      sel('Keys look like', 'keys', {tiles: 'Tiles (colour per note)', ring: 'Ring (circle of fifths)', piano: 'Piano'}, () => { layoutKeys(); markKeys(); App.Synth?.draw?.() }),
       sel('Scroll wheel', 'wheel', WHEEL),
       h('h3', {}, 'Sound'),
       sel('Chords play on', 'sound', {ep: 'The EP (MIDI)', synth: 'Built-in synth', both: 'Both'}),
