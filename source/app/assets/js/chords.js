@@ -236,7 +236,7 @@
     $('cHold').classList.toggle('on', S.hold);
     $('cArp').classList.toggle('on', S.arp);
     $('cGyro')?.classList.toggle('on', S.mFB === 'quality' || S.mLR === 'ext' || S.mTwist === 'ext');
-    $('cOd').textContent = 'Oct ' + S.oct + ' −';
+    $('cOd').textContent = 'Oct ' + S.oct + ' −'; $('cOu').textContent = 'Oct ' + S.oct + ' +';
   }
   function show(c) {
     $('cName').textContent = c.name;
@@ -439,7 +439,7 @@
       h('h3', {}, 'Voicing'),
       chk('Voice leading (move as little as possible)', 'lead'),
       chk('Add bass note', 'bass'),
-      h('div', {class: 'row'}, sel('Spread', 'spread', {0: 'Close', 1: 'Drop-2', 2: 'Wide'}), sel('Inversion', 'inv', {'-2': '−2', '-1': '−1', 0: '0', 1: '+1', 2: '+2', 3: '+3'})),
+      h('div', {class: 'row'}, sel('Spread', 'spread', {0: 'Close', 1: 'Drop-2', 2: 'Wide'}), sel('Inversion', 'inv', {'-4': '−4', '-3': '−3', '-2': '−2', '-1': '−1', 0: '0', 1: '+1', 2: '+2', 3: '+3', 4: '+4'})),
       rng('Strum', 'strum', 0, 150, 5, ' ms'),
       rng('Velocity', 'vel', 1, 127, 1, ''),
       h('h3', {}, 'Buttons'),

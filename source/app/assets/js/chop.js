@@ -1,7 +1,7 @@
 /* Beat chopper: find the hits in a sound, slice it (by hits or equal parts), audition the slices
    on a 12-pad grid, then send them to the KO II (with the usual backup check) or the R1 pads. */
 (() => {
-  const {h, clamp} = App;
+  const {$, h, clamp} = App;
   const Lib = App.Lib;
 
   /** Onset strength per hop (positive change in log energy, high-passed a little). */
@@ -126,6 +126,25 @@
       for (let i = 0; i < sl.length; i++) ids.push(await Lib.add({name: (nm.value || 'chop') + ' ' + String(i + 1).padStart(2, '0'), pcm: await Lib.fromFloat(sl[i], rate), src: 'chop'}));
       return ids;
     }
+    /* Auto-splice: stitch the slices into a new 4-bar loop. Each eighth note takes the matching eighth of a slice,
+       with the slice order reshuffled every bar (downbeats come from the busiest slice), so it grooves like a flip. */
+    let splice = null;
+    function makeSplice() {
+      const sl = slicesFrom(x, cuts).filter(v => v.length > rate * 0.08); if (sl.length < 2) return App.toast('Need at least 2 slices');
+      const bpm = opt.bpm || App.Clock.bpm, eighth = Math.round(rate * 30 / bpm), bars = 4, out = new Float32Array(eighth * 8 * bars);
+      const energy = v => { let e = 0; for (let i = 0; i < Math.min(v.length, eighth); i += 4) e += v[i] * v[i]; return e };
+      const lead = sl.indexOf(sl.slice().sort((a, b) => energy(b) - energy(a))[0]);
+      for (let bar = 0; bar < bars; bar++) for (let k = 0; k < 8; k++) {
+        const pick = k === 0 || (k === 4 && bar % 2) ? lead : Math.floor(Math.random() * sl.length), v = sl[pick];
+        const from = (k * eighth) % Math.max(eighth, v.length - eighth), at = (bar * 8 + k) * eighth;
+        for (let i = 0; i < eighth; i++) { const env = Math.min(1, i / 32, (eighth - i) / 64); out[at + i] = (v[from + i] || 0) * env }
+      }
+      splice = out; try { src?.stop() } catch {}
+      const c = App.ac(), b = c.createBuffer(1, out.length, rate); b.getChannelData(0).set(out);
+      src = c.createBufferSource(); src.buffer = b; src.loop = true; src.connect(App.bus()); src.start();
+      App.toast('Splice playing (' + Math.round(bpm) + ' BPM, 4 bars). Splice again for another take.', 2500);
+      $('chSpSave').hidden = false;
+    }
     const seg = (opts, cur, set) => h('div', {class: 'seg'}, ...opts.map(([v, t]) => h('button', {'aria-pressed': cur() === v, onclick: e => { set(v); for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', b === e.currentTarget) }}, t)));
     App.sheet(b => b.append(
       h('h3', {}, 'Chop'), cv, info,
@@ -133,6 +152,10 @@
       seg([[4, '4'], [8, '8'], [12, '12'], [16, '16']], () => count, v => { count = v; redo() }),
       h('div', {class: 'sy-row'}, h('span', {class: 'sy-lab'}, 'Sensitivity'), (() => { const r = h('input', {type: 'range', min: 0, max: 100, value: sens * 100}); r.onchange = () => { sens = r.value / 100; if (mode === 'hits') redo() }; return r })(), h('b', {}, '')),
       grid,
+      h('h3', {}, 'Splice'),
+      h('div', {class: 'row'}, h('button', {class: 'rsbtn', onclick: makeSplice}, '✨ Auto-splice a loop'),
+        h('button', {id: 'chSpSave', hidden: true, onclick: async () => { if (!splice) return; try { src?.stop() } catch {} await Lib.add({name: (nm.value || 'chop') + ' splice', pcm: await Lib.fromFloat(splice, rate), src: 'chop'}); App.toast('Splice saved to Sounds → Saved') }}, 'Keep it')),
+      h('p', {class: 'lbl'}, 'Or splice by hand: send the slices to the R1 pads or the KO II and play them.'),
       h('h3', {}, 'Send the slices'),
       h('div', {class: 'row'}, h('label', {}, 'Names', nm), h('label', {}, 'KO II bank', bank)),
       h('div', {class: 'row'},
@@ -149,5 +172,5 @@
   }
   App.Chop = {open, findHits, slicesFrom, auto,
     /** Pick 9 sections of a sound and open them in the chopper. */
-    auto9(x, rate, name) { App.toast('Digging for 9 sections…', 1200); setTimeout(() => { const r = auto(x, rate, 9); open(r.x, rate, name, {cuts: r.cuts, label: '9 sections at ~' + r.bpm + ' BPM, one bar each'}) }, 30) }};
+    auto9(x, rate, name) { App.toast('Digging for 9 sections…', 1200); setTimeout(() => { const r = auto(x, rate, 9); open(r.x, rate, name, {cuts: r.cuts, bpm: r.bpm, label: '9 sections at ~' + r.bpm + ' BPM, one bar each'}) }, 30) }};
 })();

@@ -411,3 +411,8 @@ nav button[aria-pressed=true]::before{height:2px}
  html:not(.land) #pTip.chhold{margin-top:5px;padding:6px 12px}
  html:not(.land) #pVel,html:not(.land) #t-pads label:has(#pVel){margin-top:8px}
 }
+/* 2.11.2: keep the requested gap above velocity and the bigger Gyro/Set buttons on small screens too */
+@media (orientation:portrait) and (max-height:520px){
+ html:not(.land) #cSet,html:not(.land) #cGyro{min-height:40px!important}
+ html:not(.land) #pVel,html:not(.land) #t-pads label:has(#pVel){margin-top:14px}
+}
