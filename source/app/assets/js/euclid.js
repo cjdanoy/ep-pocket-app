@@ -10,6 +10,7 @@
   const ROLES = ['kick', 'snare', 'clap', 'hat', 'open', 'rim', 'perc', 'tom'];
   const RATES = [[24, '1/4'], [12, '1/8'], [8, '1/8T'], [6, '1/16'], [4, '1/16T'], [3, '1/32']];
   // Default role -> EP pad (group A). Change them in Kit if your kit is laid out differently.
+  const SYNKIT = {kick: '808 kick', snare: 'Snare', clap: 'Clap', hat: 'Closed hat', open: 'Open hat', rim: 'Rim', perc: 'Conga', tom: 'Tom'};
   const KIT0 = {kick: [0, 3], snare: [0, 4], clap: [0, 5], hat: [0, 6], open: [0, 7], rim: [0, 8], perc: [0, 9], tom: [0, 10]};
 
   /* ---------- presets ----------
@@ -121,7 +122,7 @@
     const pat = pattern(l), acc = accents(l);
     const cells = pat.map((x, j) => h('i', {class: 'ec' + (x ? ' on' : '') + (x && acc?.[j] ? ' ac' : ''), 'data-j': j}));
     const row = h('div', {class: 'erow' + (i === S.sel ? ' sel' : '') + (l.mute ? ' mute' : '') + (l.solo ? ' solo' : ''), 'data-i': i},
-      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.role), h('small', {}, l.note != null ? nName(l.note) + (l.ch != null ? ' ch' + (l.ch + 1) : '') : GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)) + (l.ch != null ? ' ch' + (l.ch + 1) : ''))),
+      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.role), h('small', {}, l.syn ? '🔊 ' + l.syn : l.note != null ? nName(l.note) + (l.ch != null ? ' ch' + (l.ch + 1) : '') : GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)) + (l.ch != null ? ' ch' + (l.ch + 1) : ''))),
       h('div', {class: 'ecells', 'data-i': i, style: 'grid-template-columns:repeat(' + l.n + ',1fr)'}, cells),
       h('button', {class: 'enum', 'data-i': i}, effK(l) + '/' + l.n));
     return row;
@@ -163,8 +164,9 @@
         h('ul', {}, h('li', {}, 'Each lane spreads its hits as evenly as possible over its steps (3 hits in 8 steps = the tresillo). Rotate slides the pattern. Lanes can have different lengths, so they drift against each other.'),
           h('li', {}, 'Tap a lane\'s steps to edit them by hand. Changing hits or steps goes back to the even spread.'),
           h('li', {}, 'Mutate % lets a lane change a little at the start of each bar. Fill every N bars busies up the last bar of each phrase.'),
-          h('li', {}, 'It plays on the same transport as Steps, so both can run together. Kit sets which EP pad each sound uses.'))),
-      h('div', {class: 'row'}, h('button', {onclick: kitSheet}, 'Kit: which pad plays what'))
+          h('li', {}, 'Steps and Euclid share the play button, but only the one on screen plays. Flip between them to switch grooves live. Kit sets which EP pad each sound uses.'))),
+      h('div', {class: 'row'}, h('button', {onclick: kitSheet}, 'Kit: which pad plays what'),
+        h('button', {class: S.lanes.some(x => x.syn) ? 'on' : '', onclick: () => { const on = !S.lanes.some(x => x.syn); for (const x of S.lanes) x.syn = on ? (SYNKIT[x.role] || 'Conga') : null; save(); draw(); App.toast(on ? 'Playing on the built-in drum synth' : 'Back to the EP') }}, S.lanes.some(x => x.syn) ? 'Built-in drums: on' : 'Built-in drums: off'))
     );
   }
   function knob(name, key, mn, mx, unit, step) {
@@ -219,6 +221,9 @@
       role.value = l.role;
       role.onchange = () => { l.role = role.value; const k = S.kit[l.role]; l.g = k[0]; l.o = k[1]; save(); App.closeSheet(); padSheet(l) };
       b.append(h('h3', {}, 'Lane sound'), h('label', {}, 'Name', role), ...padPicker({g: l.g, o: l.o}, c => { l.g = c.g; l.o = c.o; l.note = null; save(); midi() }));
+      const syn = h('select', {'aria-label': 'Built-in drum sound'}, h('option', {value: ''}, 'Off: play the EP / MIDI'), ...(App.Synth?.names() || []).filter(x => x.kind === 'drum').map(x => h('option', {value: x.name}, x.name)));
+      syn.value = l.syn || ''; syn.onchange = () => { l.syn = syn.value || null; save(); if (l.syn) App.Synth.hit(60, l.vel, 0, 200, l.syn) };
+      b.append(h('h3', {}, 'Built-in drum sound'), h('label', {}, 'Play this lane on the R1\'s own drum synth', syn));
       const mBox = h('div', {});
       b.append(h('h3', {}, 'MIDI out'), mBox);
       function midi() {
@@ -291,7 +296,7 @@
   let on_ = false;
   on('transport', t => { on_ = t.on; if (!box.hidden) draw(); if (!t.on) for (const c of box.querySelectorAll('.ec.now')) c.classList.remove('now') });
   on('tick', t => {
-    if (!on_ || !S.enabled) return;
+    if (!on_ || !S.enabled || S.view !== 'euclid') return;
     const rel = t.n - App.Seq.startN; if (rel < 0) return;
     const bar = Math.floor(rel / 96), inFill = S.fill > 0 && bar % S.fill === S.fill - 1;
     if (rel % 96 === 0 && rel > 0) { let ch = false; for (const l of S.lanes) if (l.mut) { const before = JSON.stringify(l); mutate(l); ch = ch || before !== JSON.stringify(l) } if (ch) { save(); if (!box.hidden) draw() } }
@@ -316,7 +321,8 @@
       if ((l.rat && Math.random() * 100 < l.rat) || (inFill && Math.random() < .2)) reps = [2, 3, 4][rnd(0, 2)];
       for (let r = 0; r < reps; r++) {
         const d = delay + r * stepMs / reps, v = r ? Math.max(1, Math.round(vel * (0.8 - r * 0.1))) : vel;
-        if (l.note == null && l.g === 4) App.Pads.playLocal(l.o, v, d);
+        if (l.syn && App.Synth) App.Synth.hit(60, v, d, Math.min(400, stepMs / reps), l.syn);
+        else if (l.note == null && l.g === 4) App.Pads.playLocal(l.o, v, d);
         else App.hit(noteOf(l), v, chOf(l), d, Math.min(80, stepMs / reps * 0.8));
       }
     });
@@ -333,6 +339,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, eu, pattern, loadPreset, generate};
+  App.Euclid = {S, PRESETS, eu, pattern, loadPreset, generate, get active() { return S.view === 'euclid' }};
   setView();
 })();

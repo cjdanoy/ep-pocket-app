@@ -166,7 +166,7 @@
   const S = {bank: 0, empty: false, q: ''};
   const root = $('t-ko');
   root.append(
-    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'Backup and options'}, 'Backup')),
+    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kUp', class: 'nf'}, 'Upload'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'Backup and options'}, 'Backup')),
     h('div', {class: 'prog', id: 'kProgW', hidden: true}, h('i', {id: 'kProg'})),
     h('div', {class: 'msg', id: 'kMsg'}, 'Manage the KO II\'s sounds over the USB cable.'),
     h('div', {class: 'seg scrollx', id: 'kBanks'}, BANKS.map((b, i) => h('button', {'data-b': i}, b[0]))),
@@ -212,6 +212,7 @@
   $('kEmpty').onchange = e => { S.empty = e.target.checked; draw() };
   $('kList').onclick = e => { const b = e.target.closest('.slot'); if (b) open(+b.dataset.s) };
   $('kMore').onclick = backupSheet;
+  $('kUp').onclick = () => batchSheet();
 
   /** Copy a slot to the R1 first, so a replace or delete can be undone. */
   async function safety(slot) {
@@ -272,16 +273,79 @@
     App.show('ko');
     if (!slots) await read();
     if (!slots) return;
-    const used = new Set(slots.map(s => s.id));
-    let free = 600; while (used.has(free) && free < 999) free++;
-    const inp = h('input', {type: 'number', min: 1, max: 999, value: free, inputmode: 'numeric'});
+    const bi = guessBank(Lib.name(id));
+    const inp = h('input', {type: 'number', min: 1, max: 999, value: freeIn(bi) || freeIn(7) || 600, inputmode: 'numeric'});
     const status = h('p', {class: 'lbl'});
     const upd = () => { const n = +inp.value, s = slots.find(x => x.id === n); status.textContent = s ? 'Slot ' + n + ' has "' + s.name + '". It will be backed up to the R1, then replaced.' : 'Slot ' + n + ' is empty.' };
     inp.oninput = upd; upd();
+    const bankSeg = h('div', {class: 'seg scrollx'}, ...BANKS.slice(1).map((b, i) => h('button', {'aria-pressed': i + 1 === bi, onclick: e => {
+      for (const x of bankSeg.children) x.setAttribute('aria-pressed', x === e.currentTarget);
+      const f = freeIn(i + 1); if (f) { inp.value = f; upd() } else status.textContent = 'The ' + b[0] + ' bank is full.';
+    }}, b[0])));
     App.sheet(b => b.append(
       h('h3', {}, 'Send "' + Lib.name(id) + '" to the KO II'),
+      h('div', {class: 'lbl'}, 'Bank (picks its first empty slot)'), bankSeg,
       h('label', {}, 'Slot number (1–999)', inp), status,
       h('div', {class: 'row'}, h('button', {onclick: () => { const n = clamp(Math.round(+inp.value), 1, 999); App.closeSheet(); doUpload(id, n) }}, 'Send'))
+    ));
+  }
+
+  /** First empty slot in a bank (index into BANKS), skipping slots in `taken`. */
+  function freeIn(bi, taken = new Set()) {
+    const [, lo, hi] = BANKS[bi]; const used = new Set((slots || []).map(s => s.id));
+    for (let n = lo; n <= hi; n++) if (!used.has(n) && !taken.has(n)) return n;
+    return 0;
+  }
+  /** Bank by name: kick/snare/hat/perc/bass words, else Yours. */
+  function guessBank(name) {
+    const n = (name || '').toLowerCase();
+    if (/kick|bd\b|808 k|boom/.test(n)) return 1;
+    if (/snare|sd\b|clap|rim/.test(n)) return 2;
+    if (/hat|hh|cymbal|ride|crash|shaker/.test(n)) return 3;
+    if (/perc|tom|conga|bongo|cowbell|zap|glitch|block/.test(n)) return 4;
+    if (/bass|sub|reese|808\b/.test(n)) return 5;
+    if (/pad|lead|key|piano|chord|synth|bell|pluck|brass|choir|vox|vocal/.test(n)) return 6;
+    return 7;
+  }
+  /** Send many sounds: each to its bank (auto) or all to one bank, into empty slots. */
+  async function uploadMany(ids, bankChoice = 'auto', after) {
+    App.show('ko');
+    if (!slots) await read(); if (!slots) return;
+    const taken = new Set(), plan = [];
+    for (const id of ids) {
+      const bi = bankChoice === 'auto' ? guessBank(Lib.name(id)) : +bankChoice;
+      const slot = freeIn(bi, taken) || freeIn(7, taken);
+      if (!slot) { msg('No empty slots left for "' + Lib.name(id) + '".'); break }
+      taken.add(slot); plan.push([id, slot]);
+    }
+    stopAll = false;
+    for (let i = 0; i < plan.length; i++) {
+      if (stopAll) { msg('Stopped.'); break }
+      const [id, slot] = plan[i];
+      msg('Sending ' + (i + 1) + ' of ' + plan.length + ': "' + Lib.name(id) + '" → slot ' + slot + '…');
+      try {
+        await libToSlot(id, slot, f => prog((i + f) / plan.length));
+        const sn = await Lib.get(id);
+        slots = slots.filter(x => x.id !== slot); slots.push({id: slot, size: sn.pcm.length * 2, name: sn.name.slice(0, 20), flags: 0}); slots.sort((a, b) => a.id - b.id);
+      } catch (e) { fail(e); return }
+    }
+    prog(null); draw();
+    msg('Sent ' + plan.length + ' sound' + (plan.length === 1 ? '' : 's') + ': ' + plan.map(([, s]) => s).join(', ') + '. Load them onto pads on the EP.');
+    after && after(plan);
+  }
+  function batchSheet() {
+    const list = Lib.list(), picked = new Set();
+    const bank = h('select', {'aria-label': 'Bank'}, h('option', {value: 'auto'}, 'Auto (by name: kick → Kick, snare → Snare…)'), ...BANKS.slice(1).map((b, i) => h('option', {value: i + 1}, b[0] + ' (' + b[1] + '–' + b[2] + ')')));
+    const count = h('div', {class: 'lbl'}, 'Nothing picked');
+    App.sheet(b => b.append(
+      h('h3', {}, 'Upload sounds to the KO II'),
+      h('p', {class: 'lbl'}, 'Pick sounds from Saved. They go into empty slots, so nothing on the EP is replaced.'),
+      h('label', {}, 'Into', bank),
+      h('div', {class: 'row'}, h('button', {onclick: () => { list.forEach(x => picked.add(x.id)); b.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = true); count.textContent = picked.size + ' picked' }}, 'All'),
+        h('button', {onclick: () => { picked.clear(); b.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = false); count.textContent = 'Nothing picked' }}, 'None')),
+      ...list.map(x => h('label', {class: 'row'}, h('span', {}, x.name + ' · ' + x.dur.toFixed(1) + ' s'), h('span', {class: 'nf'}, h('input', {type: 'checkbox', onchange: e => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); count.textContent = picked.size ? picked.size + ' picked' : 'Nothing picked' }})))),
+      count,
+      h('div', {class: 'row'}, h('button', {onclick: () => { if (!picked.size) return App.toast('Pick some sounds'); App.closeSheet(); uploadMany([...picked], bank.value) }}, 'Upload'))
     ));
   }
 
@@ -325,7 +389,7 @@
     } catch (e) { fail(e) }
   }
 
-  App.KO = {uploadFromLib, pack7, unpack7};
+  App.KO = {uploadFromLib, uploadMany, batchSheet, guessBank, pack7, unpack7};
   App.shows.ko = draw;
   on('ports', () => { if (!App.out) { slots = null; draw() } });
   draw();

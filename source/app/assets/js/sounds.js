@@ -172,7 +172,7 @@
       cv, info,
       h('div', {class: 'row'}, btn('▶ Play', playSel), hb, btn('Trim to this', () => apply('trim'))),
       h('div', {class: 'row'}, btn('Normalize', () => apply('norm')), btn('Reverse', () => apply('rev')), btn('Fade in', () => apply('fin')), btn('Fade out', () => apply('fout'))),
-      h('div', {class: 'row'}, btn('Undo', () => apply('undo'), 'undo')),
+      h('div', {class: 'row'}, btn('Effects…', fxSheet), btn('Undo', () => apply('undo'), 'undo')),
       h('h3', {}, 'Use it'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => { App.closeSheet(); App.KO.uploadFromLib(id) }), btn('Load onto an R1 pad', loadPad)),
       h('div', {class: 'row'}, btn('Play into the EP', playSel), btn('Save .wav to Downloads', saveWav)),
@@ -223,6 +223,87 @@
     E.pcm = p; if (op === 'trim' || op === 'undo') { E.a = 0; E.b = p.length }
     E.a = Math.min(E.a, p.length - 1); E.b = Math.min(E.b, p.length);
     await Lib.update(E.id, {pcm: p}); drawWave();
+  }
+  /* ---- effects: pitch, filters, drive, compression, lo-fi, delay, reverb (rendered offline) ---- */
+  const FX0 = {pitch: 0, lowcut: 20, highcut: 20000, drive: 0, comp: 0, rate: 46875, bits: 16, delay: 0, dtime: 0.25, rev: 0, size: 1.5, gain: 0};
+  let FXS = Object.assign({}, FX0);
+  async function fxRender(pcm, o) {
+    const R = Lib.RATE, rate = Math.pow(2, o.pitch / 12);
+    const tail = (o.rev > 0 ? o.size : 0) + (o.delay > 0 ? o.dtime * 5 : 0);
+    const len = Math.ceil(pcm.length / rate + tail * R);
+    const ctx = new OfflineAudioContext(1, Math.max(1, len), R);
+    const b = ctx.createBuffer(1, Math.max(1, pcm.length), R), d = b.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
+    const src = ctx.createBufferSource(); src.buffer = b; src.playbackRate.value = rate;
+    let x = src;
+    const add = n => { x.connect(n); x = n };
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = o.lowcut; add(hp);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(o.highcut, R / 2 - 100); add(lp);
+    if (o.drive > 0) {
+      const w = ctx.createWaveShaper(), n = 1024, c = new Float32Array(n), k = 1 + o.drive * 30;
+      for (let i = 0; i < n; i++) { const v = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * v) / Math.tanh(k) }
+      w.curve = c; w.oversample = '2x'; add(w);
+    }
+    if (o.comp > 0) {
+      const c = ctx.createDynamicsCompressor(); c.threshold.value = -6 - o.comp * 34; c.ratio.value = 2 + o.comp * 10; c.attack.value = 0.005; c.release.value = 0.15; c.knee.value = 6; add(c);
+    }
+    const g = ctx.createGain(); g.gain.value = Math.pow(10, o.gain / 20); add(g);
+    const mix = ctx.createGain(); x.connect(mix);
+    if (o.delay > 0) {
+      const dl = ctx.createDelay(2), fb = ctx.createGain(), wet = ctx.createGain();
+      dl.delayTime.value = o.dtime; fb.gain.value = 0.4; wet.gain.value = o.delay;
+      x.connect(dl); dl.connect(fb).connect(dl); dl.connect(wet).connect(mix);
+    }
+    if (o.rev > 0) {
+      const cv = ctx.createConvolver(), wet = ctx.createGain(), n = Math.floor(R * o.size), ir = ctx.createBuffer(2, n, R);
+      for (let c = 0; c < 2; c++) { const dd = ir.getChannelData(c); for (let i = 0; i < n; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.5) }
+      cv.buffer = ir; wet.gain.value = o.rev * 0.6; x.connect(cv).connect(wet).connect(mix);
+    }
+    mix.connect(ctx.destination); src.start();
+    const out = (await ctx.startRendering()).getChannelData(0);
+    // lo-fi: sample-and-hold to a lower rate, then fewer bits
+    const hold = Math.max(1, R / o.rate), steps = Math.pow(2, o.bits - 1);
+    const res = new Int16Array(out.length);
+    let held = 0;
+    for (let i = 0; i < out.length; i++) {
+      if (hold <= 1 || i % hold < 1) held = out[i];
+      let v = Math.max(-1, Math.min(1, held));
+      if (o.bits < 16) v = Math.round(v * steps) / steps;
+      res[i] = Math.round(v * 32767);
+    }
+    let end = res.length; while (end > 100 && Math.abs(res[end - 1]) < 8) end--;
+    return res.slice(0, end);
+  }
+  function fxSheet() {
+    stopSel();
+    const id = E.id, base = E.pcm;
+    const rows = [
+      ['pitch', 'Pitch', -24, 24, 1, v => (v > 0 ? '+' : '') + v + ' st'], ['lowcut', 'Low cut', 20, 2000, 'log', v => Math.round(v) + ' Hz'],
+      ['highcut', 'High cut', 500, 20000, 'log', v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz'], ['drive', 'Drive', 0, 1, .01, v => Math.round(v * 100) + '%'],
+      ['comp', 'Compress', 0, 1, .01, v => Math.round(v * 100) + '%'], ['gain', 'Gain', -12, 12, .5, v => (v > 0 ? '+' : '') + v + ' dB'],
+      ['rate', 'Sample rate', 4000, 46875, 'log', v => (v / 1000).toFixed(1) + ' kHz'], ['bits', 'Bits', 3, 16, 1, v => v + '-bit'],
+      ['delay', 'Delay', 0, 1, .01, v => Math.round(v * 100) + '%'], ['dtime', 'Delay time', .03, 1, 'log', v => Math.round(v * 1000) + ' ms'],
+      ['rev', 'Reverb', 0, 1, .01, v => Math.round(v * 100) + '%'], ['size', 'Reverb size', .2, 5, .1, v => v.toFixed(1) + ' s']];
+    const to = (d, v) => d[4] === 'log' ? Math.log(v / d[2]) / Math.log(d[3] / d[2]) * 1000 : v;
+    const from = (d, x) => d[4] === 'log' ? d[2] * Math.pow(d[3] / d[2], x / 1000) : +x;
+    let src = null, busy = false;
+    const msg = h('div', {class: 'msg'});
+    const preview = async () => {
+      if (busy) return; busy = true; msg.textContent = 'Rendering…';
+      try { const p = await fxRender(base, FXS); try { src?.stop() } catch {} const ctx = App.ac(), b = ctx.createBuffer(1, p.length, Lib.RATE), d = b.getChannelData(0); for (let i = 0; i < p.length; i++) d[i] = p[i] / 32768; src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); msg.textContent = '' }
+      catch (e) { msg.textContent = 'Failed: ' + (e.message || e) }
+      busy = false;
+    };
+    App.sheet(b => b.append(h('h3', {}, 'Effects'),
+      ...rows.map(d => { const out = h('b', {}, d[5](FXS[d[0]])); const r = h('input', {type: 'range', min: d[4] === 'log' ? 0 : d[2], max: d[4] === 'log' ? 1000 : d[3], step: d[4] === 'log' ? 1 : d[4], value: to(d, FXS[d[0]])});
+        r.oninput = () => { FXS[d[0]] = from(d, +r.value); out.textContent = d[5](FXS[d[0]]) }; return h('div', {class: 'sy-row'}, h('span', {class: 'sy-lab'}, d[1]), r, out) }),
+      msg,
+      h('div', {class: 'row'}, h('button', {onclick: preview}, '▶ Preview'), h('button', {onclick: () => { FXS = Object.assign({}, FX0); App.closeSheet(); fxSheet() }}, 'Reset')),
+      h('div', {class: 'row'}, h('button', {onclick: async () => {
+        msg.textContent = 'Applying…';
+        try { const p = await fxRender(base, FXS); await Lib.update(id, {pcm: p}); try { src?.stop() } catch {} App.closeSheet(); App.toast('Effects applied. Undo is in the editor.'); edit(id).then(() => { if (E) E.undo = base }) }
+        catch (e) { msg.textContent = 'Failed: ' + (e.message || e) }
+      }}, 'Apply to the sound'))), () => { try { src?.stop() } catch {} });
   }
   async function saveWav() {
     try { const where = await Lib.saveFile(E.name.replace(/[^\w .-]/g, '_') + '.wav', Lib.toWav(E.pcm.subarray(E.a, E.b)), 'audio/wav'); App.toast('Saved to ' + where, 3000) }

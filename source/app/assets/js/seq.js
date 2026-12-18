@@ -148,6 +148,7 @@
 
   on('tick', t => {
     if (!playing) return;
+    if (App.Euclid?.active) return;                     // Euclid is the engine right now
     const rel = t.n - startN;
     if (rel < 0 || rel % 6) return;
     let pat = D.pats[playPat];

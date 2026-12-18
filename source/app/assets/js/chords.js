@@ -17,7 +17,7 @@
     key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
     arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, wheel: 'inv',
-    mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off'
+    mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
 
@@ -92,11 +92,31 @@
   let sounding = [];                // notes currently on
   let cur = null;                   // {root, quals}
   let prev = null, strumDir = 1;
-  const qualsNow = () => [...new Set([...armed, ...motionQ])];
+  // One quality per row: Dim/Min/Maj/Sus are one row, 6/7/M7/9 the other.
+  const ROWS = [['dim', 'min', 'maj', 'sus'], ['6', '7', 'M7', '9']];
+  const wheelQ = {tri: null, ext: null};          // picked with the scroll wheel
+  const twistQ = {ext: null};                      // picked by twisting the R1
+  let armOrder = [];                               // most recent last
+  function qualsNow() {
+    if (!S.excl) return [...new Set([...armed, ...motionQ, wheelQ.tri, wheelQ.ext, twistQ.ext].filter(Boolean))];
+    const out = [];
+    ROWS.forEach((row, ri) => {
+      const pressed = armOrder.filter(q => armed.has(q) && row.includes(q));
+      const pick = pressed.length ? pressed[pressed.length - 1]
+        : [...motionQ].reverse().find(q => row.includes(q)) || (ri === 1 ? twistQ.ext : null) || (ri === 0 ? wheelQ.tri : wheelQ.ext);
+      if (pick) out.push(pick);
+    });
+    return out;
+  }
+  const out = {
+    on(id, n, vel, delay) { if (S.sound !== 'synth') App.noteOn(id, n, vel, S.ch, delay); if (S.sound !== 'ep') App.Synth?.noteOn(id, n, vel, delay) },
+    off(id) { App.noteOff(id); App.Synth?.noteOff(id) },
+    hit(n, vel, delay, len) { if (S.sound !== 'synth') App.hit(n, vel, S.ch, delay, len); if (S.sound !== 'ep') App.Synth?.hit(n, vel, delay, len) }
+  };
   const opts = () => Object.assign({}, S, {key: (S.key + transpose + 12) % 12});
 
   function release() {
-    sounding.forEach((n, i) => App.noteOff('c' + i));
+    sounding.forEach((n, i) => out.off('c' + i));
     sounding = [];
     stopArp();
   }
@@ -112,11 +132,12 @@
     if (S.arp) { startArp(c.notes, vel); }
     else {
       const ord = strumDir > 0 ? c.notes : c.notes.slice().reverse();
-      ord.forEach((n, i) => App.noteOn('c' + i, n, vel, S.ch, S.strum * i));
+      ord.forEach((n, i) => out.on('c' + i, n, vel, S.strum * i));
       sounding = ord;
       if (S.strum) strumDir = -strumDir;
     }
     if (!fromRetrigger) emit('rec', {kind: 'chord', root: r, quals: q, oct: S.oct, vel});
+    markKeys();
     return c;
   }
   function stopAll() { release(); cur = null; markKeys() }
@@ -140,7 +161,7 @@
     else if (S.arpPat === 'updown' && k > 1) { const p = arpI % (2 * k - 2); i = p < k ? p : 2 * k - 2 - p }
     else i = arpI % k;
     arpI++;
-    App.hit(L[i], arpVel, S.ch, t.delay, t.ms * S.arpRate * 0.6);
+    out.hit(L[i], arpVel, t.delay, t.ms * S.arpRate * 0.6);
   });
 
   /* ---------- UI ---------- */
@@ -176,8 +197,9 @@
       k.classList.toggle('down', !!cur && cur.root === r && (sounding.length > 0 || !!arpNotes));
     }
     for (const b of $('quals').children) {
-      b.classList.toggle('arm', armed.has(b.dataset.q));
-      b.classList.toggle('mo', motionQ.has(b.dataset.q) && !armed.has(b.dataset.q));
+      const live = qualsNow().includes(b.dataset.q);
+      b.classList.toggle('arm', armed.has(b.dataset.q) && live);
+      b.classList.toggle('mo', live && !armed.has(b.dataset.q));
     }
     $('cKey').textContent = NN[o.key] + ' ' + (S.scale.length > 6 ? S.scale.slice(0, 5) + '.' : S.scale) + (S.lock ? ' 🔒' : '');
     $('cHold').classList.toggle('on', S.hold);
@@ -216,8 +238,12 @@
     const b = e.target.closest('button'); if (!b) return;
     e.preventDefault();
     const q = b.dataset.q;
-    if (S.qmode === 'toggle') { armed.has(q) ? armed.delete(q) : armed.add(q) }
-    else { try { $('quals').setPointerCapture(e.pointerId) } catch {} qptr.set(e.pointerId, q); armed.add(q) }
+    const row = ROWS.find(r => r.includes(q));
+    if (S.qmode === 'toggle') {
+      if (armed.has(q)) armed.delete(q);
+      else { if (S.excl) row.forEach(x => armed.delete(x)); armed.add(q) }
+    } else { try { $('quals').setPointerCapture(e.pointerId) } catch {} qptr.set(e.pointerId, q); armed.add(q) }
+    armOrder = armOrder.filter(x => x !== q); armOrder.push(q);
     markKeys();
     if (S.trigger === 'auto') retrigger();
   });
@@ -236,8 +262,15 @@
   $('cSet').onclick = () => settings();
 
   /* ---------- scroll wheel ---------- */
-  const WHEEL = {inv: 'Inversion', spread: 'Spread', vel: 'Velocity', oct: 'Octave', strum: 'Strum'};
+  const WHEEL = {quality: 'Chord quality (Maj, Min, Dim, Sus)', ext: 'Extension (6, 7, M7, 9)', inv: 'Inversion', spread: 'Spread', vel: 'Velocity', oct: 'Octave', strum: 'Strum'};
+  function cycle(list, cur, d) { const all = [null, ...list]; const i = all.indexOf(cur); return all[((i + d) % all.length + all.length) % all.length] }
   App.wheels.chords = d => {
+    if (S.wheel === 'quality' || S.wheel === 'ext') {
+      const k = S.wheel === 'quality' ? 'tri' : 'ext';
+      wheelQ[k] = cycle(S.wheel === 'quality' ? ['maj', 'min', 'dim', 'sus'] : ['6', '7', 'M7', '9'], wheelQ[k], d);
+      App.toast((S.wheel === 'quality' ? 'Quality: ' : 'Extension: ') + (wheelQ[k] ? QUALS.find(x => x[0] === wheelQ[k])[1] : (S.wheel === 'quality' ? 'key\'s own' : 'none')), 900);
+      markKeys(); if (S.trigger === 'auto') retrigger(); return;
+    }
     if (S.wheel === 'inv') S.inv = clamp(S.inv + d, -4, 4);
     else if (S.wheel === 'spread') S.spread = clamp(S.spread + d, 0, 2);
     else if (S.wheel === 'vel') S.vel = clamp(S.vel + d * 8, 1, 127);
@@ -265,12 +298,18 @@
     } else if (S.mLR === 'inv') motionX.inv = Math.round(clamp(dg / 15, -3, 3));
     else if (S.mLR === 'spread') motionX.spread = Math.min(2, Math.floor(Math.abs(dg) / 20));
     if (S.mFB === 'ext') {
-      if (db < -15) motionQ.add('7'); if (db < -40) motionQ.add('9');
-      if (db > 15) motionQ.add('M7'); if (db > 40) motionQ.add('9');
+      if (db < -40) motionQ.add('9'); else if (db < -15) motionQ.add('7');
+      else if (db > 40) motionQ.add('6'); else if (db > 15) motionQ.add('M7');
     } else if (S.mFB === 'vel') motionX.vel = Math.round(clamp(-db * 1.2, -80, 27));
     else if (S.mFB === 'fx' && App.out) { const v = clamp(Math.round(64 - db * 1.5), 0, 127); if (v !== motion.fx) { motion.fx = v; App.cc(12, v, S.ch) } }
     let tr = 0;
     if (S.mCompass === 'key' && o.a != null && rest.a != null) tr = Math.round(((((o.a - rest.a) % 360) + 360) % 360) / 30) % 12;
+    if (S.mCompass === 'ext' && o.a != null && rest.a != null) {
+      const yaw = ((o.a - rest.a + 540) % 360) - 180;              // -180..180, turning left is positive
+      motionQ.delete('6'); motionQ.delete('7'); motionQ.delete('M7'); motionQ.delete('9');
+      if (yaw > 50) motionQ.add('9'); else if (yaw > 20) motionQ.add('7'); else if (yaw < -50) motionQ.add('6'); else if (yaw < -20) motionQ.add('M7');
+    }
+    if (twistQ.ext) tags.push('twist ' + twistQ.ext);
     if (motionQ.size) tags.push([...motionQ].join('+'));
     if (motionX.inv) tags.push('inv ' + motionX.inv);
     if (motionX.spread) tags.push('spread ' + motionX.spread);
@@ -284,7 +323,7 @@
     markKeys();
     if (S.trigger === 'auto' && (!trChanged || cur)) retrigger();
   }
-  const anyMotion = () => S.mLR !== 'off' || S.mFB !== 'off' || S.mCompass !== 'off' || S.shake !== 'off';
+  const anyMotion = () => S.mLR !== 'off' || S.mFB !== 'off' || S.mCompass !== 'off' || S.shake !== 'off' || S.mTwist !== 'off';
   let lastMo = 0;
   function onOri(e) {
     if (!anyMotion() || App.tab !== 'chords') return;
@@ -293,6 +332,17 @@
   }
   addEventListener('deviceorientationabsolute', onOri);
   addEventListener('deviceorientation', e => { if (!('ondeviceorientationabsolute' in window)) onOri(e) });
+  let lastTwist = 0;
+  addEventListener('devicemotion', e => {
+    if (S.mTwist === 'off' || App.tab !== 'chords') return;
+    const r = e.rotationRate || {}, z = r.alpha || 0, t = performance.now();   // spin around the screen's axis
+    if (Math.abs(z) > 160 && t - lastTwist > 350) {
+      lastTwist = t;
+      twistQ.ext = cycle(['6', '7', 'M7', '9'], twistQ.ext, z > 0 ? 1 : -1);
+      App.toast('Extension: ' + (twistQ.ext || 'none'), 700);
+      lastSig = ''; markKeys(); if (S.trigger === 'auto') retrigger();
+    }
+  });
   let lastShake = 0;
   addEventListener('devicemotion', e => {
     if (S.shake === 'off' || App.tab !== 'chords' || !cur) return;
@@ -336,7 +386,10 @@
       h('div', {class: 'row'},
         sel('Quality buttons', 'qmode', {hold: 'Hold to arm', toggle: 'Tap to toggle'}, () => { armed.clear(); markKeys() }),
         sel('Change while held', 'trigger', {auto: 'Retrigger (AUTO)', wait: 'Next key (WAIT)'})),
+      chk('One quality per row (Dim/Min/Maj/Sus, and 6/7/M7/9)', 'excl'),
       sel('Scroll wheel', 'wheel', WHEEL),
+      h('h3', {}, 'Sound'),
+      sel('Chords play on', 'sound', {ep: 'The EP (MIDI)', synth: 'Built-in synth', both: 'Both'}),
       h('h3', {}, 'Arp'),
       h('div', {class: 'row'},
         sel('Rate', 'arpRate', {12: '1/8', 6: '1/16', 4: '1/16T', 3: '1/32'}),
@@ -346,7 +399,8 @@
       h('h3', {}, 'Motion'),
       sel('Tilt left / right', 'mLR', {off: 'Off', quality: 'Chord quality (min ← → maj)', inv: 'Inversion', spread: 'Spread'}, calibrate),
       sel('Tilt forward / back', 'mFB', {off: 'Off', ext: 'Extensions (7, 9, M7)', vel: 'Velocity', fx: 'EP FX knob X'}, calibrate),
-      sel('Compass (turn around)', 'mCompass', {off: 'Off', key: 'Shift the key'}, calibrate),
+      sel('Turn around (compass)', 'mCompass', {off: 'Off', key: 'Shift the key', ext: 'Extension (turn left 7/9, right M7/6)'}, calibrate),
+      sel('Quick twist (gyro)', 'mTwist', {off: 'Off', ext: 'Step through extensions'}, () => { twistQ.ext = null }),
       sel('Shake', 'shake', {off: 'Off', strum: 'Strum the chord again'}),
       h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here')),
       h('h3', {}, 'Output'),
@@ -366,7 +420,7 @@
       const o = Object.assign({}, S, {oct: step.oct ?? S.oct});
       const c = build(step.root, step.quals || [], o, prevRef.notes, {});
       prevRef.notes = c.notes;
-      c.notes.forEach((n, i) => App.hit(n, step.vel || S.vel, S.ch, delay + (S.strum ? S.strum * i : 0), lenMs));
+      c.notes.forEach((n, i) => out.hit(n, step.vel || S.vel, delay + (S.strum ? S.strum * i : 0), lenMs));
       return c;
     },
     /** iPad notes through the chord engine: the note picks the root and octave. */
