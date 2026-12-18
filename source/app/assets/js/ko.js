@@ -215,11 +215,21 @@
   $('kUp').onclick = () => batchSheet();
 
   /** Copy a slot to the R1 first, so a replace or delete can be undone. */
+  /** Before anything touches a slot: if the EP has a sound there, copy it to Sounds → Saved.
+      If the copy fails, throw, so nothing gets written over it. */
   async function safety(slot) {
-    const s = slots?.find(x => x.id === slot); if (!s) return true;
-    msg('Backing up slot ' + slot + ' to the R1 first…');
-    await slotToLib(slot, 'Backup KO ' + String(slot).padStart(3, '0') + ' ' + s.name, prog);
-    prog(null); return true;
+    const s = slots?.find(x => x.id === slot); if (!s) return false;
+    msg('Slot ' + slot + ' has "' + s.name + '". Backing it up to the R1 first…');
+    try { await slotToLib(slot, 'Backup KO ' + String(slot).padStart(3, '0') + ' ' + s.name, prog) }
+    catch (e) { prog(null); throw new Error('Couldn\'t back up slot ' + slot + ' (' + (e.message || e) + '), so nothing was written to it.') }
+    prog(null); backedUp.push(slot); return true;
+  }
+  const backedUp = [];
+  /** The one way sounds get written to the EP: always checks the slot, backs it up if used, then writes. */
+  async function writeSafely(id, slot, onProg) {
+    if (!slots) { await read(); if (!slots) throw new Error('Couldn\'t read the EP\'s sounds, so nothing was written.') }
+    await safety(slot);
+    await libToSlot(id, slot, onProg);
   }
   function open(slot) {
     const s = slots?.find(x => x.id === slot);
@@ -258,14 +268,14 @@
   async function doUpload(id, slot) {
     try {
       slots = null; await read(); if (!slots) return;
-      if (slots?.some(x => x.id === slot)) await safety(slot);
+      backedUp.length = 0;
       msg('Sending "' + Lib.name(id) + '" to slot ' + slot + '…');
-      await libToSlot(id, slot, prog);
+      await writeSafely(id, slot, prog);
       prog(null);
       const s = await Lib.get(id);
       const entry = {id: slot, size: s.pcm.length * 2, name: s.name.slice(0, 20), flags: 0};
       if (slots) { slots = slots.filter(x => x.id !== slot); slots.push(entry); slots.sort((a, b) => a.id - b.id) }
-      msg('Done. Slot ' + slot + ' is "' + entry.name + '". Load it onto a pad on the EP.');
+      msg('Done. Slot ' + slot + ' is "' + entry.name + '".' + (backedUp.length ? ' The old sound is backed up in Sounds → Saved.' : ' It was empty, so nothing needed backing up.'));
       draw();
     } catch (e) { fail(e) }
   }
@@ -319,19 +329,19 @@
       if (!slot) { msg('No empty slots left for "' + Lib.name(id) + '".'); break }
       taken.add(slot); plan.push([id, slot]);
     }
-    stopAll = false;
+    stopAll = false; backedUp.length = 0;
     for (let i = 0; i < plan.length; i++) {
       if (stopAll) { msg('Stopped.'); break }
       const [id, slot] = plan[i];
       msg('Sending ' + (i + 1) + ' of ' + plan.length + ': "' + Lib.name(id) + '" → slot ' + slot + '…');
       try {
-        await libToSlot(id, slot, f => prog((i + f) / plan.length));
+        await writeSafely(id, slot, f => prog((i + f) / plan.length));
         const sn = await Lib.get(id);
         slots = slots.filter(x => x.id !== slot); slots.push({id: slot, size: sn.pcm.length * 2, name: sn.name.slice(0, 20), flags: 0}); slots.sort((a, b) => a.id - b.id);
       } catch (e) { fail(e); return }
     }
     prog(null); draw();
-    msg('Sent ' + plan.length + ' sound' + (plan.length === 1 ? '' : 's') + ': ' + plan.map(([, s]) => s).join(', ') + '. Load them onto pads on the EP.');
+    msg('Sent ' + plan.length + ' sound' + (plan.length === 1 ? '' : 's') + ': ' + plan.map(([, s]) => s).join(', ') + '.' + (backedUp.length ? ' Backed up first: ' + backedUp.join(', ') + ' (in Sounds → Saved).' : ' All were empty slots.'));
     after && after(plan);
   }
   function batchSheet() {

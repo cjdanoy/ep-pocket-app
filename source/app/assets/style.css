@@ -246,3 +246,80 @@ input[type=checkbox]:checked::after{transform:translateX(18px);background:#fff}
 label.row{background:var(--panel);border-radius:12px;padding:6px 10px;min-height:44px}
 label.row span:first-child{color:var(--ink)}
 select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8f8d88 50%),linear-gradient(135deg,#8f8d88 50%,transparent 50%);background-position:calc(100% - 16px) 55%,calc(100% - 11px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+
+/* ===================== 2.7 PIXEL IDENTITY ===================== */
+@font-face{font-family:"Pocket Pixel";src:url(PocketPixel.ttf) format("truetype");font-display:block}
+:root{--bg:#141414;--panel:#222222;--panel2:#2d2d2d;--line:#333;--ink:#e8e4d8;--dim:#8c8a84;--key:#e8e4d8;--keyink:#141414;--black:#1b1b1b;--hot:#ff5a1f;--ok:#9ee6c9;--pink:#f4a6b8;--arm:#ffd166;
+  --px:"Pocket Pixel",ui-monospace,monospace;
+  --notch:polygon(0 4px,2px 4px,2px 2px,4px 2px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 2px,calc(100% - 2px) 2px,calc(100% - 2px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 2px) calc(100% - 4px),calc(100% - 2px) calc(100% - 2px),calc(100% - 4px) calc(100% - 2px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 2px),2px calc(100% - 2px),2px calc(100% - 4px),0 calc(100% - 4px))}
+body{background:repeating-conic-gradient(#161616 0 25%,#121212 0 50%) 0 0/4px 4px}
+/* pixel type for anything short and loud */
+header b,nav button,h3,button,.seg button,.big,.ringmid,#toast,.sy-row b,.sc,.sc-lab,.ep b,.enum,.elab b,.slot b,.conn,.bat,#cName,.recbtn{font-family:var(--px);letter-spacing:.5px;font-weight:400!important;text-transform:uppercase}
+button{font-size:12px}
+header b{font-size:15px;color:var(--ink)}header small{font-family:var(--px);font-size:9px;color:var(--ok)}
+.logo{flex:none;image-rendering:pixelated;margin-right:2px}
+h3{font-size:11px;color:var(--ok);letter-spacing:1px}
+h3::before{content:"▶ ";color:var(--hot)}
+.big,#cName{font-size:22px;letter-spacing:1px}
+/* chunky notched blocks with a pixel bevel */
+button,input,select,.pad,.key,.sy-k,.ec,.st,.hit,.slot,.eknob,.erow.sel,.conn,.icon,label.row,.quals button,canvas.wave{border-radius:0!important;clip-path:var(--notch)}
+button{background:var(--panel);box-shadow:inset 0 -3px 0 #00000066,inset 0 2px 0 #ffffff12!important;border:0}
+button:active{transform:translateY(1px);box-shadow:inset 0 2px 0 #00000066!important}
+button[aria-pressed=true],button.on,.quals button.arm{background:var(--hot)!important;color:#141414!important;box-shadow:inset 0 -3px 0 #a8320a,inset 0 2px 0 #ffb08f!important}
+button.arm{background:var(--arm)!important;color:#141414!important}
+.quals button.mo{background:var(--panel)!important;color:var(--hot)!important;box-shadow:inset 0 0 0 2px var(--hot)!important}
+.seg{border-radius:0;clip-path:var(--notch);background:#1a1a1a;padding:3px}
+.seg button{box-shadow:none!important;clip-path:none;font-size:11px}
+.seg button[aria-pressed=true]{background:var(--ink)!important;color:#141414!important;box-shadow:inset 0 -2px 0 #b9b4a6!important}
+input,select{background:#1a1a1a;box-shadow:inset 0 2px 0 #00000080}
+/* nav: pixel tabs with a blocky marker */
+nav{background:#101010;border-top:2px solid #262626}
+nav button{clip-path:none;box-shadow:none!important;font-size:10px;color:#77756f;background:none!important}
+nav button[aria-pressed=true]{color:var(--ink)!important;background:none!important}
+nav button[aria-pressed=true]::before{left:30%;right:30%;height:4px;border-radius:0;background:var(--hot);box-shadow:-4px 4px 0 -0px transparent}
+/* header pills */
+.conn{background:#1a1a1a;font-size:11px}.conn.ok{background:#9ee6c91f;color:var(--ok)}
+.bat{font-size:10px}
+.icon{background:var(--panel)}
+/* pads: cream key caps like the icon's body */
+.pad{background:var(--key);color:#141414;font-family:var(--px);font-size:18px;box-shadow:inset 0 -4px 0 #b9b4a6,inset 0 2px 0 #fff!important}
+.pad small{color:#6d6a63;font-family:var(--px);font-size:8px}
+.pad.down{background:var(--hot)!important;color:#141414!important;box-shadow:inset 0 3px 0 #a8320a!important}
+/* key tiles: flat colour blocks, pixel notches */
+.piano.tiles .key,.piano.ring .key{font-family:var(--px)}
+.piano.tiles .key{background:hsl(var(--h) 30% 16%);border:0;box-shadow:inset 0 -4px 0 #0008,inset 0 2px 0 hsl(var(--h) 50% 30%)!important}
+.piano.tiles .key.root{box-shadow:inset 0 0 0 2px hsl(var(--h) 85% 60%),inset 0 -4px 0 #0008!important}
+.piano.tiles .key.down{background:hsl(var(--h) 85% 58%)!important;box-shadow:inset 0 3px 0 #0006!important}
+.piano.ring .key{clip-path:none;border-radius:0!important;width:19%;height:19%;clip-path:var(--notch)}
+.piano.ring{border-radius:0;background:none}
+.key::after{border-radius:0!important}
+.sy-k{font-family:var(--px)}
+/* toggles: square pixel switch */
+input[type=checkbox]{border-radius:0;clip-path:var(--notch);background:#2e2e2e}
+input[type=checkbox]::after{border-radius:0;background:#8c8a84}
+input[type=checkbox]:checked{background:var(--hot)}input[type=checkbox]:checked::after{background:#141414}
+/* range: blocky track and thumb */
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;clip-path:none;box-shadow:none;height:22px}
+input[type=range]::-webkit-slider-runnable-track{height:6px;background:repeating-linear-gradient(90deg,#3a3a3a 0 4px,#2a2a2a 4px 6px)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:16px;margin-top:-5px;background:var(--hot);box-shadow:inset 0 -3px 0 #a8320a,inset 0 2px 0 #ffb08f}
+/* sheets, toast, meters */
+.sh{border-radius:0;clip-path:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% 100%,0 100%);background:#181818;border-top:0}
+.sh::before{border-radius:0;height:4px;width:28px;background:repeating-linear-gradient(90deg,#555 0 4px,transparent 4px 8px)}
+#toast{border-radius:0;clip-path:var(--notch);background:var(--ink);color:#141414;font-size:12px;backdrop-filter:none}
+.meter,.prog{border-radius:0;height:8px;background:#1a1a1a}
+.meter i,.prog i{background:repeating-linear-gradient(90deg,var(--ok) 0 6px,transparent 6px 8px)}
+.prog i{background:repeating-linear-gradient(90deg,var(--hot) 0 6px,transparent 6px 8px)}
+.st.on{background:var(--ok)}
+.ec{border-radius:0;clip-path:none}
+.ec.on{background:var(--ink)}.ec.ac{background:var(--hot)}
+/* scenes strip */
+.scenes{display:flex;gap:3px;align-items:center;margin:4px 0}
+.sc-lab{font-size:9px;color:var(--dim);flex:none;margin-right:2px}
+.sc{flex:1;min-height:28px;padding:0;font-size:11px;background:#1a1a1a;color:#555}
+.sc.full{background:var(--panel);color:var(--ink)}
+.sc.cur{background:var(--ok)!important;color:#141414!important}
+.sc.wait{animation:blink .25s steps(2) infinite}
+@keyframes blink{50%{background:var(--hot);color:#141414}}
+/* waveform canvas stays pixelated */
+canvas{image-rendering:pixelated}
+header b{font-size:13px}.conn{font-size:10px;letter-spacing:0}header small{font-size:8px}

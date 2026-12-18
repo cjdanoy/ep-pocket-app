@@ -247,6 +247,7 @@ public class MainActivity extends Activity {
     if (p.endsWith(".js")) return "text/javascript";
     if (p.endsWith(".css")) return "text/css";
     if (p.endsWith(".svg")) return "image/svg+xml";
+    if (p.endsWith(".ttf")) return "font/ttf";
     if (p.endsWith(".json")) return "application/json";
     return "text/html";
   }

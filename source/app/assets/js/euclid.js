@@ -10,6 +10,17 @@
   const ROLES = ['kick', 'snare', 'clap', 'hat', 'open', 'rim', 'perc', 'tom'];
   const RATES = [[24, '1/4'], [12, '1/8'], [8, '1/8T'], [6, '1/16'], [4, '1/16T'], [3, '1/32']];
   // Default role -> EP pad (group A). Change them in Kit if your kit is laid out differently.
+  const PROGS = {last: 'The last chord you played', '0 4 5 3': 'I – V – vi – IV', '5 3 0 4': 'vi – IV – I – V', '0 5 3 4': 'I – vi – IV – V', '1 4 0': 'ii – V – I', '0 3': 'I – IV', '0 6 5 4': 'I – vii – vi – V', rand: 'Random chords in the key'};
+  const chordPrev = new WeakMap();
+  function chordFor(l, rel, hitN) {
+    const C = App.Chord, cs = C.settings;
+    if (!l.chord || l.chord.src === 'last') return App.Seq.lastChord || {root: cs.key, quals: [], oct: cs.oct};
+    const sc = C.SCALES[cs.scale];
+    let deg;
+    if (l.chord.src === 'rand') deg = Math.floor(Math.random() * sc.length);
+    else { const prog = l.chord.src.split(' ').map(Number), i = l.chord.adv === 'hit' ? hitN : Math.floor(rel / 96); deg = prog[i % prog.length] }
+    return {root: (cs.key + sc[deg % sc.length]) % 12, quals: [], oct: cs.oct};
+  }
   const SYNKIT = {kick: '808 kick', snare: 'Snare', clap: 'Clap', hat: 'Closed hat', open: 'Open hat', rim: 'Rim', perc: 'Conga', tom: 'Tom'};
   const KIT0 = {kick: [0, 3], snare: [0, 4], clap: [0, 5], hat: [0, 6], open: [0, 7], rim: [0, 8], perc: [0, 9], tom: [0, 10]};
 
@@ -93,7 +104,7 @@
   seg.onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); setView() } };
   function setView() {
     for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
-    for (const c of root.children) if (c !== seg && c !== box) c.hidden = S.view === 'euclid';
+    for (const c of root.children) if (c !== seg && c !== box && !c.classList.contains('scenes')) c.hidden = S.view === 'euclid';
     box.hidden = S.view !== 'euclid';
     if (S.view === 'euclid') draw(); else App.shows.seqSteps?.();
   }
@@ -124,7 +135,7 @@
     const pat = pattern(l), acc = accents(l);
     const cells = pat.map((x, j) => h('i', {class: 'ec' + (x ? ' on' : '') + (x && acc?.[j] ? ' ac' : ''), 'data-j': j}));
     const row = h('div', {class: 'erow' + (i === S.sel ? ' sel' : '') + (l.mute ? ' mute' : '') + (l.solo ? ' solo' : ''), 'data-i': i},
-      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.role), h('small', {}, l.syn ? '🔊 ' + l.syn : l.note != null ? nName(l.note) + (l.ch != null ? ' ch' + (l.ch + 1) : '') : GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)) + (l.ch != null ? ' ch' + (l.ch + 1) : ''))),
+      h('button', {class: 'elab', 'data-i': i}, h('b', {}, l.kind === 'chord' ? 'chords' : l.role), h('small', {}, l.kind === 'chord' ? '♫ ' + (l.chord?.src === 'last' || !l.chord ? 'last chord' : l.chord.src === 'rand' ? 'random' : PROGS[l.chord.src]) : l.syn ? '🔊 ' + l.syn : l.note != null ? nName(l.note) + (l.ch != null ? ' ch' + (l.ch + 1) : '') : GROUPS[l.g] + (l.g === 4 ? '' : ' ' + padName(l.o)) + (l.ch != null ? ' ch' + (l.ch + 1) : ''))),
       h('div', {class: 'ecells', 'data-i': i, style: 'grid-template-columns:repeat(' + l.n + ',1fr)'}, cells),
       h('button', {class: 'enum', 'data-i': i}, effK(l) + '/' + l.n));
     return row;
@@ -149,10 +160,11 @@
       l ? h('div', {class: 'row scrollx'},
         h('button', {onclick: () => { l.mute = !l.mute; save(); draw() }, class: l.mute ? 'on' : ''}, 'Mute'),
         h('button', {onclick: () => { l.solo = !l.solo; save(); draw() }, class: l.solo ? 'on' : ''}, 'Solo'),
-        h('button', {onclick: () => padSheet(l)}, 'Sound / MIDI note'),
+        h('button', {onclick: () => padSheet(l)}, l.kind === 'chord' ? 'Chord settings' : 'Sound / MIDI note'),
         h('button', {onclick: () => { mutate(l, true); save(); draw() }}, 'Mutate now'),
         h('button', {onclick: () => { const b = S.base?.[S.sel]; if (b) { S.lanes[S.sel] = clone(b); save(); draw() } }}, 'Reset lane'),
         h('button', {onclick: () => { if (S.lanes.length < 8) { S.lanes.push(mkLane({role: 'perc', n: 16, k: 3, rot: 0, rate: 6, vel: 90, prob: 100, acc: 0, rat: 0}, S.kit)); S.sel = S.lanes.length - 1; save(); draw() } else App.toast('8 lanes max') }}, '+ Lane'),
+        h('button', {onclick: () => { if (S.lanes.length < 8) { const c = mkLane({role: 'perc', n: 16, k: 3, rot: 0, rate: 6, vel: 90, prob: 100, acc: 0, rat: 0}, S.kit); c.kind = 'chord'; c.chord = {src: '0 4 5 3', adv: 'bar', len: 2}; S.lanes.push(c); S.sel = S.lanes.length - 1; save(); draw() } else App.toast('8 lanes max') }}, '+ Chord lane'),
         h('button', {onclick: () => { if (S.lanes.length > 1) { S.lanes.splice(S.sel, 1); S.sel = Math.max(0, S.sel - 1); save(); draw() } }}, 'Delete lane')) : '',
       h('h3', {}, 'Generate'),
       h('div', {class: 'row'}, h('button', {onclick: () => generate()}, '🎲 New groove'), h('button', {onclick: () => generate(true)}, '🎲 Vary this one')),
@@ -223,6 +235,22 @@
       role.value = l.role;
       role.onchange = () => { l.role = role.value; const k = S.kit[l.role]; l.g = k[0]; l.o = k[1]; save(); App.closeSheet(); padSheet(l) };
       b.append(h('h3', {}, 'Lane sound'), h('label', {}, 'Name', role), ...padPicker({g: l.g, o: l.o}, c => { l.g = c.g; l.o = c.o; l.note = null; save(); midi() }));
+      const kindSel = h('select', {'aria-label': 'This lane plays'}, h('option', {value: 'drum'}, 'Drums / a MIDI note'), h('option', {value: 'chord'}, 'Chords (from the chord pad)'));
+      kindSel.value = l.kind || 'drum';
+      kindSel.onchange = () => { l.kind = kindSel.value; if (l.kind === 'chord' && !l.chord) l.chord = {src: 'last', adv: 'bar', len: 2}; save(); App.closeSheet(); padSheet(l) };
+      b.append(h('label', {}, 'This lane plays', kindSel));
+      if (l.kind === 'chord') {
+        l.chord = l.chord || {src: 'last', adv: 'bar', len: 2};
+        const src = h('select', {}, ...Object.entries(PROGS).map(([k, t]) => h('option', {value: k}, t))); src.value = l.chord.src;
+        src.onchange = () => { l.chord.src = src.value; l._hits = 0; save() };
+        const adv = h('select', {}, h('option', {value: 'bar'}, 'Every bar'), h('option', {value: 'hit'}, 'Every hit')); adv.value = l.chord.adv;
+        adv.onchange = () => { l.chord.adv = adv.value; save() };
+        const len = h('select', {}, ...[1, 2, 3, 4, 8].map(n => h('option', {value: n}, n + ' step' + (n > 1 ? 's' : '')))); len.value = l.chord.len;
+        len.onchange = () => { l.chord.len = +len.value; save() };
+        b.append(h('label', {}, 'Which chords', src), h('label', {}, 'Next chord', adv), h('label', {}, 'Each chord lasts', len),
+          h('p', {class: 'lbl'}, 'Chords follow the key, scale, voicing and sound (EP or synth) set in Chords → ⚙. The hits/steps/rotate controls make the rhythm.'));
+        return;
+      }
       const syn = h('select', {'aria-label': 'Built-in drum sound'}, h('option', {value: ''}, 'Off: play the EP / MIDI'), ...(App.Synth?.names() || []).filter(x => x.kind === 'drum').map(x => h('option', {value: x.name}, x.name)));
       syn.value = l.syn || ''; syn.onchange = () => { l.syn = syn.value || null; save(); if (l.syn) App.Synth.hit(60, l.vel, 0, 200, l.syn) };
       b.append(h('h3', {}, 'Built-in drum sound'), h('label', {}, 'Play this lane on the R1\'s own drum synth', syn));
@@ -311,6 +339,14 @@
       if (!box.hidden && step >= 0) setTimeout(() => markStep(li, step), t.delay);
       if (l.mute || (solo && !l.solo)) return;
       let hit = pattern(l)[step];
+      if (l.kind === 'chord') {
+        if (!hit || (l.prob < 100 && Math.random() * 100 >= l.prob)) return;
+        l._hits = (l._hits || 0) + 1;
+        const c = chordFor(l, rel, l._hits - 1), stepMs = t.ms * l.rate;
+        if (!chordPrev.has(l)) chordPrev.set(l, {notes: null});
+        App.Chord.play(Object.assign({}, c, {vel: l.vel}), t.delay, stepMs * (l.chord?.len || 2) * 0.92, chordPrev.get(l));
+        return;
+      }
       if (inFill && !hit && l.role !== 'kick' && Math.random() < .25) hit = true;
       if (!hit) return;
       if (l.prob < 100 && Math.random() * 100 >= l.prob) return;
@@ -342,6 +378,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
+  App.Euclid = {S, PRESETS, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
   setView();
 })();

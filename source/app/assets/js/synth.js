@@ -291,7 +291,8 @@
     noteOff(id) { const r = held.get(id); if (r) { r(); held.delete(id) } },
     hit(n, vel, delay, lenMs, patchName) { const i = instFor(patchName); if (i) i.play(n, vel, when(delay), Math.max(0.03, (lenMs || 200) / 1000)) },
     names: () => [...PRESETS, ...S.user].map(p => ({name: p.name, kind: p.kind})),
-    get patch() { return S.patch }
+    get patch() { return S.patch },
+    setPatch(p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() }
   };
   App.Synth = Synth;
   on('alloff', () => { for (const id of [...held.keys()]) Synth.noteOff(id) });

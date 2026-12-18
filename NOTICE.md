@@ -17,3 +17,5 @@ The app's complete source is in `source/`. Third-party parts in the published AP
 The EP-133 file-transfer code follows the protocol notes in kmorrill/ep-series-sysex (MIT).
 The SP-1 pack format follows dombeef/te-sp-1-stem-packer-player (Apache-2.0).
 Not made by or affiliated with teenage engineering, rabbit, Ableton or Meta.
+
+The Pocket Pixel font (app/assets/PocketPixel.ttf) was drawn for EP Pocket and is under the same GPL-3.0-or-later license.

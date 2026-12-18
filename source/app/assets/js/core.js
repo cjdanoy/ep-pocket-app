@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.6.1';
+  const VERSION = '2.7.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -61,7 +61,7 @@ window.App = (() => {
   /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
   const SIDE = {seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
     next: 'Next screen', prev: 'Previous screen', wheelmode: 'Flip the wheel: screen control ↔ change screens', hold: 'Chord hold on / off', arp: 'Arp on / off',
-    tap: 'Tap tempo', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
+    tap: 'Tap tempo', scenenext: 'Next scene', sceneprev: 'Previous scene', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
   const side = {down: 0, usedWheel: false, fired: false, longT: 0};
   window.__side = ev => {
     if (ev === 'down') {
@@ -85,6 +85,8 @@ window.App = (() => {
       case 'hold': $('cHold')?.click(); say('Hold ' + ($('cHold')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'arp': $('cArp')?.click(); say('Arp ' + ($('cArp')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'tap': $('tap')?.click(); say('Tap · ' + Clock.bpm + ' BPM'); break;
+      case 'scenenext': App.Scenes?.step(1); break;
+      case 'sceneprev': App.Scenes?.step(-1); break;
       case 'groove': App.Euclid?.generate(); break;
       case 'mutate': App.Euclid?.mutateAll?.(); say('Mutated'); break;
       case 'panic': panic(); say('All notes off'); break;
