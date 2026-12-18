@@ -1,4 +1,4 @@
-// Rabbit Punch monitor mode: K.O. II USB audio in -> chosen output, low latency via AAudio.
+// EP Pocket monitor mode: K.O. II USB audio in -> chosen output, low latency via AAudio.
 // Optionally records the incoming audio to a 16-bit stereo WAV clip.
 #include <aaudio/AAudio.h>
 #include <jni.h>

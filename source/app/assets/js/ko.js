@@ -174,7 +174,7 @@
     h('div', {id: 'kList'}),
     h('details', {}, h('summary', {}, 'Before you use this'),
       h('ul', {}, h('li', {}, 'Close the EP Sample Tool, Best Friend or any other sample app first. The EP can only talk to one of them at a time, and two at once can freeze it.'),
-        h('li', {}, 'Before replacing or deleting a sound, Rabbit Punch copies it to Sounds → Saved so you can put it back.'),
+        h('li', {}, 'Before replacing or deleting a sound, EP Pocket copies it to Sounds → Saved so you can put it back.'),
         h('li', {}, 'If the EP freezes or shows an error, turn it off and on before trying again.'),
         h('li', {}, 'This uses a community-mapped version of TE\'s file protocol (tested on EP OS 2.5.1). A future EP update could break it.')))
   );
@@ -304,7 +304,7 @@
         const tar = await session(async () => { await init(); return readFile(3000 + (p - 1) * 1000) });
         await Lib.saveFile('KO backup ' + tag + ' project ' + p + '.tar', tar, 'application/x-tar');
       }
-      prog(null); msg('Saved 9 project files to Downloads/Rabbit Punch.');
+      prog(null); msg('Saved 9 project files to Downloads/EP Pocket.');
     } catch (e) { fail(e) }
   }
   async function copyAll(asWav) {
@@ -321,7 +321,7 @@
           await Lib.saveFile('KO ' + String(s.id).padStart(3, '0') + ' ' + s.name.replace(/[^\w .-]/g, '_') + '.wav', Lib.toWav(pcm), 'audio/wav');
         } else await slotToLib(s.id);
       }
-      prog(null); msg(stopAll ? 'Stopped.' : asWav ? 'Saved to Downloads/Rabbit Punch. (Stereo sounds may play at the wrong speed as .wav.)' : 'Copied to Sounds → Saved.');
+      prog(null); msg(stopAll ? 'Stopped.' : asWav ? 'Saved to Downloads/EP Pocket. (Stereo sounds may play at the wrong speed as .wav.)' : 'Copied to Sounds → Saved.');
     } catch (e) { fail(e) }
   }
 

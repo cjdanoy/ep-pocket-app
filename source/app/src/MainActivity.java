@@ -72,7 +72,7 @@ public class MainActivity extends Activity {
   static final String HOST = "com.danoy.eppocket";
   static final String HOME = "https://" + HOST + "/";
   static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4;
-  static final String FOLDER = "Rabbit Punch";
+  static final String FOLDER = "EP Pocket";
   static final int[] ORIENT = {
       ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE};
@@ -590,7 +590,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
     @JavascriptInterface public void minimize() { ui.post(() -> moveTaskToBack(true)); }
 
-    /* chunked file save into Downloads/Rabbit Punch */
+    /* chunked file save into Downloads/EP Pocket */
     @JavascriptInterface public String saveBegin(String name, String type) {
       try {
         OutputStream os = downloads(name, type);
@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
       int t = Math.max(1, Math.min(threads, Runtime.getRuntime().availableProcessors()));
       boolean ok = stems.split(in, out, t, () -> ui.post(() -> {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        try { if (wake == null) wake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "rabbitpunch:stems"); wake.acquire(60 * 60 * 1000L); } catch (Exception ignored) {}
+        try { if (wake == null) wake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "eppocket:stems"); wake.acquire(60 * 60 * 1000L); } catch (Exception ignored) {}
       }), () -> ui.post(() -> {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) {}
@@ -697,8 +697,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean linkAvailable() { return LinkAudioBridge.AVAILABLE; }
     @JavascriptInterface public boolean linkStart() {
       if (!LinkAudioBridge.AVAILABLE) return false;
-      try { if (mlock == null) { mlock = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("rabbitpunch-link"); mlock.setReferenceCounted(false); } mlock.acquire(); } catch (Exception ignored) {}
-      return link.start("Rabbit Punch");
+      try { if (mlock == null) { mlock = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("eppocket-link"); mlock.setReferenceCounted(false); } mlock.acquire(); } catch (Exception ignored) {}
+      return link.start("EP Pocket");
     }
     @JavascriptInterface public void linkStop() { link.stop(); try { if (mlock != null) mlock.release(); } catch (Exception ignored) {} }
     @JavascriptInterface public String linkChannels() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nChannels() : "[]"; }
@@ -748,7 +748,7 @@ public class MainActivity extends Activity {
       else pendingMic.deny();
       pendingMic = null;
     } else if (req == REQ_MIC && wantArm) {
-      if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','Rabbit Punch needs the audio permission to grab clips')"); }
+      if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','EP Pocket needs the audio permission to grab clips')"); }
     } else if (req == REQ_BT) {
       if (ok) { String s = ble.start(); if (!"starting".equals(s) && !"on".equals(s)) js("window.__ble&&__ble('error'," + JSONObject.quote(s) + ")"); }
       else js("window.__ble&&__ble('error','Bluetooth permission was not allowed.')");

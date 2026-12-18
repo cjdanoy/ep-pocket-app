@@ -82,7 +82,7 @@ class BleMidi {
       return "starting";
     } catch (SecurityException e) {
       stop();
-      return "Bluetooth permission is off. Allow Nearby devices for Rabbit Punch in Settings.";
+      return "Bluetooth permission is off. Allow Nearby devices for EP Pocket in Settings.";
     } catch (Exception e) {
       stop();
       return "Bluetooth MIDI failed: " + e.getMessage();

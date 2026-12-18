@@ -1,4 +1,4 @@
-// Rabbit Punch stem splitter: WAV I/O and resampling.
+// EP Pocket stem splitter: WAV I/O and resampling.
 #pragma once
 #include <algorithm>
 #include <cmath>

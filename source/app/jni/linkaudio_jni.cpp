@@ -1,4 +1,4 @@
-// Rabbit Punch: receive Ableton Link Audio and hand it to Java as interleaved stereo int16.
+// EP Pocket: receive Ableton Link Audio and hand it to Java as interleaved stereo int16.
 // Uses Ableton Link (GPLv2+, https://github.com/Ableton/link).
 #include <ableton/LinkAudio.hpp>
 #include <jni.h>
@@ -63,7 +63,7 @@ JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
   std::lock_guard<std::mutex> l(gApi);
   if (gLink) return JNI_TRUE;
   const char* c = env->GetStringUTFChars(jname, nullptr);
-  std::string name = c ? c : "Rabbit Punch";
+  std::string name = c ? c : "EP Pocket";
   if (c) env->ReleaseStringUTFChars(jname, c);
   try {
     gLink.reset(new ableton::LinkAudio(120.0, name));

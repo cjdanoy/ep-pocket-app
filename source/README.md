@@ -1,4 +1,4 @@
-# Rabbit Punch source
+# EP Pocket source
 
 Build (Linux, Android SDK build-tools 35 + platform 35 + NDK):
 

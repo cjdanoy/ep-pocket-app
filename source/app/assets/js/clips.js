@@ -23,7 +23,7 @@
     stTxt,
     h('div', {class: 'row'}, N ? h('button', {onclick: () => N.youtube('https://m.youtube.com/')}, 'Browse YouTube') : '', h('button', {onclick: () => pick.click()}, 'Import files'), pick),
     h('details', {}, h('summary', {}, 'How grabbing works'),
-      h('ol', {}, h('li', {}, 'Arm it once. Android asks to let Rabbit Punch record; only Rabbit Punch\'s own sound is captured.'),
+      h('ol', {}, h('li', {}, 'Arm it once. Android asks to let EP Pocket record; only EP Pocket\'s own sound is captured.'),
         h('li', {}, 'Play something here: the YouTube browser, the Find player, a Link Audio stream.'),
         h('li', {}, 'Turn the scroll wheel to start recording, turn it again to stop. The red REC badge shows the time.'),
         h('li', {}, 'In the YouTube browser the ● Clip button does the same. Clips are 48 kHz stereo WAVs, up to 5 minutes.'))),
@@ -283,7 +283,7 @@
       h('details', {}, h('summary', {}, 'About the splitter'),
         h('ul', {}, h('li', {}, 'It runs Meta\'s Demucs v4 (Hybrid Transformer) model through the open-source demucs.cpp engine. Both are MIT-licensed.'),
           h('li', {}, 'The R1\'s chip is slow for this. Trim the clip first: shorter clips finish much sooner. The progress screen shows a time estimate.'),
-          h('li', {}, 'Keep Rabbit Punch open while it works. The screen stays on until it finishes.'))));
+          h('li', {}, 'Keep EP Pocket open while it works. The screen stays on until it finishes.'))));
   }
   function splitClip(name) {
     const s = sst();
@@ -341,7 +341,7 @@
       h('div', {class: 'row'}, nm, bpm),
       h('div', {class: 'row'}, h('button', {onclick: () => buildSp(prog)}, 'Build SP-1 pack')), prog,
       h('details', {}, h('summary', {}, 'Loading it onto the SP-1'),
-        h('ul', {}, h('li', {}, 'This makes one 8-channel WAV (24-bit, 48 kHz): fader 1 is channels 1–2, fader 2 is 3–4, and so on. It lands in Downloads/Rabbit Punch.'),
+        h('ul', {}, h('li', {}, 'This makes one 8-channel WAV (24-bit, 48 kHz): fader 1 is channels 1–2, fader 2 is 3–4, and so on. It lands in Downloads/EP Pocket.'),
           h('li', {}, 'Load it with the stem loader at solderless.engineering in Chrome or Edge on a computer. Uploading replaces what\'s already in that SP-1 slot, so back it up first if you care about it.'),
           h('li', {}, 'Faders that are empty stay silent. Shorter clips are padded with silence; everything starts together at 0:00.'),
           h('li', {}, 'Packer format follows dombeef\'s open-source SP-1 stem packer (Apache-2.0).'))));
@@ -385,7 +385,7 @@
   const L = {on: false, ch: null, mon: store.get('link.mon', true), rec: false, timer: 0};
   function drawLink() {
     if (!N?.linkAvailable) return linkBox.replaceChildren(h('p', {class: 'lbl'}, 'Link Audio works in the R1 app.'));
-    if (!N.linkAvailable()) return linkBox.replaceChildren(h('p', {class: 'lbl'}, 'This download doesn\'t include Link Audio. Install Rabbit-Punch-Link.apk to get it (same app, adds the Link library).'));
+    if (!N.linkAvailable()) return linkBox.replaceChildren(h('p', {class: 'lbl'}, 'This download doesn\'t include Link Audio. Install EP-Pocket-Link.apk to get it (same app, adds the Link library).'));
     const meter = h('div', {class: 'meter'}, h('i', {id: 'lkM'}));
     const chans = h('div', {id: 'lkCh'});
     const mon = h('input', {type: 'checkbox', checked: L.mon}); mon.onchange = () => { L.mon = mon.checked; store.set('link.mon', L.mon); N.linkMonitor(L.mon) };

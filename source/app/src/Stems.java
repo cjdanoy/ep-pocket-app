@@ -68,7 +68,7 @@ public class Stems {
         for (int hop = 0; hop < 6; hop++) {
           c = (HttpURLConnection) new URL(u).openConnection();
           c.setInstanceFollowRedirects(false); c.setConnectTimeout(15000); c.setReadTimeout(30000);
-          c.setRequestProperty("User-Agent", "RabbitPunch");
+          c.setRequestProperty("User-Agent", "EPPocket");
           int code = c.getResponseCode();
           if (code >= 300 && code < 400) { u = new URL(new URL(u), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
           if (code != 200) throw new Exception("Server said " + code);

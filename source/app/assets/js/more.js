@@ -27,7 +27,7 @@
       h('details', {}, h('summary', {}, 'Syncing the iPad and the EP'),
         h('ol', {}, h('li', {}, 'Put the R1 and the iPad on the same Wi-Fi.'),
           h('li', {}, 'On the iPad, turn on Ableton Link in your app (AUM, Koala, Loopy Pro, Drambo, Live and so on) and turn on its Start/Stop sync if it has one.'),
-          h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). Rabbit Punch sends it the Link tempo as MIDI clock over USB.'),
+          h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). EP Pocket sends it the Link tempo as MIDI clock over USB.'),
           h('li', {}, 'Press play on the iPad, or Start everyone here: the EP starts on the next bar, locked to the iPad.'),
           h('li', {}, 'If the EP sounds late or early compared with the iPad, slide the offset until they line up.')))),
     h('div', {class: 'row'}, h('button', {onclick: () => App.send([0xFA])}, 'Start EP'), h('button', {onclick: () => App.send([0xFC])}, 'Stop EP'), h('button', {onclick: () => { App.panic(); App.toast('Stuck notes cleared') }}, 'Stop stuck notes')),
@@ -50,7 +50,7 @@
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => N?.rotate ? N.rotate() : App.toast('Rotation works in the R1 app')}, 'Rotate 90°')),
     h('h3', {}, 'About'),
-    h('p', {class: 'lbl'}, 'Rabbit Punch ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
+    h('p', {class: 'lbl'}, 'EP Pocket ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
   );
 
   let klog = false; const klines = [];

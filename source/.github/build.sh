@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds Rabbit Punch twice: Rabbit-Punch-<v>.apk (no native code) and
-# Rabbit-Punch-Link-<v>.apk (adds Ableton Link Audio, GPLv2+).
+# Builds EP-Pocket-<v>.apk, including the native parts (Ableton Link Audio,
+# the demucs stem splitter and the AAudio monitor).
 set -euo pipefail
 V=$(grep -rhoP "VERSION\s*=\s*'\K[0-9.]+" app/assets | head -1)
 CODE=$(echo "$V" | awk -F. '{print $1*10000+$2*100+$3}')
@@ -42,5 +42,5 @@ for ABI in arm64-v8a:aarch64-linux-android26 armeabi-v7a:armv7a-linux-androideab
   ls -la out/lib/$A/
 done
 (cd out && zip -qr base.apk lib)
-sign out/base.apk "out/Rabbit-Punch-$V.apk"
+sign out/base.apk "out/EP-Pocket-$V.apk"
 echo "BUILD OK $V"
