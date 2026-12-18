@@ -44,7 +44,7 @@
         h('li', {}, 'Tap the R1 to connect. Anything the iPad sends now plays the EP, and the EP\'s notes and clock go back to the iPad.'),
         h('li', {}, 'Not every phone chip can act as a Bluetooth MIDI device. If the R1\'s can\'t, this will say so.'))),
     h('h3', {}, 'R1 buttons'),
-    h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens (Chords → Pads → Seq …)'], ['volume', 'R1 volume'], [false, 'Controls the screen you\'re on'], ['mod', 'Mod wheel (for the mod matrix)']], true)),
+    h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens'], ['volume', 'R1 volume'], [false, 'Controls this screen'], ['mod', 'Mod wheel (mod matrix)']], true)),
     h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
     h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
     h('div', {id: 'museBox'}),
@@ -103,6 +103,7 @@
   };
   lkOff.oninput = () => { Clock.link.offset = +lkOff.value; store.set('linkOffset', Clock.link.offset); drawClock() };
   on('linkpeers', () => { if (App.tab === 'more') drawClock() });
+  on('clocksrc', () => drawClock());                          // e.g. "The K.O. II is the master" switched the clock
   on('bpm', () => { if (App.tab === 'more' && Clock.src === 'link') { bpm.value = Clock.bpm; drawClock() } });
   sendOut.onchange = () => { Clock.sendOut = sendOut.checked; store.set('clockOut', Clock.sendOut); drawClock() };
   on('bpm', b => { if (document.activeElement !== bpm) bpm.value = b });

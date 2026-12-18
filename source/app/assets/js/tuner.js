@@ -11,14 +11,18 @@
   let stream = null, an = null, buf = null, raf = 0, last = null, smooth = null;
   async function start() {
     if (an) return true;
-    try { stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}) }
+    const my = ++gen; let s;
+    try { s = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}}) }
     catch (e) { msg('No microphone: ' + (e.message || e)); return false }
+    if (my !== gen || an) { s.getTracks().forEach(t => t.stop()); return false }     // left the tuner while Android was asking
+    stream = s;
     const ctx = App.ac(); ctx.resume?.();
     an = ctx.createAnalyser(); an.fftSize = 4096; buf = new Float32Array(an.fftSize);
     ctx.createMediaStreamSource(stream).connect(an);
     loop(); return true;
   }
-  function stop() { cancelAnimationFrame(raf); try { stream?.getTracks().forEach(t => t.stop()) } catch {} stream = an = null; smooth = null }
+  let gen = 0;
+  function stop() { gen++; cancelAnimationFrame(raf); try { stream?.getTracks().forEach(t => t.stop()) } catch {} stream = an = null; smooth = null }
 
   function yin(x, sr) {
     let rms = 0; for (const v of x) rms += v * v; rms = Math.sqrt(rms / x.length); if (rms < 0.008) return null;
@@ -31,6 +35,7 @@
     return sr / (tau + shift);
   }
   function loop() {
+    if (App.tab !== 'sounds' || pane.hidden) return stop();      // left the screen: let go of the mic
     raf = requestAnimationFrame(loop);
     if (!an) return;
     an.getFloatTimeDomainData(buf);

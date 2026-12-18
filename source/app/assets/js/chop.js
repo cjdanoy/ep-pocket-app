@@ -100,7 +100,7 @@
     const cv = h('canvas', {class: 'wave', width: 640, height: 200});
     const info = h('div', {class: 'lbl'});
     const grid = h('div', {class: 'grid', style: 'grid-template-columns:repeat(4,1fr)'});
-    const bank = h('select', {'aria-label': 'Bank'}, ...[['7', 'Yours (600–999)'], ['1', 'Kick'], ['2', 'Snare'], ['3', 'Hat'], ['4', 'Perc'], ['5', 'Bass'], ['6', 'Melodic']].map(([v, t]) => h('option', {value: v}, t)));
+    const bank = h('select', {'aria-label': 'Bank'}, ...[['7', 'Yours 600+'], ['1', 'Kick'], ['2', 'Snare'], ['3', 'Hat'], ['4', 'Perc'], ['5', 'Bass'], ['6', 'Melodic']].map(([v, t]) => h('option', {value: v}, t)));
     const nm = h('input', {value: (name || 'chop').slice(0, 14), maxLength: 14, 'aria-label': 'Slice name'});
     let src = null;
     const play = i => {

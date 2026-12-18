@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.13.0';
+  const VERSION = '2.13.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -83,7 +83,7 @@ window.App = (() => {
         const c = cfg.get(tgt); if (!c) return;
         // Size the steps so one sweep reaches the top (or bottom) of the range from wherever the finger is.
         const up = Math.max(1, c.max - c.value), dn = Math.max(1, c.value - c.min);
-        st = {c, v: c.value, y0, id, last: c.value, su: clamp((y0 - 24) / up, 4, 22), sd: clamp((innerHeight - 24 - y0) / dn, 4, 22)}; ov().hidden = false; paint();
+        st = {c, v: c.value, y0, id, last: c.value, su: clamp((y0 - 24) / up, 1.5, 22), sd: clamp((innerHeight - 24 - y0) / dn, 1.5, 22)}; ov().hidden = false; paint();
         try { navigator.vibrate?.(15) } catch {}
       }, holdMs);
       const mv = ev => {

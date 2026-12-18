@@ -13,7 +13,7 @@
   );
   function setView(v) {
     S.view = v; store.set('sounds.view', v);
-    for (const b of $('snView').children) b.setAttribute('aria-pressed', b.dataset.v === v);
+    for (const b of $('snView').children) { b.setAttribute('aria-pressed', b.dataset.v === v); if (b.dataset.v === v && !$('t-sounds').hidden) { const r = $('snView'); r.scrollLeft = Math.max(0, Math.min(r.scrollLeft, b.offsetLeft - r.offsetLeft - 8), b.offsetLeft - r.offsetLeft + b.offsetWidth - r.clientWidth + 8) } }   // the picked view stays in sight (the row scrolls)
     $('snFind').hidden = v !== 'find'; $('snSaved').hidden = v !== 'saved'; $('snRec').hidden = v !== 'rec';
     const c = $('snClips'); if (c) c.hidden = v !== 'clips';
     const rd = $('snRadio'); if (rd) rd.hidden = v !== 'radio';
@@ -151,7 +151,7 @@
     const L = Lib.list();
     $('snSaved').replaceChildren(
       h('div', {class: 'row'}, h('button', {onclick: () => $('pick2').click()}, 'Add a sound file'), h('input', {id: 'pick2', type: 'file', accept: 'audio/*,video/*', hidden: true, onchange: importFile})),
-      L.length ? null : h('p', {class: 'dim'}, 'Nothing saved yet. Record something, or save a sound from Find.'),
+      L.length ? '' : h('p', {class: 'dim'}, 'Nothing saved yet. Record something, or save a sound from Find.'),
       ...L.map(s => h('button', {class: 'hit', onclick: () => edit(s.id)}, s.name, h('small', {}, s.dur.toFixed(2) + ' s' + (s.src === 'ko' ? ' · from KO II' : s.src === 'rec' ? ' · recording' : ''))))
     );
   }
@@ -221,20 +221,20 @@
   async function apply(op) {
     stopSel();
     let p = E.pcm;
-    if (op === 'undo') { if (!E.undo) return App.toast('Nothing to undo'); p = E.undo; E.undo = null }
+    if (op === 'undo') { if (!E.undo) return App.toast('Nothing to undo'); p = E.undo; E.undo = null; if (E.undoBpm != null) { E.match.bpm = E.undoBpm; E.undoBpm = null } }
     else {
-      E.undo = p; p = p.slice();
+      E.undo = p; p = p.slice(); E.undoBpm = null;
       const a = E.a, b = E.b;
       if (op === 'trim') { p = p.slice(a, b) }
       else if (op === 'norm') { let m = 1; for (let i = a; i < b; i++) m = Math.max(m, Math.abs(p[i])); const k = 32767 / m; for (let i = a; i < b; i++) p[i] = clamp(Math.round(p[i] * k), -32768, 32767) }
       else if (op === 'rev') { p.subarray(a, b).reverse() }
       else if (op === 'stretch') {                                 // whole sound to the project tempo, pitch kept
         const f = Float32Array.from(p, v => v / 32768), y = App.Match.toTempo(f, Lib.RATE, E.match.bpm, App.Clock.bpm);
-        p = Int16Array.from(y, v => clamp(Math.round(v * 32767), -32768, 32767)); E.match.bpm = App.Clock.bpm;
+        p = Int16Array.from(y, v => clamp(Math.round(v * 32767), -32768, 32767)); E.undoBpm = E.match.bpm; E.match.bpm = App.Clock.bpm;
       }
       else if (op === 'fin' || op === 'fout') { const n = b - a; for (let i = 0; i < n; i++) { const f = op === 'fin' ? i / n : 1 - i / n; p[a + i] = Math.round(p[a + i] * f) } }
     }
-    E.pcm = p; if (op === 'trim' || op === 'undo') { E.a = 0; E.b = p.length }
+    E.pcm = p; if (op === 'trim' || op === 'undo' || op === 'stretch') { E.a = 0; E.b = p.length }
     E.a = Math.min(E.a, p.length - 1); E.b = Math.min(E.b, p.length);
     await Lib.update(E.id, {pcm: p}); drawWave();
   }

@@ -445,7 +445,7 @@
       h('h3', {}, 'Buttons'),
       h('div', {class: 'row'},
         sel('Quality buttons', 'qmode', {hold: 'Hold to arm', toggle: 'Tap to toggle'}, () => { armed.clear(); markKeys() }),
-        sel('Change while held', 'trigger', {auto: 'Retrigger (AUTO)', wait: 'Next key (WAIT)'})),
+        sel('Change while held', 'trigger', {auto: 'Retrigger', wait: 'Next key'})),
       chk('One quality per row (Dim/Min/Maj/Sus, and 6/7/M7/9)', 'excl'),
       sel('Keys look like', 'keys', {tiles: 'Tiles (colour per note)', ring: 'Ring (circle of fifths)', piano: 'Piano'}, () => { layoutKeys(); markKeys(); App.Synth?.draw?.() }),
       sel('Scroll wheel', 'wheel', WHEEL),

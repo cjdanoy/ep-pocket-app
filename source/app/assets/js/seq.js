@@ -173,7 +173,7 @@
       const [g, o] = k.split(':').map(Number);
       const rr = s.r > 1 ? s.r : 1, gap = stepMs / rr;                // ratchet: r even hits inside the step, a touch quieter after the first
       for (let q = 0; q < rr; q++) {
-        const v = q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
+        const v = rr === 1 ? s.v : q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
         if (g === 4) App.Pads.playLocal(o, v, delay + q * gap);
         else App.hit(36 + g * 12 + o, v, padCh, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
       }

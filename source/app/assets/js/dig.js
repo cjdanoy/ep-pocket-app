@@ -208,7 +208,7 @@
     g.fillStyle = '#ff5a1f'; g.fillRect(x0 - 1, 0, 3, H);
   }
   setInterval(() => {
-    if (D.src !== 'ia' || !IA.buf) return;
+    if (D.src !== 'ia' || !IA.buf || pane.hidden || App.tab !== 'sounds') return;
     const tm = $('iaTime'), t = iaNow();
     drawWave();
     if (tm) tm.textContent = fmt(t) + ' / ' + fmt(IA.buf.duration);

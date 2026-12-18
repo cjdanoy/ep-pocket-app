@@ -73,11 +73,11 @@
       body.replaceChildren(
         h('p', {class: 'lbl'}, SC.song.length ? SC.song.length + ' parts · ' + total + ' bars · about ' + Math.round(total * 4 * 60 / App.Clock.bpm) + ' s at ' + Math.round(App.Clock.bpm) + ' BPM' : 'Chain your scenes: each part plays a scene for some bars, then the next part starts on the downbeat.'),
         ...SC.song.map((e, i) => {
-          const sc = h('select', {'aria-label': 'Scene'}, ...SC.slots.map((x, j) => h('option', {value: j}, 'Scene ' + (j + 1) + (x ? '' : ' (empty)')))); sc.value = e.s; sc.onchange = () => { e.s = +sc.value; save(); redraw() };
-          const bs = h('select', {'aria-label': 'Bars'}, ...[1, 2, 4, 8, 16, 32].map(b => h('option', {value: b}, '×' + b + ' bars'))); bs.value = e.bars; bs.onchange = () => { e.bars = +bs.value; save(); redraw() };
-          return h('div', {class: 'row' + (song.on && song.pos === i ? ' songnow' : '')}, h('b', {class: 'lbl', style: 'width:1.6em'}, String(i + 1)), sc, bs,
-            h('button', {'aria-label': 'Move up', onclick: () => { if (i) { [SC.song[i - 1], SC.song[i]] = [SC.song[i], SC.song[i - 1]]; save(); redraw() } }}, '↑'),
-            h('button', {'aria-label': 'Remove', onclick: () => { SC.song.splice(i, 1); save(); redraw() }}, '✕'));
+          const sc = h('select', {'aria-label': 'Scene'}, ...SC.slots.map((x, j) => h('option', {value: j}, 'Scene ' + (j + 1) + (x ? '' : ' –')))); sc.value = e.s; sc.onchange = () => { e.s = +sc.value; save(); redraw() };
+          const bs = h('select', {'aria-label': 'Bars'}, ...[1, 2, 4, 8, 16, 32].map(b => h('option', {value: b}, b + (b > 1 ? ' bars' : ' bar')))); bs.value = e.bars; bs.onchange = () => { e.bars = +bs.value; save(); redraw() };
+          return h('div', {class: 'row songrow' + (song.on && song.pos === i ? ' songnow' : '')}, h('b', {class: 'lbl nf', style: 'width:1.4em'}, String(i + 1)), sc, bs,
+            h('button', {class: 'nf', 'aria-label': 'Move up', onclick: () => { if (i) { [SC.song[i - 1], SC.song[i]] = [SC.song[i], SC.song[i - 1]]; save(); redraw() } }}, '↑'),
+            h('button', {class: 'nf', 'aria-label': 'Remove', onclick: () => { SC.song.splice(i, 1); save(); redraw() }}, '✕'));
         }),
         h('div', {class: 'row'},
           h('button', {onclick: () => { SC.song.push({s: SC.cur >= 0 ? SC.cur : 0, bars: 4}); save(); redraw() }}, '+ Part'),

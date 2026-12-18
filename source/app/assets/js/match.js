@@ -20,7 +20,7 @@
     let best = 0, bpmBest = 0, sum = 0, cnt = 0;
     for (let bpm = 70; bpm <= 160; bpm += 0.25) {
       const L = fr * 60 / bpm; let s = 0;
-      for (let i = 0; i + 4 * L < f.length; i++) s += f[i] * (f[Math.round(i + L)] + 0.5 * f[Math.round(i + 2 * L)] + 0.25 * f[Math.round(i + 4 * L)]);
+      for (let i = 0; Math.round(i + 4 * L) < f.length; i++) s += f[i] * (f[Math.round(i + L)] + 0.5 * f[Math.round(i + 2 * L)] + 0.25 * f[Math.round(i + 4 * L)]);
       sum += s; cnt++;
       if (s > best) { best = s; bpmBest = bpm }
     }

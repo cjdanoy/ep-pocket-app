@@ -31,10 +31,11 @@ class Share {
   static final int PORT = 8133;
   private final File clipsDir, savedDir, tmpDir;
   private final Host host;
-  private ServerSocket ss;
+  private volatile ServerSocket ss;
   private volatile boolean on;
   private volatile long lastUse;
-  private String pin = "";
+  private volatile String pin = "";
+  private int fails;                                   // wrong codes since sharing started: 4 digits must not be guessable
   private String url = "";
 
   Share(File clipsDir, File savedDir, File tmpDir, Host host) { this.clipsDir = clipsDir; this.savedDir = savedDir; this.tmpDir = tmpDir; this.host = host; }
@@ -45,11 +46,12 @@ class Share {
     if (ip == null) return "{\"error\":\"Connect the R1 to Wi-Fi first\"}";
     try {
       ss = new ServerSocket(PORT, 8, InetAddress.getByName(ip));
-    } catch (IOException e) { return "{\"error\":\"Couldn't start sharing: " + e.getMessage().replace("\"", "'") + "\"}"; }
+    } catch (IOException e) { try { return new JSONObject().put("error", "Couldn't start sharing: " + e.getMessage()).toString(); } catch (Exception x) { return "{\"error\":\"Couldn't start sharing\"}"; } }
     pin = String.format("%04d", new SecureRandom().nextInt(10000));
     url = "http://" + ip + ":" + PORT;
-    on = true; lastUse = System.currentTimeMillis();
-    Thread t = new Thread(this::accept, "share"); t.setDaemon(true); t.start();
+    on = true; fails = 0; lastUse = System.currentTimeMillis();
+    final ServerSocket sock = ss;
+    Thread t = new Thread(() -> accept(sock), "share"); t.setDaemon(true); t.start();
     Thread w = new Thread(() -> { while (on) { try { Thread.sleep(30000); } catch (InterruptedException e) { return; } if (System.currentTimeMillis() - lastUse > 15 * 60_000L) stop(); } }, "share-idle");
     w.setDaemon(true); w.start();
     return info();
@@ -73,15 +75,15 @@ class Share {
     return null;
   }
 
-  private void accept() {
-    while (on) {
+  private void accept(ServerSocket sock) {
+    while (on && sock == ss) {
       try {
-        Socket s = ss.accept();
+        Socket s = sock.accept();
         InetAddress ra = s.getInetAddress();
         if (!(ra.isSiteLocalAddress() || ra.isLoopbackAddress() || ra.isLinkLocalAddress())) { s.close(); continue; }
         Thread t = new Thread(() -> { try { handle(s); } catch (Exception ignored) { } finally { try { s.close(); } catch (IOException ignored) { } } });
         t.setDaemon(true); t.start();
-      } catch (IOException e) { if (!on) return; }
+      } catch (IOException e) { if (!on || sock != ss) return; }
     }
   }
 
@@ -125,7 +127,11 @@ class Share {
     lastUse = System.currentTimeMillis();
     if ("/".equals(path)) { reply(out, 200, "text/html; charset=utf-8", PAGE.getBytes(StandardCharsets.UTF_8), null); return; }
     String given = qs.containsKey("pin") ? qs.get("pin") : hd.get("x-pin");
-    if (!pin.equals(given)) { reply(out, 401, "application/json", "{\"error\":\"wrong code\"}".getBytes(StandardCharsets.UTF_8), null); return; }
+    if (!pin.equals(given)) {
+      boolean tooMany; synchronized (this) { tooMany = ++fails >= 25; }
+      if (tooMany) stop();                              // someone is guessing: switch sharing off (the R1 shows it stopped)
+      reply(out, 401, "application/json", "{\"error\":\"wrong code\"}".getBytes(StandardCharsets.UTF_8), null); return;
+    }
     if ("/list".equals(path)) {
       String body = new JSONObject().put("clips", listDir(clipsDir)).put("saved", listDir(savedDir)).toString();
       reply(out, 200, "application/json", body.getBytes(StandardCharsets.UTF_8), null); return;

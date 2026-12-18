@@ -331,8 +331,8 @@
       ['@osc', i],
       [`osc.${i}.level`, 'Level', 0, 1, .01, pct], [`osc.${i}.oct`, 'Octave', -3, 3, 1, v => (v > 0 ? '+' : '') + v],
       [`osc.${i}.semi`, 'Semitones', -12, 12, 1, v => (v > 0 ? '+' : '') + v], [`osc.${i}.fine`, 'Fine', -50, 50, 1, v => v + ' ct']
-    ]).concat([['noise', 'Noise', 0, 1, .01, pct], ['fm.amt', 'FM amount (osc 1)', 0, 8, .05, v => v.toFixed(2)], ['fm.ratio', 'FM ratio', .25, 8, .25, v => v + '×'],
-      ['@toggle', 'ring', 'Ring mod osc 1 × osc 2'], ['uni.voices', 'Unison voices', 1, 7, 1, v => v], ['uni.detune', 'Unison detune', 0, 60, 1, v => v + ' ct'], ['uni.spread', 'Stereo spread', 0, 1, .01, pct]]),
+    ]).concat([['noise', 'Noise', 0, 1, .01, pct], ['fm.amt', 'FM amount', 0, 8, .05, v => v.toFixed(2)], ['fm.ratio', 'FM ratio', .25, 8, .25, v => v + '×'],
+      ['@toggle', 'ring', 'Ring mod osc 1 × osc 2'], ['uni.voices', 'Uni voices', 1, 7, 1, v => v], ['uni.detune', 'Uni detune', 0, 60, 1, v => v + ' ct'], ['uni.spread', 'Spread', 0, 1, .01, pct]]),
     filter: () => [['@ftype'], ['filt.cut', 'Cutoff', 20, 18000, 'log', fmtHz], ['filt.res', 'Resonance', .1, 25, .1, v => v.toFixed(1)], ['filt.env', 'Env amount', -6000, 9000, 50, fmtHz],
       ['filt.key', 'Key tracking', 0, 1, .05, pct], ['filt.drive', 'Filter drive', 0, 1, .01, pct],
       ['fenv.a', 'Filter attack', .001, 5, 'log', fmtT], ['fenv.d', 'Filter decay', .005, 5, 'log', fmtT], ['fenv.s', 'Filter sustain', 0, 1, .01, pct], ['fenv.r', 'Filter release', .005, 6, 'log', fmtT]],

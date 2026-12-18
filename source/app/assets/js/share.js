@@ -59,6 +59,11 @@
       h('button', {class: 'loopbig' + (on ? ' on' : ''), disabled: busy, onclick: () => on ? stop() : start()}, on ? '■ STOP SHARING' : '📡 SHARE WITH PHONE'),
       h('p', {class: 'lbl'}, 'Only devices on the same Wi-Fi can reach it, they need the code, and sharing switches off when you open another Sounds view, tap Stop, or after 15 idle minutes.'));
   }
+  setInterval(() => {                                         // the R1 can switch sharing off by itself (idle, or too many wrong codes)
+    if (!info?.on || pane.hidden || !N?.shareInfo) return;
+    let i = {}; try { i = JSON.parse(N.shareInfo() || '{}') } catch {}
+    if (!i.on) { info = null; msg = 'Sharing switched itself off (15 idle minutes, or too many wrong codes). Tap to share again.'; draw() }
+  }, 4000);
   App.Share = {show: () => { if (info) info = JSON.parse(N?.shareInfo?.() || '{}'); draw() }, stop};
   draw();
 })();

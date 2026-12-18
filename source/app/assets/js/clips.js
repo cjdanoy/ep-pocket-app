@@ -239,7 +239,7 @@
     };
     return h('details', {class: 'prep', open: true}, h('summary', {}, 'Prep for the EP'),
       App.Match.panel(() => ({x: monoSel(), rate: E.ab.sampleRate}), E.match),
-      h('div', {class: 'row'}, ck('Normalize', 'norm'), ck('Trim silence', 'trim'), ck('Reverse', 'rev'), ck('Loop preview', 'loop')),
+      h('div', {class: 'row'}, ck('Normalize', 'norm'), ck('Trim silence', 'trim')), h('div', {class: 'row'}, ck('Reverse', 'rev'), ck('Loop preview', 'loop')),
       sl('Gain', 'gain', -12, 12, 1, ' dB'), sl('Pitch (varispeed)', 'semi', -12, 12, 1, ' st'),
       sl('Fade in', 'fin', 0, 200, 1, ' ms'), sl('Fade out', 'fout', 0, 500, 5, ' ms'),
       h('div', {class: 'lbl'}, 'Make the selection a loop at the current tempo:'),

@@ -263,7 +263,7 @@
     const L = Lib.list();
     App.sheet(b => b.append(
       h('h3', {}, 'Which sound goes into slot ' + slot + '?'),
-      L.length ? null : h('p', {class: 'dim'}, 'Nothing saved on the R1 yet. Record or save sounds in the Sounds tab.'),
+      L.length ? '' : h('p', {class: 'dim'}, 'Nothing saved on the R1 yet. Record or save sounds in the Sounds tab.'),
       ...L.map(s => h('button', {class: 'hit', onclick: () => { App.closeSheet(); doUpload(s.id, slot) }}, s.name, h('small', {}, s.dur.toFixed(2) + ' s')))
     ));
   }

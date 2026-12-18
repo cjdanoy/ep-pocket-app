@@ -82,9 +82,9 @@
     const L = App.Lib?.list() || [];
     App.sheet(b => b.append(
       h('h3', {}, 'Load a sound onto R1 pad ' + LAY.find(x => x[1] === o)[0]),
-      L.length ? null : h('p', {class: 'dim'}, 'Nothing saved yet. Record or download sounds in the Sounds tab.'),
+      L.length ? '' : h('p', {class: 'dim'}, 'Nothing saved yet. Record or download sounds in the Sounds tab.'),
       ...L.map(s => h('button', {class: 'hit', onclick: () => { S.r1[o] = s.id; save(); App.closeSheet(); draw() }}, s.name, h('small', {}, s.dur.toFixed(1) + ' s'))),
-      S.r1[o] != null ? h('button', {class: 'hit', onclick: () => { S.r1[o] = null; save(); App.closeSheet(); draw() }}, 'Clear this pad') : null
+      S.r1[o] != null ? h('button', {class: 'hit', onclick: () => { S.r1[o] = null; save(); App.closeSheet(); draw() }}, 'Clear this pad') : ''
     ));
   }
 

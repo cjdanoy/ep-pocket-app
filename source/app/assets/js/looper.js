@@ -104,10 +104,14 @@
   let relaying = false, lastT = 0;
   function setMaster(onOff) {
     M.on = onOff; store.set('epMaster', onOff);
+    const C = App.Clock;
     if (onOff) {
-      App.Clock.src = 'ext'; store.set('clockSrc', 'ext');
-      relaying = !!(N?.linkStart && App.linkUse('epmaster', true));
-    } else { if (relaying) App.linkUse('epmaster', false); relaying = false; if (App.Clock.src === 'ext') { App.Clock.src = 'int'; store.set('clockSrc', 'int') } }
+      // Same hand-over as picking "Follow the EP" in CONF: the Link loop or the R1's own clock must stop ticking,
+      // or the sequencers would hear two clocks at once.
+      if (C.src === 'link') C.linkOff(); else if (C.src === 'int' && C.run) C.halt();
+      C.src = 'ext'; store.set('clockSrc', 'ext');
+      if (!relaying) relaying = !!(N?.linkStart && App.linkUse('epmaster', true));
+    } else { if (relaying) App.linkUse('epmaster', false); relaying = false; if (C.src === 'ext') { C.src = 'int'; store.set('clockSrc', 'int'); if (C.users.size && !C.run) C.start() } }
     App.emit?.('clocksrc'); drawMaster();
   }
   on('tick', t => {
@@ -118,6 +122,10 @@
   on('extstart', () => { if (M.on && relaying) N.linkPlay?.(true) });
   on('extstop', () => { if (M.on && relaying) N.linkPlay?.(false) });
   if (M.on) setTimeout(() => setMaster(true), 800);
+  on('clocksrc', () => {                                         // picked another clock in CONF: the EP is no longer the master
+    if (!M.on || App.Clock.src === 'ext') return;
+    M.on = false; store.set('epMaster', false); if (relaying) App.linkUse('epmaster', false); relaying = false; drawMaster();
+  });
   function drawMaster() {
     const b = $('epMasterBox'); if (!b) return;
     const bpm = App.Clock.extBpm;

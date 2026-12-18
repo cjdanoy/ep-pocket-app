@@ -449,3 +449,7 @@ nav button.blink{animation:navblink .45s steps(3)}
 .sharebox{text-align:center;padding:12px;background:#1d1c1a;clip-path:var(--notch);margin:6px 0}
 .shareurl{font:18px var(--px);color:#9ee6c9;margin:6px 0 10px;word-break:break-all}
 .sharepin{font:44px var(--px);color:#ff5a1f;letter-spacing:8px}
+/* 2.13 review: buttons in a row never squeeze their longest word (the row wraps instead); song rows fit 320 px */
+.row>button{min-width:min-content}
+.songrow{flex-wrap:nowrap}.songrow select{font-size:14px;padding:0 20px 0 6px;background-position:calc(100% - 12px) 55%,calc(100% - 7px) 55%}
+.songrow button{min-width:34px;padding:0 6px}
