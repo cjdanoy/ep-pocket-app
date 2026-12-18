@@ -370,3 +370,21 @@ header b{font-size:13px}.conn{font-size:10px;letter-spacing:0}header small{font-
 .vdot.listening{color:#ff5a1f}.vdot.pulse{animation:blink .4s steps(2) 3}
 .prep{margin:6px 0;padding:6px 8px;background:#1d1c1a;clip-path:var(--notch)}.prep summary{font:12px var(--px);color:#f4a6b8;text-transform:uppercase}
 .chk{display:inline-flex;align-items:center;gap:4px;font-size:13px;margin-right:8px}
+.stlist{max-height:calc(30 * var(--vh, 1vh));overflow:auto;margin:6px 0}
+.strow{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;min-height:38px;margin:2px 0}
+.strow small{color:#8c8a84}.strow.on{background:#ff5a1f!important;color:#141414!important}.strow.on small{color:#141414}
+.digplayer{margin:0 0 8px;padding:6px;background:#1d1c1a;clip-path:var(--notch)}
+.ytbox{position:relative;width:100%;aspect-ratio:16/9;background:#000;margin:4px 0}
+.ytbox>*{position:absolute;inset:0;width:100%;height:100%}
+#digScrub{width:100%}
+#snView{flex-wrap:nowrap;overflow-x:auto}#snView button{flex:0 0 auto;padding:0 8px}
+/* 2.10: slimmer bottom nav */
+nav{padding:0 2px 2px}
+nav button{min-height:28px!important;font-size:9px!important}
+nav button[aria-pressed=true]::before{height:2px}
+/* hold-and-slide chip (pads channel) */
+#pTip.chhold{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;margin-top:8px;border:2px dashed #f4a6b8;color:#f4a6b8;background:#241a1d;clip-path:var(--notch);cursor:ns-resize}
+#pTip.chhold b{font:14px var(--px);color:#e8e4d8}
+#pTip.chhold small{font:9px var(--px);text-transform:uppercase;color:#f4a6b8}
+#pTip.chhold .grip{font-size:16px;color:#f4a6b8;line-height:1}
+.elab small::after{content:" ↕";color:#f4a6b8}

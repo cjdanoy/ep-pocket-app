@@ -54,7 +54,7 @@
     else if (ev === 'rec') { state = 'rec'; say('Recording…') }
     else if (ev === 'done') {
       state = N.clipState();
-      if (a) { say('Saved ' + a + (b ? ' (' + b + ')' : '')); drawList(); if (store.get('clips.autoEdit', true) && !App.Resample?.running) { App.show('sounds'); App.Sounds?.setView('clips'); edit(a) } } else say(b || 'Nothing was recorded', 1);
+      if (a) { say('Saved ' + a + (b ? ' (' + b + ')' : '')); drawList(); if (store.get('clips.autoEdit', true) && !App.Resample?.running && !App.Dig?.busy) { App.show('sounds'); App.Sounds?.setView('clips'); edit(a) } } else say(b || 'Nothing was recorded', 1);
     }
     drawArm();
   };
@@ -141,7 +141,7 @@
       h('div', {class: 'row'}, btn('▶ Play', playSel), btn('■', stopSel), hb),
       h('div', {class: 'row'}, btn('Save the cut as a new clip', saveCut)),
       prepBox(),
-      h('div', {class: 'row'}, btn('Split into stems', () => { const n = E.name; App.closeSheet(); splitClip(n) }), btn('Chop…', () => { const m = monoSel(); const nm = E.name.replace(/\.wav$/i, ''); const r = E.ab.sampleRate; App.closeSheet(); App.Chop.open(m, r, nm) })),
+      h('div', {class: 'row'}, btn('Split into stems', () => { const n = E.name; App.closeSheet(); splitClip(n) }), btn('Chop…', () => { const m = monoSel(); const nm = E.name.replace(/\.wav$/i, ''); const r = E.ab.sampleRate; App.closeSheet(); App.Chop.open(m, r, nm) }), btn('Auto 9', () => { const m = monoSel(); const nm = E.name.replace(/\.wav$/i, '').slice(0, 12); const r = E.ab.sampleRate; App.closeSheet(); App.Chop.auto9(m, r, nm) })),
       h('h3', {}, 'Use the selection'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => toLib(true)), btn('Add to Saved sounds', () => toLib(false))),
       h('p', {class: 'lbl'}, 'Both use the selection with the prep settings above, converted for the EP (mono, 46.9 kHz).'),
@@ -368,12 +368,13 @@
           sp.slots = ORDER.map(k => names.find(n => n.endsWith('-' + k + '.wav')) || null);
           sp.name = (ST.last || 'stems').replace(/\.wav$/i, ''); saveSp(); drawSp(); App.closeSheet(); App.toast('Faders: drums, bass, vocals, other');
         }}, 'Put them on SP-1 faders 1–4')),
-        h('div', {class: 'row'}, h('button', {onclick: async () => {
-          const d = names.find(n => n.endsWith('-drums.wav')); if (!d) return;
-          const ab = await decode(d), L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L, m = new Float32Array(ab.length);
-          for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2;
-          App.closeSheet(); App.Chop.open(m, ab.sampleRate, d.replace(/-drums\.wav$/i, '').slice(0, 10) + ' dr');
-        }}, 'Chop the drums')),
+        h('p', {class: 'lbl'}, 'Cut up a stem: Chop finds the hits, Auto 9 picks nine one-bar sections.'),
+        ...ORDER.map(k => { const f = names.find(n => n.endsWith('-' + k + '.wav')); if (!f) return '';
+          const go = async auto => { const ab = await decode(f), L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L, m = new Float32Array(ab.length);
+            for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2;
+            const nm = f.replace(/-[a-z]+\.wav$/i, '').slice(0, 9) + ' ' + k.slice(0, 3);
+            App.closeSheet(); auto ? App.Chop.auto9(m, ab.sampleRate, nm) : App.Chop.open(m, ab.sampleRate, nm) };
+          return h('div', {class: 'row'}, h('span', {class: 'lbl', style: 'flex:1;text-transform:capitalize'}, k), h('button', {onclick: () => go(false)}, 'Chop'), h('button', {onclick: () => go(true)}, 'Auto 9')) }),
         h('div', {class: 'row'}, h('button', {onclick: () => App.closeSheet()}, 'Done'))), () => {});
     }
   };
@@ -479,6 +480,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {split: n => splitClip(n), edit: n => edit(n), get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {split: n => splitClip(n), edit: n => edit(n), decode: n => decode(n), get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();

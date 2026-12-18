@@ -48,8 +48,55 @@
   }
 
   /** Open the chopper on a mono float signal at `rate`. */
-  function open(x, rate, name) {
-    let mode = 'hits', count = 12, sens = 0.55, cuts = findHits(x, rate, count, sens);
+  /** Auto-dig: find the tempo, then pick n bar-long sections that are loud, busy and different from each other.
+      Returns {x, cuts, bpm}: the sections joined end to end, with a cut at each join. */
+  function auto(x, rate, n = 9) {
+    const hop = 512, f = envelope(x, rate, hop), fr = rate / hop;
+    // tempo: autocorrelation of the onset curve, 70–160 BPM, mild preference for ~100
+    let best = 0, bl = Math.round(fr * 60 / 100);
+    for (let bpm = 70; bpm <= 160; bpm += 0.5) {
+      const L = fr * 60 / bpm; let s = 0;
+      for (let i = 0; i + L * 4 < f.length; i += 2) { const j = Math.round(i + L); s += f[i] * (f[j] + 0.5 * f[Math.round(i + 2 * L)]) }
+      s *= 1 - Math.abs(Math.log2(bpm / 100)) * 0.15;
+      if (s > best) { best = s; bl = L }
+    }
+    const beat = bl * hop, bpm = Math.round(60 * rate / beat);
+    let barLen = Math.round(beat * 4); if (barLen > rate * 4.5) barLen = Math.round(beat * 2);
+    // grid phase: the offset whose beats carry the most onset energy
+    let ph = 0, pv = -1;
+    for (let o = 0; o < bl; o++) { let s = 0; for (let i = o; i < f.length; i += bl) s += f[Math.round(i)] || 0; if (s > pv) { pv = s; ph = o } }
+    const cands = [];
+    for (let a = Math.round(ph * hop); a + barLen <= x.length; a += Math.round(beat)) {
+      let e = 0, z = 0, on = 0; const st = 4;
+      for (let k = a; k < a + barLen; k += st) { const v = x[k]; e += v * v; if (k > a && (x[k - st] < 0) !== (v < 0)) z++ }
+      for (let k = Math.floor(a / hop); k < Math.floor((a + barLen) / hop); k++) on += f[k] || 0;
+      const rms = Math.sqrt(e / (barLen / st));
+      if (rms < 0.01) continue;
+      cands.push({a, rms, bright: z / (barLen / st), busy: on / (barLen / hop)});
+    }
+    if (!cands.length) return {x, cuts: equalCuts(x.length, n), bpm};
+    const mx = k => Math.max(...cands.map(c => c[k])) || 1;
+    const M = {rms: mx('rms'), bright: mx('bright'), busy: mx('busy')};
+    for (const c of cands) { c.v = [c.rms / M.rms, c.bright / M.bright, c.busy / M.busy]; c.score = c.v[0] * 0.5 + c.v[2] * 0.5 }
+    const picked = [];
+    for (const gap of [2, 1]) while (picked.length < n) {                       // spread them out; pack tighter if the track is short
+      let bestC = null, bs = -1e9;
+      for (const c of cands) {
+        if (picked.some(p => Math.abs(p.a - c.a) < barLen * gap)) continue;
+        const d = picked.length ? Math.min(...picked.map(p => Math.hypot(p.v[0] - c.v[0], p.v[1] - c.v[1], p.v[2] - c.v[2]))) : 1;
+        const s = c.score + d * 0.8;                                              // reward being unlike the ones already picked
+        if (s > bs) { bs = s; bestC = c }
+      }
+      if (!bestC) break; picked.push(bestC);
+    }
+    picked.sort((p, q) => p.a - q.a);
+    const out = new Float32Array(picked.length * barLen), cuts = [];
+    picked.forEach((p, i) => { cuts.push(i * barLen); out.set(x.subarray(p.a, p.a + barLen), i * barLen) });
+    return {x: out, cuts, bpm};
+  }
+
+  function open(x, rate, name, opt = {}) {
+    let mode = opt.cuts ? 'given' : 'hits', count = opt.cuts ? opt.cuts.length : 12, sens = 0.55, cuts = opt.cuts || findHits(x, rate, count, sens);
     const cv = h('canvas', {class: 'wave', width: 640, height: 200});
     const info = h('div', {class: 'lbl'});
     const grid = h('div', {class: 'grid', style: 'grid-template-columns:repeat(4,1fr)'});
@@ -71,7 +118,7 @@
         const hh = Math.max(1, Math.round(mx * H * 0.48)); g.fillStyle = '#e8e4d8'; g.fillRect(px, H / 2 - hh, 1, hh * 2);
       }
       cuts.forEach((c, i) => { const px = c / x.length * W; g.fillStyle = i % 2 ? '#9ee6c9' : '#ff5a1f'; g.fillRect(px, 0, 3, H); g.font = '20px "Pocket Pixel", monospace'; g.fillText(String(i + 1), px + 5, 20) });
-      info.textContent = cuts.length + ' slices · ' + (mode === 'hits' ? 'found by hits, sensitivity ' + Math.round(sens * 100) + '%' : 'equal parts') + ' · tap a pad to hear it';
+      info.textContent = cuts.length + ' slices · ' + (mode === 'given' ? (opt.label || 'picked for you') : mode === 'hits' ? 'found by hits, sensitivity ' + Math.round(sens * 100) + '%' : 'equal parts') + ' · tap a pad to hear it';
       grid.replaceChildren(...cuts.map((_, i) => h('button', {class: 'pad', onpointerdown: e => { e.preventDefault(); play(i) }}, String(i + 1))));
     }
     async function toLib() {
@@ -100,5 +147,7 @@
     App.wheels.sheet = d => { if (mode === 'hits') { sens = clamp(sens + d * 0.05, 0, 1); redo() } else { count = clamp(count + d, 2, 16); redo() } };
     draw();
   }
-  App.Chop = {open, findHits, slicesFrom};
+  App.Chop = {open, findHits, slicesFrom, auto,
+    /** Pick 9 sections of a sound and open them in the chopper. */
+    auto9(x, rate, name) { App.toast('Digging for 9 sections…', 1200); setTimeout(() => { const r = auto(x, rate, 9); open(r.x, rate, name, {cuts: r.cuts, label: '9 sections at ~' + r.bpm + ' BPM, one bar each'}) }, 30) }};
 })();

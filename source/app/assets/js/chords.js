@@ -324,13 +324,13 @@
     motionQ.clear(); motionX.inv = 0; motionX.spread = 0; motionX.vel = 0;
     const tags = [];
     if (S.mLR === 'quality') {
-      if (dg < -45) motionQ.add('dim'); else if (dg < -15) motionQ.add('min');
-      else if (dg > 45) motionQ.add('sus'); else if (dg > 15) motionQ.add('maj');
+      if (dg < -28) motionQ.add('dim'); else if (dg < -8) motionQ.add('min');
+      else if (dg > 28) motionQ.add('sus'); else if (dg > 8) motionQ.add('maj');
     } else if (S.mLR === 'inv') motionX.inv = Math.round(clamp(dg / 15, -3, 3));
     else if (S.mLR === 'spread') motionX.spread = Math.min(2, Math.floor(Math.abs(dg) / 20));
     if (S.mFB === 'ext') {
-      if (db < -40) motionQ.add('9'); else if (db < -15) motionQ.add('7');
-      else if (db > 40) motionQ.add('6'); else if (db > 15) motionQ.add('M7');
+      if (db < -25) motionQ.add('9'); else if (db < -8) motionQ.add('7');
+      else if (db > 25) motionQ.add('6'); else if (db > 8) motionQ.add('M7');
     } else if (S.mFB === 'vel') motionX.vel = Math.round(clamp(-db * 1.2, -80, 27));
     else if (S.mFB === 'fx' && App.out) { const v = clamp(Math.round(64 - db * 1.5), 0, 127); if (v !== motion.fx) { motion.fx = v; App.cc(12, v, S.ch) } }
     let tr = 0;
@@ -358,7 +358,7 @@
   let lastMo = 0;
   function onOri(e) {
     if (!anyMotion() || App.tab !== 'chords') return;
-    const t = performance.now(); if (t - lastMo < 40) return; lastMo = t;
+    const t = performance.now(); if (t - lastMo < 30) return; lastMo = t;
     motion({b: e.beta || 0, g: e.gamma || 0, a: e.alpha});
   }
   // Use whichever orientation event actually carries tilt data (the absolute one is empty without a compass).
@@ -370,7 +370,7 @@
   addEventListener('devicemotion', e => {
     if (S.mTwist === 'off' || App.tab !== 'chords') return;
     const r = e.rotationRate || {}, z = r.alpha || 0, t = performance.now();   // spin around the screen's axis
-    if (Math.abs(z) > 160 && t - lastTwist > 350) {
+    if (Math.abs(z) > 110 && t - lastTwist > 300) {
       lastTwist = t;
       twistQ.ext = cycle(['6', '7', 'M7', '9'], twistQ.ext, z > 0 ? 1 : -1);
       App.toast('Extension: ' + (twistQ.ext || 'none'), 700);

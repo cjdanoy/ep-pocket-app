@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.9.0';
+  const VERSION = '2.10.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -103,17 +103,8 @@ window.App = (() => {
     next: 'Next screen', prev: 'Previous screen', wheelmode: 'Flip the wheel: screen control ↔ change screens', hold: 'Chord hold on / off', arp: 'Arp on / off',
     tap: 'Tap tempo', glitch: 'Glitch (while held)', resample: 'Resample: record the next bars', scenenext: 'Next scene', sceneprev: 'Previous scene', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
   const side = {down: 0, usedWheel: false, fired: false, longT: 0};
-  window.__side = ev => {
-    const holdGlitch = store.get('side.short', 'seq') === 'glitch';
-    if (holdGlitch) { App.Glitch?.engage(ev === 'down'); return }
-    if (ev === 'down') {
-      side.down = performance.now(); side.usedWheel = false; side.fired = false; clearTimeout(side.longT);
-      side.longT = setTimeout(() => { if (!side.usedWheel) { side.fired = true; doSide(store.get('side.long', 'wheelmode')) } }, 550);
-    } else {
-      clearTimeout(side.longT); side.down = 0;
-      if (!side.fired && !side.usedWheel) doSide(store.get('side.short', 'seq'));
-    }
-  };
+  // The R1's side button is BACK: holding it while turning the wheel changes scenes (a plain press still goes back).
+  window.__side = ev => { if (ev === 'down') { side.down = performance.now(); side.usedWheel = false } else side.down = 0 };
   function doSide(a) {
     const say = t => toast(t, 900);
     switch (a) {

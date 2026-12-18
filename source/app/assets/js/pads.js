@@ -15,8 +15,8 @@
         h('div', {class: 'seg', id: 'pGroups'}, GROUPS.map((g, i) => h('button', {'data-g': i}, g))),
         h('div', {class: 'grid', id: 'pGrid', style: 'grid-template-columns:repeat(3,1fr)'})),
       h('div', {},
-        h('label', {}, 'Velocity ', h('output', {id: 'pVelV'}), h('input', {type: 'range', id: 'pVel', min: 1, max: 127})),
-        h('p', {class: 'lbl', id: 'pTip'}))),
+        h('div', {class: 'lbl', id: 'pTip'}),
+        h('label', {}, 'Velocity ', h('output', {id: 'pVelV'}), h('input', {type: 'range', id: 'pVel', min: 1, max: 127})))),
     h('div', {id: 'pFx', hidden: true},
       h('div', {class: 'xy', id: 'xy'}, h('div', {class: 'dot', id: 'dot'})),
       h('div', {class: 'msg', id: 'xyv'}),
@@ -36,7 +36,9 @@
     }));
     $('pTip').textContent = isR1()
       ? 'R1 pads play your saved sounds from the R1 itself (into the EP over USB if it\'s plugged in). Hold a pad to load a sound.'
-      : 'Group ' + GROUPS[S.group] + ' on MIDI channel ' + (S.ch + 1) + '  ↕ hold & slide to change';
+      : '';
+    $('pTip').classList.toggle('chhold', !isR1());
+    if (!isR1()) $('pTip').replaceChildren(h('span', {class: 'grip'}, '⣿'), h('b', {}, 'MIDI CH ' + (S.ch + 1)), h('small', {}, 'hold & slide ↕'));
   }
   // Hold the "Group A on MIDI channel 1" line and slide up/down to change the pads' channel
   App.holdDial($('pTip'), {get: () => isR1() ? null : {title: 'Pads · MIDI channel', value: S.ch + 1, min: 1, max: 16, fmt: v => 'ch ' + v,

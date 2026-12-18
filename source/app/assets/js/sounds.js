@@ -17,6 +17,7 @@
     $('snFind').hidden = v !== 'find'; $('snSaved').hidden = v !== 'saved'; $('snRec').hidden = v !== 'rec';
     const c = $('snClips'); if (c) c.hidden = v !== 'clips';
     const rd = $('snRadio'); if (rd) rd.hidden = v !== 'radio';
+    const dg = $('snDig'); if (dg) dg.hidden = v !== 'dig';
     if (v === 'radio') App.Radio?.show();
     if (v === 'saved') drawSaved();
     if (v === 'clips') App.Clips?.show();

@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
   private boolean armed, wantArm, keyLog, learnKey;
   private int recKey;
   private long sideDown;
-  private volatile boolean wheelVolume = true, sideHeld;   // wheel = system volume unless the page takes it; side held + wheel = scenes
+  private volatile boolean wheelVolume = true, sideHeld, wheelUsed;   // wheel = system volume unless the page takes it; side held + wheel = scenes
   private long lastToggle;
   private TextView recView;
   private Button clipBtn;
@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
     setContentView(root);
 
     clips = new Clips(getFilesDir());
-    recKey = prefs.getInt("recKey", 0);
+    recKey = 0; prefs.edit().remove("recKey").apply();   // the old "learn the side button" key could grab the wheel
     ClipService.listener = (proj, err) -> ui.post(() -> {
       if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')"); }
       else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
@@ -300,6 +300,7 @@ public class MainActivity extends Activity {
     WebSettings s = w.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);   // lets plain-http radio streams play
     s.setDatabaseEnabled(true);
     s.setMediaPlaybackRequiresUserGesture(false);
     s.setAllowFileAccess(false);
@@ -945,7 +946,7 @@ public class MainActivity extends Activity {
       if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
       if (armed && (v != 0 || r != 0 || h != 0)) { toggleRec(); return true; }
       float d = r != 0 ? -r : v;
-      if (d != 0 && (sideHeld || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
+      if (d != 0 && (sideHeld || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { if (sideHeld) wheelUsed = true; js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
     }
     return super.dispatchGenericMotionEvent(e);
   }
@@ -966,7 +967,7 @@ public class MainActivity extends Activity {
       js("window.__recKey&&__recKey(" + JSONObject.quote(KeyEvent.keyCodeToString(k)) + ")");
       return true;
     }
-    boolean sideKey = (recKey != 0 && k == recKey) || k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;
+    boolean sideKey = k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;   // only if someone remapped it
     if (sideKey) {   // the side button (remapped from POWER, see the README): JS decides what it does
       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
       else if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")"); }
@@ -974,12 +975,20 @@ public class MainActivity extends Activity {
     }
     if ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) && !inYt && (sideHeld || !wheelVolume)) {
       // CipherOS sends the wheel as volume keys. When the page owns the wheel (or the side button is held), volume is left alone.
+      if (sideHeld) wheelUsed = true;
       if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.__wheel&&__wheel(" + (k == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1) + ")");
       return true;
     }
     if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
     if (k == KeyEvent.KEYCODE_BACK) {
+      // On the R1 the side button is BACK. Holding it while turning the wheel changes scenes; a plain press still goes back.
+      if (e.getAction() == KeyEvent.ACTION_DOWN) {
+        if (e.getRepeatCount() == 0) { sideHeld = true; wheelUsed = false; js("window.__side&&__side('down')"); }
+        return true;
+      }
       if (e.getAction() == KeyEvent.ACTION_UP) {
+        sideHeld = false; js("window.__side&&__side('up')");
+        if (wheelUsed) { wheelUsed = false; return true; }
         if (!inYt) js("window.__back?__back():0");
         else if (yt.canGoBack()) yt.goBack();
         else closeYt();
@@ -988,6 +997,7 @@ public class MainActivity extends Activity {
     }
     if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) { // R1 scroll wheel
       int dir = k == KeyEvent.KEYCODE_DPAD_UP ? 1 : -1;
+      if (sideHeld) wheelUsed = true;
       if (e.getAction() == KeyEvent.ACTION_DOWN) {
         if (inYt) yt.scrollBy(0, -dir * 160); else js("window.__wheel&&__wheel(" + dir + ")");
       }
