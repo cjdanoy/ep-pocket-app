@@ -4,4 +4,4 @@ Android app for playing and sampling a Teenage Engineering EP-133 K.O. II over U
 
 **Download the newest version:** [EP-Pocket.apk](https://github.com/cjdanoy/ep-pocket-app/raw/main/EP-Pocket.apk)
 
-Current version: 1.1.0
+Current version: 2.0.0
