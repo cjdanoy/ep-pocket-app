@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
   private boolean armed, wantArm, keyLog, learnKey;
   private int recKey;
   private long sideDown;
+  private volatile boolean wheelVolume = true, sideHeld;   // wheel = system volume unless the page takes it; side held + wheel = scenes
   private long lastToggle;
   private TextView recView;
   private Button clipBtn;
@@ -129,6 +130,11 @@ public class MainActivity extends Activity {
         if ("/proxy".equals(p)) return proxy(u.getQueryParameter("u"));
         if (p.startsWith("/clips/")) {
           try { return new WebResourceResponse("audio/wav", null, clips.open(Uri.decode(p.substring(7)))); } catch (IOException e) { return notFound(); }
+        }
+        if (p.startsWith("/vault/")) {
+          File f = vaultFile(Uri.decode(p.substring(7)));
+          try { if (f != null && f.isFile()) return new WebResourceResponse("application/octet-stream", null, new FileInputStream(f)); } catch (IOException ignored) {}
+          return notFound();
         }
         if (p.startsWith("/import/")) {
           File f; synchronized (imports) { f = imports.get(p.substring(8)); }
@@ -311,6 +317,17 @@ public class MainActivity extends Activity {
     web.requestFocus();
   }
 
+  /* ---- vault helpers ---- */
+  private File vaultFile(String path) {
+    try {
+      File base = new File(getFilesDir(), "vault"); base.mkdirs();
+      File f = new File(base, path == null ? "" : path).getCanonicalFile();
+      return f.getPath().startsWith(base.getCanonicalPath()) ? f : null;
+    } catch (IOException e) { return null; }
+  }
+  private static boolean rmrf(File f) { File[] k = f.listFiles(); if (k != null) for (File c : k) rmrf(c); return f.delete(); }
+  private static void du(File f, long[] t) { File[] k = f.listFiles(); if (k == null) { t[0] += f.length(); return; } for (File c : k) du(c, t); }
+
   /* ---- clip capture ---- */
   private void setArm(boolean on) {
     if (!on) { armed = false; wantArm = false; if (rec != null) stopRec(); drawRec(0, 0); js("window.__clip&&__clip('disarmed')"); return; }
@@ -413,25 +430,85 @@ public class MainActivity extends Activity {
     final String id = "" + info.getId();
     if (info.getInputPortCount() < 1) return;
     synchronized (devs) { if (devs.containsKey(id)) return; devs.put(id, new Dev()); }
-    midi.openDevice(info, d -> {
-      if (d == null) { detach(id); return; }
-      boolean gone;
-      synchronized (devs) { gone = !devs.containsKey(id); }
-      if (gone) { try { d.close(); } catch (IOException e) { } return; } // unplugged while opening
-      Dev x = new Dev();
-      x.device = d;
-      x.in = d.openInputPort(0);
-      if (x.in == null) { try { d.close(); } catch (IOException e) { } detach(id); return; }
-      String n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_PRODUCT);
-      if (n == null) n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME);
-      x.name = n == null ? "USB MIDI" : n;
-      if (info.getOutputPortCount() > 0) {
-        x.out = d.openOutputPort(0);
-        if (x.out != null) x.out.connect(new Reader(id));
+    String n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_PRODUCT);
+    if (n == null) n = info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME);
+    final String name = n == null ? "USB MIDI" : n;
+    if (info.getType() == MidiDeviceInfo.TYPE_BLUETOOTH) { synchronized (devs) { devs.remove(id); } return; } // opened via btConnect
+    midi.openDevice(info, d -> opened(id, d, name), ui);
+  }
+
+  private void opened(String id, MidiDevice d, String name) {
+    if (d == null) { detach(id); return; }
+    boolean gone;
+    synchronized (devs) { gone = !devs.containsKey(id); }
+    if (gone) { try { d.close(); } catch (IOException e) { } return; } // unplugged while opening
+    Dev x = new Dev();
+    x.device = d;
+    MidiDeviceInfo info = d.getInfo();
+    if (info.getInputPortCount() > 0) x.in = d.openInputPort(0);
+    x.name = name;
+    if (info.getOutputPortCount() > 0) {
+      x.out = d.openOutputPort(0);
+      if (x.out != null) x.out.connect(new Reader(id));
+    }
+    if (x.in == null && x.out == null) { try { d.close(); } catch (IOException e) { } detach(id); return; }
+    synchronized (devs) { devs.put(id, x); }
+    changed();
+  }
+
+  /* ---- Bluetooth MIDI controllers: EP Pocket as the central (scans and connects) ---- */
+  static final java.util.UUID MIDI_SVC = java.util.UUID.fromString("03B80E5A-EDE8-4B33-A751-6CE34EC4C700");
+  private android.bluetooth.le.ScanCallback scanCb;
+  private final Map<String, String> btFound = new java.util.LinkedHashMap<>();
+
+  @SuppressWarnings("MissingPermission")
+  private String btScan(boolean on) {
+    android.bluetooth.BluetoothManager bm = getSystemService(android.bluetooth.BluetoothManager.class);
+    android.bluetooth.BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+    if (ad == null || !ad.isEnabled()) return "Turn Bluetooth on first";
+    android.bluetooth.le.BluetoothLeScanner sc = ad.getBluetoothLeScanner();
+    if (sc == null) return "Bluetooth scanning isn't available";
+    if (scanCb != null) { try { sc.stopScan(scanCb); } catch (Exception e) { } scanCb = null; }
+    if (!on) return "off";
+    synchronized (btFound) { btFound.clear(); }
+    scanCb = new android.bluetooth.le.ScanCallback() {
+      @Override public void onScanResult(int type, android.bluetooth.le.ScanResult r) {
+        String a = r.getDevice().getAddress(), n = null;
+        try { n = r.getDevice().getName(); } catch (Exception e) { }
+        if (n == null && r.getScanRecord() != null) n = r.getScanRecord().getDeviceName();
+        boolean fresh;
+        synchronized (btFound) { fresh = !btFound.containsKey(a); btFound.put(a, n == null ? "BLE MIDI " + a.substring(a.length() - 5) : n); }
+        if (fresh) btList();
       }
-      synchronized (devs) { devs.put(id, x); }
-      changed();
+      @Override public void onScanFailed(int code) { js("window.__bt&&__bt('fail'," + code + ")"); }
+    };
+    android.bluetooth.le.ScanFilter f = new android.bluetooth.le.ScanFilter.Builder().setServiceUuid(new android.os.ParcelUuid(MIDI_SVC)).build();
+    sc.startScan(java.util.Collections.singletonList(f), new android.bluetooth.le.ScanSettings.Builder().setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb);
+    ui.postDelayed(() -> { btScan(false); js("window.__bt&&__bt('done')"); }, 15000);
+    return "scanning";
+  }
+
+  private void btList() {
+    JSONArray a = new JSONArray();
+    synchronized (btFound) { for (Map.Entry<String, String> e : btFound.entrySet()) try { a.put(new JSONObject().put("addr", e.getKey()).put("name", e.getValue())); } catch (JSONException x) { } }
+    js("window.__bt&&__bt('found'," + a + ")");
+  }
+
+  @SuppressWarnings("MissingPermission")
+  private String btConnect(String addr) {
+    android.bluetooth.BluetoothManager bm = getSystemService(android.bluetooth.BluetoothManager.class);
+    if (bm == null || bm.getAdapter() == null || midi == null) return "No Bluetooth";
+    if (!android.bluetooth.BluetoothAdapter.checkBluetoothAddress(addr)) return "Bad address";
+    final String id = "bt:" + addr;
+    final String name; synchronized (btFound) { String n = btFound.get(addr); name = n == null ? "BLE MIDI" : n; }
+    synchronized (devs) { if (devs.containsKey(id)) return "already"; devs.put(id, new Dev()); }
+    btScan(false);
+    midi.openBluetoothDevice(bm.getAdapter().getRemoteDevice(addr), d -> {
+      if (d == null) { detach(id); js("window.__bt&&__bt('err'," + JSONObject.quote(name) + ")"); return; }
+      opened(id, d, name);
+      js("window.__bt&&__bt('conn'," + JSONObject.quote(name) + ")");
     }, ui);
+    return "connecting";
   }
 
   private void detach(String id) {
@@ -451,8 +528,9 @@ public class MainActivity extends Activity {
     JSONArray a = new JSONArray();
     synchronized (devs) {
       for (Map.Entry<String, Dev> e : devs.entrySet()) {
-        if (e.getValue().in == null) continue;
-        try { a.put(new JSONObject().put("id", e.getKey()).put("name", e.getValue().name)); } catch (JSONException x) { }
+        Dev d = e.getValue();
+        if (d.in == null && d.out == null) continue;
+        try { a.put(new JSONObject().put("id", e.getKey()).put("name", d.name).put("canSend", d.in != null)); } catch (JSONException x) { }
       }
     }
     return a.toString();
@@ -512,7 +590,7 @@ public class MainActivity extends Activity {
         }
         int kind = status & 0xF0;
         if (kind == 0x80 || kind == 0x90 || kind == 0xB0) {
-          js("window.__midiIn&&__midiIn(" + (msg[0] & 0xff) + "," + (msg[1] & 0xff) + "," + (need > 1 ? (msg[2] & 0xff) : 0) + ")");
+          js("window.__midiIn&&__midiIn(" + (msg[0] & 0xff) + "," + (msg[1] & 0xff) + "," + (need > 1 ? (msg[2] & 0xff) : 0) + "," + JSONObject.quote(id) + ")");
         }
         ble.send(msg, 0, 1 + need);
         have = 0;
@@ -692,8 +770,33 @@ public class MainActivity extends Activity {
       return f.getName();
     }
 
+    /* vault: EP backups kept in the app's own storage */
+    @JavascriptInterface public String vaultBegin(String path) {
+      File f = vaultFile(path); if (f == null) return "";
+      try { f.getParentFile().mkdirs(); String tok = "v" + Long.toString(System.nanoTime(), 36); synchronized (saves) { saves.put(tok, new FileOutputStream(f)); } return tok; }
+      catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public boolean vaultExists(String path) { File f = vaultFile(path); return f != null && f.exists(); }
+    @JavascriptInterface public String vaultText(String path) {
+      File f = vaultFile(path); if (f == null || !f.isFile()) return "";
+      try (InputStream in = new FileInputStream(f)) { byte[] b = new byte[(int) Math.min(f.length(), 4 << 20)]; int n = 0, k; while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k; return new String(b, 0, n, "UTF-8"); }
+      catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public String vaultList(String dir) {
+      File d = vaultFile(dir); JSONArray a = new JSONArray();
+      File[] fs = d == null ? null : d.listFiles();
+      if (fs != null) for (File f : fs) a.put(f.getName() + (f.isDirectory() ? "/" : ""));
+      return a.toString();
+    }
+    @JavascriptInterface public boolean vaultDelete(String path) { File f = vaultFile(path); return f != null && f.exists() && rmrf(f); }
+    @JavascriptInterface public String vaultUsage() {
+      File d = vaultFile(""); long[] t = {0}; if (d != null) du(d, t);
+      return "{\"bytes\":" + t[0] + ",\"free\":" + getFilesDir().getUsableSpace() + "}";
+    }
+
     /* key logger + record key */
     @JavascriptInterface public void keyLog(boolean on) { keyLog = on; }
+    @JavascriptInterface public void wheelVolume(boolean on) { wheelVolume = on; }
     @JavascriptInterface public void learnRecKey() { learnKey = true; }
     @JavascriptInterface public void clearRecKey() { recKey = 0; prefs.edit().remove("recKey").apply(); }
     @JavascriptInterface public String recKey() { return recKey == 0 ? "" : KeyEvent.keyCodeToString(recKey); }
@@ -738,6 +841,37 @@ public class MainActivity extends Activity {
       }
       return r[0];
     }
+    @JavascriptInterface public String btScan(boolean on) {
+      if (Build.VERSION.SDK_INT >= 31 && (!has(Manifest.permission.BLUETOOTH_SCAN) || !has(Manifest.permission.BLUETOOTH_CONNECT))) {
+        ui.post(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT)); return "asking";
+      }
+      if (Build.VERSION.SDK_INT < 31 && !has(Manifest.permission.ACCESS_FINE_LOCATION)) {
+        ui.post(() -> requestPermissions(new String[] {Manifest.permission.ACCESS_FINE_LOCATION}, REQ_BT)); return "asking";
+      }
+      final String[] r = {"?"};
+      java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+      ui.post(() -> { try { r[0] = MainActivity.this.btScan(on); } catch (Exception e) { r[0] = "Scan failed: " + e.getMessage(); } l.countDown(); });
+      try { l.await(); } catch (InterruptedException e) { }
+      return r[0];
+    }
+    @JavascriptInterface public String btConnect(String addr) {
+      final String[] r = {"?"};
+      java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+      ui.post(() -> { try { r[0] = MainActivity.this.btConnect(addr); } catch (Exception e) { r[0] = "Couldn't connect: " + e.getMessage(); } l.countDown(); });
+      try { l.await(); } catch (InterruptedException e) { }
+      return r[0];
+    }
+    @JavascriptInterface public void btDisconnect(String id) { if (id != null && id.startsWith("bt:")) ui.post(() -> detach(id)); }
+    @JavascriptInterface public void bridge(boolean on, String text) {
+      ui.post(() -> {
+        Intent i = new Intent(MainActivity.this, BridgeService.class);
+        if (on) {
+          if (Build.VERSION.SDK_INT >= 33 && !has("android.permission.POST_NOTIFICATIONS")) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, REQ_BT);
+          i.putExtra("text", text); startForegroundService(i);
+        } else stopService(i);
+      });
+    }
+    @JavascriptInterface public boolean bridgeOn() { return BridgeService.running; }
     @JavascriptInterface public void bleStop() { ui.post(() -> { ble.stop(); js("window.__ble&&__ble('off','')"); }); }
     @JavascriptInterface public void bleRoute(String target, boolean toPage) { bleTarget = target == null ? "" : target; bleToPage = toPage; }
     @JavascriptInterface public void bleSend(String hexMsg) {
@@ -788,6 +922,8 @@ public class MainActivity extends Activity {
       float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL), h = e.getAxisValue(MotionEvent.AXIS_HSCROLL), r = e.getAxisValue(MotionEvent.AXIS_SCROLL);
       if (keyLog) js("window.__key&&__key(" + JSONObject.quote(String.format(java.util.Locale.US, "SCROLL v=%.2f h=%.2f r=%.2f", v, h, r)) + ",'motion'," + JSONObject.quote(sourceName(e.getSource())) + ")");
       if (armed && (v != 0 || r != 0 || h != 0)) { toggleRec(); return true; }
+      float d = r != 0 ? -r : v;
+      if (d != 0 && (sideHeld || !wheelVolume) && ytBox.getVisibility() != View.VISIBLE) { js("window.__wheel&&__wheel(" + (d > 0 ? 1 : -1) + ")"); return true; }
     }
     return super.dispatchGenericMotionEvent(e);
   }
@@ -808,9 +944,15 @@ public class MainActivity extends Activity {
       js("window.__recKey&&__recKey(" + JSONObject.quote(KeyEvent.keyCodeToString(k)) + ")");
       return true;
     }
-    if (recKey != 0 && k == recKey) {   // the learned side button: JS decides what it does
-      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideDown = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
-      else if (e.getAction() == KeyEvent.ACTION_UP) js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")");
+    boolean sideKey = (recKey != 0 && k == recKey) || k == KeyEvent.KEYCODE_F1 || k == KeyEvent.KEYCODE_F12 || k == KeyEvent.KEYCODE_BUTTON_1;
+    if (sideKey) {   // the side button (remapped from POWER, see the README): JS decides what it does
+      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
+      else if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")"); }
+      return true;
+    }
+    if ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) && !inYt && (sideHeld || !wheelVolume)) {
+      // CipherOS sends the wheel as volume keys. When the page owns the wheel (or the side button is held), volume is left alone.
+      if (e.getAction() == KeyEvent.ACTION_DOWN) js("window.__wheel&&__wheel(" + (k == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1) + ")");
       return true;
     }
     if (armed && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (e.getAction() == KeyEvent.ACTION_DOWN) toggleRec(); return true; }
@@ -837,6 +979,8 @@ public class MainActivity extends Activity {
     synchronized (devs) { ids = devs.keySet().toArray(new String[0]); }
     for (String id : ids) detach(id);
     ble.stop();
+    try { btScan(false); } catch (Exception e) { }
+    stopService(new Intent(this, BridgeService.class));
     stopRec();
     link.stop();
     if (Monitor.AVAILABLE) Monitor.nStop();

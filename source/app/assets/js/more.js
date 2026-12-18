@@ -44,8 +44,8 @@
         h('li', {}, 'Tap the R1 to connect. Anything the iPad sends now plays the EP, and the EP\'s notes and clock go back to the iPad.'),
         h('li', {}, 'Not every phone chip can act as a Bluetooth MIDI device. If the R1\'s can\'t, this will say so.'))),
     h('h3', {}, 'R1 buttons'),
-    h('label', {}, 'Scroll wheel', selStore('wheelNav', [[false, 'Controls the screen you\'re on'], [true, 'Switches screens (Chords → Pads → …)']], false)),
-    h('p', {class: 'lbl'}, 'Hold the side button and turn the wheel to switch screens any time.'),
+    h('label', {}, 'Scroll wheel', selStore('wheelNav', [['volume', 'R1 volume (normal)'], [false, 'Controls the screen you\'re on'], [true, 'Switches screens (Chords → Pads → …)'], ['mod', 'Mod wheel (for the mod matrix)']], 'volume')),
+    h('p', {class: 'lbl'}, 'Hold the side button and turn the wheel to change scenes. Volume is left alone while you do.'),
     h('div', {class: 'row'}, h('button', {id: 'rkey'}, 'Learn the side button'), h('button', {id: 'klog', class: 'nf'}, 'Codes')),
     h('div', {class: 'lbl', id: 'rkeyT'}),
     h('label', {}, 'Side button: press', selStore('side.short', Object.entries(App.SIDE), 'seq')),
@@ -74,7 +74,7 @@
   function selStore(key, opts, def) {
     const sl = h('select', {}, ...opts.map(([v, t]) => h('option', {value: String(v)}, t)));
     sl.value = String(store.get(key, def));
-    sl.onchange = () => { const v = sl.value === 'true' ? true : sl.value === 'false' ? false : sl.value; store.set(key, v) };
+    sl.onchange = () => { const v = sl.value === 'true' ? true : sl.value === 'false' ? false : sl.value; store.set(key, v); if (key === 'wheelNav') App.syncWheel() };
     on('wheelmode', v => { if (key === 'wheelNav') sl.value = String(v) });
     return sl;
   }
@@ -143,6 +143,7 @@
     const m = App.unhex(hx);
     bleAct.textContent = Array.from(m, b => b.toString(16).padStart(2, '0')).join(' ');
     clearTimeout(actT); actT = setTimeout(() => { bleAct.textContent = '' }, 800);
+    if (((m[0] & 0xE0) === 0x80 || (m[0] & 0xF0) === 0xB0) && m.length >= 3) App.emit('in', [m[0], m[1], m[2]], 'ble');
     if (B.route === 'chords' && (m[0] & 0xE0) === 0x80 && m.length >= 3) App.Chord.external(m[1], m[2], (m[0] & 0xF0) === 0x90 && m[2] > 0);
   };
 

@@ -140,7 +140,7 @@
       h('div', {class: 'row'}, nm), cv, info,
       h('div', {class: 'row'}, btn('▶ Play', playSel), btn('■', stopSel), hb),
       h('div', {class: 'row'}, btn('Save the cut as a new clip', saveCut)),
-      h('div', {class: 'row'}, btn('Split into stems', () => { const n = E.name; App.closeSheet(); splitClip(n) })),
+      h('div', {class: 'row'}, btn('Split into stems', () => { const n = E.name; App.closeSheet(); splitClip(n) }), btn('Chop…', () => { const m = monoSel(); const nm = E.name.replace(/\.wav$/i, ''); const r = E.ab.sampleRate; App.closeSheet(); App.Chop.open(m, r, nm) })),
       h('h3', {}, 'Use the selection'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => toLib(true)), btn('Add to Saved sounds', () => toLib(false))),
       h('div', {class: 'lbl'}, 'Put the whole clip on an SP-1 fader:'), spRow,
@@ -162,6 +162,11 @@
       if (!E) return; const t = performance.now(); speed = t - last < 90 ? Math.min(speed * 1.35, 40) : 1; last = t;
       move((E.h === 'a' ? E.a : E.b) + d * Math.round(RATE * 0.01 * speed) * (E.ab.sampleRate / RATE));
     };
+  }
+  function monoSel() {
+    const L = E.ab.getChannelData(0), R = E.ab.numberOfChannels > 1 ? E.ab.getChannelData(1) : L, out = new Float32Array(E.b - E.a);
+    for (let i = 0; i < out.length; i++) out[i] = (L[E.a + i] + R[E.a + i]) / 2;
+    return out;
   }
   function peaks() {
     const W = E.cv.width, L = E.ab.getChannelData(0), R = E.ab.numberOfChannels > 1 ? E.ab.getChannelData(1) : L;
@@ -319,6 +324,12 @@
           sp.slots = ORDER.map(k => names.find(n => n.endsWith('-' + k + '.wav')) || null);
           sp.name = (ST.last || 'stems').replace(/\.wav$/i, ''); saveSp(); drawSp(); App.closeSheet(); App.toast('Faders: drums, bass, vocals, other');
         }}, 'Put them on SP-1 faders 1–4')),
+        h('div', {class: 'row'}, h('button', {onclick: async () => {
+          const d = names.find(n => n.endsWith('-drums.wav')); if (!d) return;
+          const ab = await decode(d), L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L, m = new Float32Array(ab.length);
+          for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2;
+          App.closeSheet(); App.Chop.open(m, ab.sampleRate, d.replace(/-drums\.wav$/i, '').slice(0, 10) + ' dr');
+        }}, 'Chop the drums')),
         h('div', {class: 'row'}, h('button', {onclick: () => App.closeSheet()}, 'Done'))), () => {});
     }
   };
@@ -424,6 +435,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {split: n => splitClip(n), edit: n => edit(n), get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();

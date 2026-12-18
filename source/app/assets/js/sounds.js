@@ -16,6 +16,8 @@
     for (const b of $('snView').children) b.setAttribute('aria-pressed', b.dataset.v === v);
     $('snFind').hidden = v !== 'find'; $('snSaved').hidden = v !== 'saved'; $('snRec').hidden = v !== 'rec';
     const c = $('snClips'); if (c) c.hidden = v !== 'clips';
+    const rd = $('snRadio'); if (rd) rd.hidden = v !== 'radio';
+    if (v === 'radio') App.Radio?.show();
     if (v === 'saved') drawSaved();
     if (v === 'clips') App.Clips?.show();
   }
@@ -172,7 +174,7 @@
       cv, info,
       h('div', {class: 'row'}, btn('▶ Play', playSel), hb, btn('Trim to this', () => apply('trim'))),
       h('div', {class: 'row'}, btn('Normalize', () => apply('norm')), btn('Reverse', () => apply('rev')), btn('Fade in', () => apply('fin')), btn('Fade out', () => apply('fout'))),
-      h('div', {class: 'row'}, btn('Effects…', fxSheet), btn('Undo', () => apply('undo'), 'undo')),
+      h('div', {class: 'row'}, btn('Effects…', fxSheet), btn('Chop…', () => { const p = E.pcm.subarray(E.a, E.b), f = new Float32Array(p.length); for (let i = 0; i < p.length; i++) f[i] = p[i] / 32768; const nm = E.name; App.closeSheet(); App.Chop.open(f, Lib.RATE, nm) }), btn('Undo', () => apply('undo'), 'undo')),
       h('h3', {}, 'Use it'),
       h('div', {class: 'row'}, btn('Send to a KO II slot', () => { App.closeSheet(); App.KO.uploadFromLib(id) }), btn('Load onto an R1 pad', loadPad)),
       h('div', {class: 'row'}, btn('Play into the EP', playSel), btn('Save .wav to Downloads', saveWav)),

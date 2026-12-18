@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.7.1';
+  const VERSION = '2.8.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -10,8 +10,10 @@ window.App = (() => {
   };
   const subs = {};
   const on = (e, f) => (subs[e] = subs[e] || []).push(f);
+  // Glitch can remap ticks (beat repeat, half-time) before the sequencers hear them.
+  const emitTick = t => { const m = App.Glitch?.tickMap; if (m) { t = m(t); if (!t) return } emit('tick', t) };
   const onFirst = (e, f) => (subs[e] = subs[e] || []).unshift(f);   // runs before everyone else
-  const emit = (e, x) => { for (const f of subs[e] || []) try { f(x) } catch (err) { console.error(e, err) } };
+  const emit = (e, x, y) => { for (const f of subs[e] || []) try { f(x, y) } catch (err) { console.error(e, err) } };
   const N = window.EPNative || null;
   const hex = a => Array.from(a, b => (b & 255).toString(16).padStart(2, '0')).join('');
   const unhex = s => { const a = new Uint8Array(s.length >> 1); for (let i = 0; i < a.length; i++) a[i] = parseInt(s.substr(i * 2, 2), 16); return a };
@@ -47,11 +49,48 @@ window.App = (() => {
     shows[t]?.();
   }
   window.__wheel = d => {
-    if (side.down) { side.usedWheel = true; return navTab(d) }               // side button held + wheel: change screens
+    if (side.down) { side.usedWheel = true; return sceneWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
-    if (store.get('wheelNav', false) && $('sheet').hidden) return navTab(d);
+    const wm = store.get('wheelNav', 'volume');
+    if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
+    if (wm === true && $('sheet').hidden) return navTab(d);
     wheels[tab]?.(d);
   };
+  /* Hold-and-slide dial: hold an element, then slide up/down without lifting to change a value. */
+  function holdDial(el, cfg, holdMs = 380) {
+    let t = 0, st = null;
+    const ov = () => $('dial') || document.body.appendChild(h('div', {id: 'dial', hidden: true}));
+    const paint = () => { const c = st.c, v = st.v, f = c.fmt || String;
+      ov().replaceChildren(h('div', {class: 'dt'}, c.title), h('div', {class: 'dn'}, v + 1 <= c.max ? f(v + 1) : ''), h('div', {class: 'dv'}, f(v)), h('div', {class: 'dn'}, v - 1 >= c.min ? f(v - 1) : ''), h('div', {class: 'dh'}, 'slide up / down · let go to keep')) };
+    el.addEventListener('pointerdown', e => {
+      const tgt = cfg.match ? e.target.closest(cfg.match) : el; if (!tgt) return;
+      const y0 = e.clientY, id = e.pointerId;
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const c = cfg.get(tgt); if (!c) return;
+        st = {c, v: c.value, y0, id, last: c.value}; ov().hidden = false; paint();
+        try { navigator.vibrate?.(15) } catch {}
+      }, holdMs);
+      const mv = ev => {
+        if (ev.pointerId !== id) return;
+        if (!st) { if (Math.abs(ev.clientY - y0) > 10) clearTimeout(t); return }
+        ev.preventDefault();
+        const v = clamp(st.c.value + Math.round((y0 - ev.clientY) / 18), st.c.min, st.c.max);
+        if (v !== st.v) { st.v = v; paint(); st.c.preview?.(v); try { navigator.vibrate?.(5) } catch {} }
+      };
+      const up = ev => {
+        if (ev.pointerId !== id) return;
+        clearTimeout(t); removeEventListener('pointermove', mv, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+        if (st) { ov().hidden = true; const s2 = st; st = null; ev.stopPropagation(); s2.c.set(s2.v); swallow = true; setTimeout(() => { swallow = false }, 50) }
+      };
+      addEventListener('pointermove', mv, {capture: true, passive: false}); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+    });
+    el.addEventListener('click', e => { if (swallow) { e.stopPropagation(); e.preventDefault() } }, true);
+  }
+  let swallow = false;
+  let scT = 0;
+  function sceneWheel(d) { const now = performance.now(); if (now - scT < 150) return; scT = now; if (App.Scenes) App.Scenes.step(d > 0 ? 1 : -1); else toast('No scenes saved yet', 900) }
+  const syncWheel = () => N?.wheelVolume?.(store.get('wheelNav', 'volume') === 'volume');
   let navT = 0;
   function navTab(d) {
     const now = performance.now(); if (now - navT < 120) return; navT = now;
@@ -62,9 +101,11 @@ window.App = (() => {
   /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
   const SIDE = {seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
     next: 'Next screen', prev: 'Previous screen', wheelmode: 'Flip the wheel: screen control ↔ change screens', hold: 'Chord hold on / off', arp: 'Arp on / off',
-    tap: 'Tap tempo', scenenext: 'Next scene', sceneprev: 'Previous scene', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
+    tap: 'Tap tempo', glitch: 'Glitch (while held)', resample: 'Resample: record the next bars', scenenext: 'Next scene', sceneprev: 'Previous scene', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
   const side = {down: 0, usedWheel: false, fired: false, longT: 0};
   window.__side = ev => {
+    const holdGlitch = store.get('side.short', 'seq') === 'glitch';
+    if (holdGlitch) { App.Glitch?.engage(ev === 'down'); return }
     if (ev === 'down') {
       side.down = performance.now(); side.usedWheel = false; side.fired = false; clearTimeout(side.longT);
       side.longT = setTimeout(() => { if (!side.usedWheel) { side.fired = true; doSide(store.get('side.long', 'wheelmode')) } }, 550);
@@ -82,13 +123,15 @@ window.App = (() => {
       case 'monrec': App.Clips?.monRec?.(); break;
       case 'next': navTab(1); break;
       case 'prev': navTab(-1); break;
-      case 'wheelmode': { const v = !store.get('wheelNav', false); store.set('wheelNav', v); say(v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
+      case 'wheelmode': { const order = ['volume', false, true], v = order[(order.indexOf(store.get('wheelNav', 'volume')) + 1) % 3]; store.set('wheelNav', v); syncWheel(); say(v === 'volume' ? 'Wheel: R1 volume' : v ? 'Wheel: change screens' : 'Wheel: controls this screen'); emit('wheelmode', v) } break;
       case 'hold': $('cHold')?.click(); say('Hold ' + ($('cHold')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'arp': $('cArp')?.click(); say('Arp ' + ($('cArp')?.classList.contains('on') ? 'on' : 'off')); break;
       case 'tap': $('tap')?.click(); say('Tap · ' + Clock.bpm + ' BPM'); break;
       case 'scenenext': App.Scenes?.step(1); break;
       case 'sceneprev': App.Scenes?.step(-1); break;
       case 'groove': App.Euclid?.generate(); break;
+      case 'glitch': App.Glitch && App.Glitch.engage(!App.Glitch.active); break;
+      case 'resample': App.Resample?.start(); break;
       case 'mutate': App.Euclid?.mutateAll?.(); say('Mutated'); break;
       case 'panic': panic(); say('All notes off'); break;
     }
@@ -101,7 +144,7 @@ window.App = (() => {
 
   /* ---------- MIDI ---------- */
   let access = null, out = null, webIn = [];
-  const ports = () => access ? [...access.outputs.values()].filter(o => !/wavetable|through/i.test(o.name) && o.state !== 'disconnected') : [];
+  const ports = () => access ? [...access.outputs.values()].filter(o => o.canSend !== false && !/wavetable|through/i.test(o.name) && o.state !== 'disconnected') : [];
   const isEP = n => /EP.?(133|40|1320)|K\.?O\.?.?II/i.test(n || '');
   function refresh() {
     const L = ports(), ep = L.find(o => isEP(o.name));
@@ -119,16 +162,17 @@ window.App = (() => {
     const d = e.data;
     if (d[0] === 0xF0) return emit('sysex', d);
     if (d[0] >= 0xF8) return rt(d[0]);
-    if ((d[0] & 0xE0) === 0x80 || (d[0] & 0xF0) === 0xB0) emit('in', [d[0], d[1], d[2] || 0]);
+    if ((d[0] & 0xE0) === 0x80 || (d[0] & 0xF0) === 0xB0) emit('in', [d[0], d[1], d[2] || 0], e.target?.id);
   }
   if (N) {
     const acc = {outputs: new Map(), inputs: new Map()};
     window.__midiPorts = list => {
       const old = acc.outputs;
-      acc.outputs = new Map(list.map(d => [d.id, old.get(d.id) || {id: d.id, name: d.name, state: 'connected'}]));
+      acc.outputs = new Map(list.map(d => [d.id, Object.assign(old.get(d.id) || {id: d.id, name: d.name, state: 'connected'}, {canSend: d.canSend !== false})]));
+      acc.all = list;
       refresh();
     };
-    window.__midiIn = (a, b, c) => emit('in', [a, b, c]);
+    window.__midiIn = (a, b, c, id) => emit('in', [a, b, c], id);
     window.__midiRT = b => rt(b);
     window.__midiSx = (id, h) => emit('sysex', unhex(h));
     access = acc;
@@ -221,7 +265,7 @@ window.App = (() => {
         const delay = Math.max(0, (k - nowT) * tickMs + off);
         if (this.sendOut) send([0xF8], delay);
         if (!this.run || k >= this.n) this.n = k;
-        emit('tick', {n: k, delay, ms: tickMs});
+        emitTick({n: k, delay, ms: tickMs});
         L.last = k;
       }
     },
@@ -244,7 +288,7 @@ window.App = (() => {
       while (this.next < now + 110) {
         const delay = Math.max(0, this.next - now);
         if (this.sendOut) send([0xF8], delay);
-        emit('tick', {n: this.n, delay, ms: tick});
+        emitTick({n: this.n, delay, ms: tick});
         this.n++; this.next += tick;
       }
     },
@@ -263,7 +307,7 @@ window.App = (() => {
       const t = performance.now();
       if (Clock.lastExt) { const d = t - Clock.lastExt; if (d > 2 && d < 200) { const inst = 2500 / d; Clock.extBpm = Clock.extBpm ? Clock.extBpm * 0.95 + inst * 0.05 : inst } }
       Clock.lastExt = t;
-      emit('tick', {n: Clock.n++, delay: 0, ms: Clock.tickMs()});
+      emitTick({n: Clock.n++, delay: 0, ms: Clock.tickMs()});
     } else if (b === 0xFA) { Clock.n = 0; emit('extstart') }
     else if (b === 0xFB) emit('extstart')
     else if (b === 0xFC) emit('extstop');
@@ -271,6 +315,13 @@ window.App = (() => {
 
   /* ---------- audio ---------- */
   let ctx = null;
+  /** All of EP Pocket's own sound (synth, R1 pads) goes through this bus: master filter, glitch, mod matrix. */
+  let busIn = null;
+  function bus() {
+    const c = ac();
+    if (!busIn) { busIn = c.createGain(); if (!App.Master?.build?.(c, busIn)) busIn.connect(c.destination) }
+    return busIn;
+  }
   function ac() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)({latencyHint: 'interactive'});
     if (ctx.state === 'suspended') ctx.resume();
@@ -337,6 +388,7 @@ window.App = (() => {
   function setRotMode(m) { soft = m === 'app'; store.set('rotSoft', soft); if (!soft) softR = 0; applySoft() }
 
   function boot() {
+    syncWheel();
     $('ver').textContent = 'v' + VERSION;
     $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
     $('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.t) };
@@ -357,6 +409,6 @@ window.App = (() => {
   }
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
-    get tab() { return tab }, get out() { return out }, get native() { return N },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh};
+    get tab() { return tab }, get out() { return out }, get native() { return N }, get devices() { return access?.all || [] },
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial};
 })();

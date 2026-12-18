@@ -89,7 +89,8 @@
   const eu = (n, k, r) => { k = clamp(k, 0, n); return Array.from({length: n}, (_, i) => (((i + r) % n + n) % n * k) % n < k) };
   const pattern = l => l.custom && l.custom.length === l.n ? l.custom : eu(l.n, effK(l), l.rot);
   const accents = l => l.acc ? eu(l.n, Math.min(l.acc, l.n), l.rot) : null;
-  const effK = l => clamp(Math.round(l.k * S.density / 100), 0, l.n);
+  const MOD = {density: 0, swing: 0};                  // live offsets from the mod matrix
+  const effK = l => clamp(Math.round(l.k * clamp(S.density + MOD.density * 100, 0, 300) / 100), 0, l.n);
   const padNote = l => l.g === 4 ? null : 36 + l.g * 12 + l.o;
   const noteOf = l => l.note != null ? l.note : padNote(l);          // a custom MIDI note wins over the pad
   const NN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -104,7 +105,7 @@
   seg.onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); setView() } };
   function setView() {
     for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
-    for (const c of root.children) if (c !== seg && c !== box && !c.classList.contains('scenes')) c.hidden = S.view === 'euclid';
+    for (const c of root.children) if (c !== seg && c !== box && !c.classList.contains('scenes') && !c.classList.contains('rsrow')) c.hidden = S.view === 'euclid';
     box.hidden = S.view !== 'euclid';
     if (S.view === 'euclid') draw(); else App.shows.seqSteps?.();
   }
@@ -198,6 +199,14 @@
     }
     const r = e.target.closest('.elab,.enum,.ecells'); if (r) { S.sel = +r.dataset.i; save(); draw() }
   });
+
+  // Hold a lane's name (KICK, CLAP, HAT…) and slide to change the MIDI note it sends
+  App.holdDial(root, {match: '.elab', get: b => {
+    const l = S.lanes[+b.dataset.i]; if (!l || l.kind === 'chord') return null;
+    return {title: l.role + ' · MIDI note', value: noteOf(l) ?? 36, min: 0, max: 127, fmt: n => nName(n) + '  ' + n,
+      preview: n => App.hit(n, l.vel || 100, chOf(l), 0, 90),
+      set: n => { l.note = n; S.sel = +b.dataset.i; save(); draw(); App.toast(l.role + ' → ' + nName(n) + ' (' + n + ')', 1000) }};
+  }});
 
   function presetSheet() {
     App.sheet(b => {
@@ -352,7 +361,7 @@
       if (l.prob < 100 && Math.random() * 100 >= l.prob) return;
       const stepMs = t.ms * l.rate;
       let delay = t.delay;
-      if (l.rate === 6 && idx % 2) delay += S.swing / 100 * stepMs * 0.5;       // swing the off-16ths
+      if (l.rate === 6 && idx % 2) delay += clamp(S.swing + MOD.swing * 60, 0, 75) / 100 * stepMs * 0.5;       // swing the off-16ths
       if (S.human) delay += Math.random() * S.human / 100 * 12;
       const acc = accents(l)?.[step];
       let vel = clamp(Math.round(l.vel * (acc ? 1 : (l.acc ? 0.72 : 1)) - (S.human ? Math.random() * S.human / 100 * 20 : 0)), 1, 127);
@@ -378,6 +387,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; for (const l of c.lanes) delete l._hits; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
+  App.Euclid = {S, PRESETS, MOD, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; for (const l of c.lanes) delete l._hits; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
   setView();
 })();

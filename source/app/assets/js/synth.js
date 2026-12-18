@@ -270,7 +270,7 @@
   let live = null, liveSig = '';
   function liveInst() {
     const sig = JSON.stringify(S.patch);
-    if (!live || sig !== liveSig) { live?.dispose(); live = instance(App.ac(), S.patch, App.ac().destination); liveSig = sig }
+    if (!live || sig !== liveSig) { live?.dispose(); live = instance(App.ac(), S.patch, App.bus()); liveSig = sig }
     return live;
   }
   const libInst = new Map();       // named patches used by Euclid lanes
@@ -280,7 +280,7 @@
     let i = libInst.get(name);
     const p = patchByName(name); if (!p) return null;
     const sig = JSON.stringify(p);
-    if (!i || i.sig !== sig) { i?.inst.dispose(); i = {inst: instance(App.ac(), p, App.ac().destination), sig}; libInst.set(name, i) }
+    if (!i || i.sig !== sig) { i?.inst.dispose(); i = {inst: instance(App.ac(), p, App.bus()), sig}; libInst.set(name, i) }
     return i.inst;
   }
   const held = new Map();

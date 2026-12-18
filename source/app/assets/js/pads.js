@@ -9,7 +9,7 @@
 
   const root = $('t-pads');
   root.append(
-    h('div', {class: 'seg', id: 'pView'}, h('button', {'data-v': 'pads'}, 'Pads'), h('button', {'data-v': 'fx'}, 'FX X/Y')),
+    h('div', {class: 'seg', id: 'pView'}, h('button', {'data-v': 'pads'}, 'Pads'), h('button', {'data-v': 'fx'}, 'FX X/Y'), h('button', {'data-v': 'glitch'}, 'Glitch')),
     h('div', {id: 'pPads', class: 'padwrap'},
       h('div', {},
         h('div', {class: 'seg', id: 'pGroups'}, GROUPS.map((g, i) => h('button', {'data-g': i}, g))),
@@ -28,7 +28,7 @@
   function draw() {
     for (const b of $('pGroups').children) b.setAttribute('aria-pressed', +b.dataset.g === S.group);
     for (const b of $('pView').children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
-    $('pPads').hidden = S.view !== 'pads'; $('pFx').hidden = S.view !== 'fx';
+    $('pPads').hidden = S.view !== 'pads'; $('pFx').hidden = S.view !== 'fx'; const gl = $('pGlitch'); if (gl) { gl.hidden = S.view !== 'glitch'; if (!gl.hidden) App.Glitch?.draw() }
     $('pGrid').replaceChildren(...LAY.map(([t, o], i) => {
       if (!isR1()) return h('button', {class: 'pad', 'data-n': noteOf(o), 'data-o': o}, t);
       const id = S.r1[o], nm = id != null ? App.Lib?.name(id) : null;
@@ -36,8 +36,11 @@
     }));
     $('pTip').textContent = isR1()
       ? 'R1 pads play your saved sounds from the R1 itself (into the EP over USB if it\'s plugged in). Hold a pad to load a sound.'
-      : 'Group ' + GROUPS[S.group] + ' on MIDI channel ' + (S.ch + 1) + '.';
+      : 'Group ' + GROUPS[S.group] + ' on MIDI channel ' + (S.ch + 1) + '  ↕ hold & slide to change';
   }
+  // Hold the "Group A on MIDI channel 1" line and slide up/down to change the pads' channel
+  App.holdDial($('pTip'), {get: () => isR1() ? null : {title: 'Pads · MIDI channel', value: S.ch + 1, min: 1, max: 16, fmt: v => 'ch ' + v,
+    set: v => { S.ch = v - 1; save(); draw(); App.toast('Pads on MIDI channel ' + v, 1000) }}});
   function setVel(v) { S.vel = clamp(v, 1, 127); $('pVel').value = S.vel; $('pVelV').textContent = S.vel; save() }
 
   /** Play one of the R1's own sampler pads (offset 0-11). */
@@ -98,7 +101,7 @@
   $('xy').onpointerdown = e => { try { $('xy').setPointerCapture(e.pointerId) } catch {} mv(e) };
   $('xy').onpointermove = e => { if (e.buttons) mv(e) };
 
-  App.wheels.pads = d => { if (S.view === 'fx') fx(x + d * 4, y); else { setVel(S.vel + d * 5); App.toast('Velocity ' + S.vel, 700) } };
+  App.wheels.pads = d => { if (S.view === 'glitch') return App.Glitch?.wheel(d); if (S.view === 'fx') fx(x + d * 4, y); else { setVel(S.vel + d * 5); App.toast('Velocity ' + S.vel, 700) } };
   App.Pads = {LAY, GROUPS, settings: S, playLocal, redraw: draw};
   App.shows.pads = draw;
   on('libchange', () => { if (isR1()) draw() });

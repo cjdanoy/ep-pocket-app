@@ -142,7 +142,10 @@
     markKeys();
     return c;
   }
-  function stopAll() { release(); cur = null; markKeys() }
+  function idle() { $('cName').textContent = '—'; $('cNotes').textContent = NN[opts().key] + ' ' + S.scale; const mid = $('ringMid'); if (mid) mid.textContent = '' }
+  function stopAll() { release(); cur = null; idle(); markKeys() }
+  addEventListener('blur', () => { if (!S.hold) { rootsDown.length = 0; ptr.clear?.(); stopAll() } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !S.hold) { rootsDown.length = 0; stopAll() } });
   function retrigger() { if (cur && (sounding.length || arpNotes)) trigger(cur.root, true) }
 
   /* ---------- arp ---------- */
@@ -182,7 +185,8 @@
           h('button', {id: 'cKey'}, ''),
           h('button', {id: 'cHold'}, 'Hold'),
           h('button', {id: 'cArp'}, 'Arp'),
-          h('button', {id: 'cSet', class: 'nf', 'aria-label': 'Chord settings'}, '⚙'))))
+          h('button', {id: 'cGyro'}, 'Gyro'),
+          h('button', {id: 'cSet', 'aria-label': 'Chord settings'}, '⚙ Set'))))
   );
   // piano: 7 white + 5 black keys, one octave
   const WH = [0, 2, 4, 5, 7, 9, 11], BL = {1: 0, 3: 1, 6: 3, 8: 4, 10: 5};
@@ -228,6 +232,7 @@
     $('cKey').textContent = NN[o.key] + ' ' + (S.scale.length > 6 ? S.scale.slice(0, 5) + '.' : S.scale) + (S.lock ? ' 🔒' : '');
     $('cHold').classList.toggle('on', S.hold);
     $('cArp').classList.toggle('on', S.arp);
+    $('cGyro')?.classList.toggle('on', S.mLR === 'quality' || S.mFB === 'ext' || S.mTwist === 'ext');
     $('cOd').textContent = 'Oct ' + S.oct + ' −';
   }
   function show(c) {
@@ -253,7 +258,7 @@
     const i = rootsDown.lastIndexOf(r); if (i >= 0) rootsDown.splice(i, 1);
     if (S.hold) return;
     if (rootsDown.length) { if (cur && cur.root === r) trigger(rootsDown[rootsDown.length - 1], true) }
-    else { release(); cur = null; markKeys() }
+    else stopAll();
   });
   piano.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -287,10 +292,11 @@
   $('cSet').onclick = () => settings();
 
   /* ---------- scroll wheel ---------- */
-  const WHEEL = {quality: 'Chord quality (Maj, Min, Dim, Sus)', ext: 'Extension (6, 7, M7, 9)', inv: 'Inversion', spread: 'Spread', vel: 'Velocity', oct: 'Octave', strum: 'Strum'};
+  const WHEEL = {inv: 'Inversion', spread: 'Spread', vel: 'Velocity', oct: 'Octave', strum: 'Strum'};
   function cycle(list, cur, d) { const all = [null, ...list]; const i = all.indexOf(cur); return all[((i + d) % all.length + all.length) % all.length] }
+  if (!WHEEL[S.wheel]) S.wheel = 'inv';             // quality/extension moved to the gyro
   App.wheels.chords = d => {
-    if (S.wheel === 'quality' || S.wheel === 'ext') {
+    if (false) {
       const k = S.wheel === 'quality' ? 'tri' : 'ext';
       wheelQ[k] = cycle(S.wheel === 'quality' ? ['maj', 'min', 'dim', 'sus'] : ['6', '7', 'M7', '9'], wheelQ[k], d);
       App.toast((S.wheel === 'quality' ? 'Quality: ' : 'Extension: ') + (wheelQ[k] ? QUALS.find(x => x[0] === wheelQ[k])[1] : (S.wheel === 'quality' ? 'key\'s own' : 'none')), 900);
@@ -396,9 +402,28 @@
     r.oninput = () => { S[key] = +r.value; o.textContent = S[key] + unit; save() };
     return h('label', {}, label, ' ', o, r);
   }
+  /* ---------- gyro: tilt picks the quality, tilt forward/back (or a twist) picks the extension ---------- */
+  const gyroOn = () => S.mLR === 'quality' || S.mFB === 'ext' || S.mTwist === 'ext';
+  function setGyro(on) {
+    if (on) { S.mLR = S.gyroQ === false ? S.mLR : 'quality'; S.mFB = S.gyroX === false ? S.mFB : 'ext'; calibrate() }
+    else { if (S.mLR === 'quality') S.mLR = 'off'; if (S.mFB === 'ext') S.mFB = 'off'; if (S.mTwist === 'ext') S.mTwist = 'off'; motionQ.clear(); twistQ.ext = null; $('cMotion').textContent = '' }
+    save(); lastSig = ''; markKeys(); retrigger();
+  }
+  function gyroRows() {
+    const ck = (label, get, set) => { const c = h('input', {type: 'checkbox'}); c.checked = get(); c.onchange = () => { set(c.checked); save(); lastSig = ''; markKeys(); retrigger() }; return h('label', {class: 'row'}, h('span', {}, label), h('span', {class: 'nf'}, c)) };
+    return [h('h3', {}, 'Gyro'),
+      h('p', {class: 'lbl'}, 'Hold the R1 level and tap "Set level here". Then tilt while you play.'),
+      ck('Tilt left/right changes the quality (Dim ← Min · Maj → Sus)', () => S.mLR === 'quality', v => { S.mLR = v ? 'quality' : 'off'; S.gyroQ = v }),
+      ck('Tilt forward/back changes the extension (9, 7 · M7, 6)', () => S.mFB === 'ext', v => { S.mFB = v ? 'ext' : 'off'; S.gyroX = v }),
+      ck('Quick twist steps through extensions', () => S.mTwist === 'ext', v => { S.mTwist = v ? 'ext' : 'off'; twistQ.ext = null }),
+      h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here'))];
+  }
+  $('cGyro').onclick = () => { setGyro(!gyroOn()); App.toast(gyroOn() ? 'Gyro on: tilt to change chords' : 'Gyro off', 1200) };
+
   function settings(focus) {
     const keyOpts = Object.fromEntries(NN.map((n, i) => [i, n]));
     App.sheet(b => b.append(
+      ...gyroRows(),
       h('h3', {}, 'Key and scale'),
       h('div', {class: 'row'}, sel('Key', 'key', keyOpts), sel('Scale', 'scale', Object.fromEntries(Object.keys(SCALES).map(k => [k, k])))),
       chk('Diatonic chords (no button held = the key\'s own chord)', 'diatonic'),
@@ -425,7 +450,7 @@
         sel('Pattern', 'arpPat', {up: 'Up', down: 'Down', updown: 'Up-down', random: 'Random'}),
         sel('Octaves', 'arpOct', {1: '1', 2: '2', 3: '3'})),
       h('p', {class: 'lbl'}, 'Arp follows the tempo in More (or the EP\'s clock).'),
-      h('h3', {}, 'Motion'),
+      h('h3', {}, 'Motion (more options)'),
       sel('Tilt left / right', 'mLR', {off: 'Off', quality: 'Chord quality (min ← → maj)', inv: 'Inversion', spread: 'Spread'}, calibrate),
       sel('Tilt forward / back', 'mFB', {off: 'Off', ext: 'Extensions (7, 9, M7)', vel: 'Velocity', fx: 'EP FX knob X'}, calibrate),
       sel('Turn around (compass)', 'mCompass', {off: 'Off', key: 'Shift the key', ext: 'Extension (turn left 7/9, right M7/6)'}, calibrate),

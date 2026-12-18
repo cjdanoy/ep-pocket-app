@@ -70,7 +70,7 @@
   async function play(id, gain = 1, delay = 0, from = 0, to = null) {
     const b = await buffer(id); if (!b) return null;
     const ctx = App.ac(), src = ctx.createBufferSource(), g = ctx.createGain();
-    src.buffer = b; g.gain.value = gain; src.connect(g).connect(ctx.destination);
+    src.buffer = b; g.gain.value = gain; src.connect(g).connect(App.bus());
     const s0 = from / RATE, dur = to != null ? (to - from) / RATE : undefined;
     src.start(ctx.currentTime + Math.max(0, delay) / 1000, s0, dur);
     return src;

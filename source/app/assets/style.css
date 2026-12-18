@@ -324,3 +324,45 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 canvas{image-rendering:pixelated}
 header b{font-size:13px}.conn{font-size:10px;letter-spacing:0}header small{font-size:8px}
 :focus-visible{outline-offset:-3px}
+/* glitch */
+.glpad{width:100%;min-height:min(120px,calc(22 * var(--vh, 1vh)));font-size:18px;background:repeating-linear-gradient(45deg,#232323 0 6px,#1b1b1b 6px 12px)!important;color:var(--ok)!important;margin:6px 0}
+.glpad.on{background:repeating-linear-gradient(45deg,var(--hot) 0 6px,#d9480f 6px 12px)!important;color:#141414!important;animation:glj .12s steps(2) infinite}
+@keyframes glj{50%{transform:translate(2px,-1px)}}
+.glrow{display:grid;grid-template-columns:44px minmax(0,40%) minmax(0,1fr);gap:8px;align-items:center;min-height:36px}
+.gln{font-family:var(--px);text-transform:uppercase;font-size:11px;color:var(--ink)}
+.rsrow{display:flex;gap:4px;align-items:center;margin:0 0 4px}.rsrow .seg{flex:1;margin:0}.rsrow .seg button{min-height:28px}
+.rsbtn{flex:1.4;min-height:32px;font-size:11px;color:var(--hot)}.rsbtn.on{animation:blink .5s steps(2) infinite}
+.modrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr);gap:4px;align-items:center;margin:3px 0}.modrow select{font-size:13px;padding-right:20px}
+/* ---- 2.8: sleepy-bunny palette for the keys (cream, orange, pink, mint on near-black) ---- */
+.piano.tiles .key,.piano.ring .key,.sy-keys.tiles .sy-k,.sy-keys.ring .sy-k{background:#1d1c1a!important;border:2px solid #34322e!important;color:#e8e4d8!important;filter:none!important;opacity:1}
+.piano.tiles .key.b,.piano.ring .key.b,.sy-keys.tiles .sy-k.b,.sy-keys.ring .sy-k.b{background:#141414!important;color:#8c8a84!important}
+.piano.tiles .key:not(.inkey),.piano.ring .key:not(.inkey){color:#55534e!important;border-color:#232220!important}
+.piano.tiles .key.inkey::after,.piano.ring .key.inkey::after{display:block;background:#9ee6c9}
+.piano.tiles .key.root,.piano.ring .key.root{border-color:#f4a6b8!important;box-shadow:none!important}
+.piano.tiles .key.root::after{background:#f4a6b8}
+.piano.tiles .key.down,.piano.ring .key.down,.sy-keys.tiles .sy-k.down,.sy-keys.ring .sy-k.down{background:#ff5a1f!important;border-color:#ff5a1f!important;color:#141414!important;box-shadow:none!important}
+.piano.ring{background:radial-gradient(circle,#141414 35%,transparent 36%),conic-gradient(#1d1c1a,#232220,#1d1c1a)}
+.quals button.arm{background:#ff5a1f!important;color:#141414!important}.quals button.mo{background:#9ee6c9!important;color:#141414!important}
+.tools{flex-wrap:wrap;gap:4px}.tools button{flex:1 1 22%;min-height:40px;font-size:12px}
+#cSet,#cGyro{flex:1 1 30%;min-height:44px;font-size:13px;color:#141414;background:#e8e4d8}
+#cGyro.on{background:#9ee6c9}
+#dial{position:fixed;inset:0;z-index:90;background:#141414e8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;pointer-events:none;font-family:var(--px)}
+#dial[hidden]{display:none}
+#dial .dt{color:#f4a6b8;font-size:12px;text-transform:uppercase;margin-bottom:8px}
+#dial .dv{color:#141414;background:#ff5a1f;font-size:30px;padding:10px 22px;clip-path:var(--notch);min-width:60%;text-align:center}
+#dial .dn{color:#8c8a84;font-size:16px;min-height:20px}
+#dial .dh{color:#9ee6c9;font-size:10px;margin-top:10px}
+#pTip{touch-action:none;user-select:none;-webkit-user-select:none}
+.elab{touch-action:none}
+.rdial{position:relative;height:64px;margin:8px 0;background:#1d1c1a;border:2px solid #34322e;clip-path:var(--notch);touch-action:none}
+.rdial i{position:absolute;top:4px;transform:translateX(-50%);font-style:normal;font:9px var(--px);color:#8c8a84}
+.rdial b{position:absolute;bottom:8px;width:2px;height:16px;background:#55534e;transform:translateX(-50%)}
+.rdial b.on{background:#9ee6c9;height:22px}
+.rdial .needle{position:absolute;top:0;bottom:0;width:3px;background:#ff5a1f;transform:translateX(-50%);box-shadow:0 0 8px #ff5a1f}
+.rdname{font:15px var(--px);color:#f4a6b8;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.digrow{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;margin:3px 0;min-height:40px}
+.digrow small{color:#8c8a84}
+.digrel{margin:6px 0;padding:8px;background:#1d1c1a;clip-path:var(--notch)}
+.piano.tiles .key,.piano.ring .key{box-shadow:inset 0 -4px 0 #0008!important}
+.piano.tiles .key.root,.piano.ring .key.root{box-shadow:inset 0 0 0 2px #f4a6b8,inset 0 -4px 0 #0008!important}
+.piano.tiles .key.down,.piano.ring .key.down{box-shadow:inset 0 3px 0 #0006!important}

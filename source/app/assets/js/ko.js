@@ -15,7 +15,7 @@
   const rd32 = (p, o) => ((p[o] << 24) >>> 0) + (p[o + 1] << 16) + (p[o + 2] << 8) + p[o + 3];
   const ascii = a => String.fromCharCode(...a.filter(b => b)).trim();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  let reqId = Math.floor(Math.random() * 4000), pending = null, lastDebug = 0, debugText = '';
+  let reqId = Math.floor(Math.random() * 4000), pending = null, lastDebug = -1e9, debugText = '';
   const product = () => /EP.?40\b/i.test(App.out?.name || '') ? 0x3C : 0x33;
 
   on('sysex', d => {
@@ -166,7 +166,7 @@
   const S = {bank: 0, empty: false, q: ''};
   const root = $('t-ko');
   root.append(
-    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kUp', class: 'nf'}, 'Upload'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'Backup and options'}, 'Backup')),
+    h('div', {class: 'row'}, h('button', {id: 'kRead'}, 'Read sounds from the EP'), h('button', {id: 'kUp', class: 'nf'}, 'Upload'), h('button', {id: 'kVault', class: 'nf'}, 'Vault'), h('button', {id: 'kMore', class: 'nf', 'aria-label': 'More options'}, '…')),
     h('div', {class: 'prog', id: 'kProgW', hidden: true}, h('i', {id: 'kProg'})),
     h('div', {class: 'msg', id: 'kMsg'}, 'Manage the KO II\'s sounds over the USB cable.'),
     h('div', {class: 'seg scrollx', id: 'kBanks'}, BANKS.map((b, i) => h('button', {'data-b': i}, b[0]))),
@@ -213,6 +213,7 @@
   $('kList').onclick = e => { const b = e.target.closest('.slot'); if (b) open(+b.dataset.s) };
   $('kMore').onclick = backupSheet;
   $('kUp').onclick = () => batchSheet();
+  $('kVault').onclick = () => App.Vault?.sheet();
 
   /** Copy a slot to the R1 first, so a replace or delete can be undone. */
   /** Before anything touches a slot: if the EP has a sound there, copy it to Sounds → Saved.
@@ -408,7 +409,11 @@
     } catch (e) { fail(e) }
   }
 
-  App.KO = {uploadFromLib, uploadMany, batchSheet, guessBank, pack7, unpack7};
+  App.KO = {uploadFromLib, uploadMany, batchSheet, guessBank, pack7, unpack7,
+    // low-level file protocol, for the vault (backup / restore / clear)
+    proto: {session, init, readFile, writeFile, getMeta, setMeta, listNodes, request, u16, SOUNDS, PROJECTS,
+      deleteSlot: slot => request([6, ...u16(slot)], 10000)},
+    get slots() { return slots }, refresh: async () => { slots = null; await read(); return slots }, msg, prog, fail, draw: () => draw()};
   App.shows.ko = draw;
   on('ports', () => { if (!App.out) { slots = null; draw() } });
   draw();

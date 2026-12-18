@@ -152,11 +152,15 @@
     const rel = t.n - startN;
     if (rel < 0 || rel % 6) return;
     let pat = D.pats[playPat];
-    let i = stepCount % pat.len;
-    if (i === 0 && stepCount > 0 && D.mode === 'song' && D.song.length) {
-      songPos = (songPos + 1) % D.song.length; playPat = D.song[songPos]; pat = D.pats[playPat];
+    let i;
+    if (t.glitch) i = Math.floor(rel / 6) % pat.len;            // glitch is replaying ticks: follow them, don't advance
+    else {
+      i = stepCount % pat.len;
+      if (i === 0 && stepCount > 0 && D.mode === 'song' && D.song.length) {
+        songPos = (songPos + 1) % D.song.length; playPat = D.song[songPos]; pat = D.pats[playPat];
+      }
+      stepCount++;
     }
-    stepCount++;
     const stepMs = t.ms * 6;
     const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
     const padCh = App.Pads.settings.ch;
