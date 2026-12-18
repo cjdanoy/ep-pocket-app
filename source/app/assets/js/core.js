@@ -1,6 +1,6 @@
 /* Rabbit Punch core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.3.0';
+  const VERSION = '2.4.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -133,7 +133,52 @@ window.App = (() => {
   const Clock = {
     bpm: store.get('bpm', 120), src: store.get('clockSrc', 'int'), sendOut: store.get('clockOut', false),
     run: false, n: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0,
-    setBpm(b) { this.bpm = clamp(Math.round(b * 10) / 10, 40, 300); store.set('bpm', this.bpm); emit('bpm', this.bpm) },
+    setBpm(b) {
+      this.bpm = clamp(Math.round(b * 10) / 10, 40, 300); store.set('bpm', this.bpm);
+      if (this.src === 'link' && N?.linkTempo) { N.linkTempo(this.bpm); this.link.bpm = this.bpm }
+      emit('bpm', this.bpm);
+    },
+    /* ---- Ableton Link: tempo, beat grid and start/stop come from the Link session ---- */
+    link: {on: false, timer: 0, last: null, peers: -1, bpm: 0, offset: store.get('linkOffset', 0)},
+    ext() { return this.src === 'ext' || this.src === 'link' },
+    linkOn() {
+      if (!N?.linkStart || !linkUse('clock', true)) return false;
+      const L = this.link; L.on = true; L.last = null; this.run = false;
+      clearInterval(L.timer); L.timer = setInterval(() => this.linkLoop(), 20); this.linkLoop();
+      return true;
+    },
+    linkOff() {
+      const L = this.link; clearInterval(L.timer);
+      if (L.on && this.run) { this.run = false; if (this.sendOut) send([0xFC]); emit('extstop') }
+      L.on = false; linkUse('clock', false);
+    },
+    linkLoop() {
+      let v; try { v = JSON.parse(N.linkClock(4)) } catch { return }
+      if (!v.length || !(v[0] > 0)) return;
+      const [tempo, beat, playing, startBeat, peers] = v, L = this.link;
+      if (peers !== L.peers) { L.peers = peers; emit('linkpeers', peers) }
+      if (Math.abs(tempo - L.bpm) > 0.01) { L.bpm = tempo; this.bpm = Math.round(tempo * 10) / 10; emit('bpm', this.bpm) }
+      const tickMs = 60000 / tempo / 24, nowT = beat * 24, off = L.offset, lead = -off / tickMs;
+      if (L.last == null || L.last < nowT - 48) L.last = Math.ceil(nowT + lead) - 1;   // first run or the app was paused
+      if (playing && !this.run) {
+        let st = Math.ceil((startBeat - 0.05) / 4) * 96;                                // next bar at/after the start
+        if (st < nowT - 2) st = Math.ceil(nowT / 96) * 96;
+        while (st <= L.last) st += 96;
+        this.run = true; this.n = st;
+        if (this.sendOut) send([0xFA], Math.max(0, (st - nowT) * tickMs + off - 1));
+        emit('extstart');
+      } else if (!playing && this.run) {
+        this.run = false; if (this.sendOut) send([0xFC]); emit('extstop');
+      }
+      for (let k = L.last + 1; (k - nowT) * tickMs + off < 110; k++) {
+        const delay = Math.max(0, (k - nowT) * tickMs + off);
+        if (this.sendOut) send([0xF8], delay);
+        if (!this.run || k >= this.n) this.n = k;
+        emit('tick', {n: k, delay, ms: tickMs});
+        L.last = k;
+      }
+    },
+    play(on) { if (this.src === 'link' && N?.linkPlay) N.linkPlay(on) },
     want(who, yes) {
       yes ? this.users.add(who) : this.users.delete(who);
       if (this.src !== 'int') return;
@@ -156,8 +201,15 @@ window.App = (() => {
         this.n++; this.next += tick;
       }
     },
-    tickMs() { return 60000 / (this.src === 'ext' && this.extBpm ? this.extBpm : this.bpm) / 24 }
+    tickMs() { return 60000 / (this.src === 'ext' && this.extBpm ? this.extBpm : this.src === 'link' && this.link.bpm ? this.link.bpm : this.bpm) / 24 }
   };
+  const linkUsers = new Set();
+  function linkUse(who, on) {
+    if (!N?.linkStart) return false;
+    if (on) { if (!linkUsers.size && !N.linkStart()) return false; linkUsers.add(who); return true }
+    linkUsers.delete(who); if (!linkUsers.size) N.linkStop(); return true;
+  }
+  setTimeout(() => { if (Clock.src === 'link' && !Clock.linkOn()) { Clock.src = 'int'; store.set('clockSrc', 'int') } }, 600);
   function rt(b) {
     if (Clock.src !== 'ext') return;
     if (b === 0xF8) {
@@ -222,5 +274,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out }, get native() { return N },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, ac, hex, unhex, boot, isEP, refresh};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, ac, hex, unhex, boot, isEP, refresh};
 })();

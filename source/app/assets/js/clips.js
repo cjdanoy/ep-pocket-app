@@ -409,10 +409,10 @@
     el.replaceChildren(...cs.map(c => h('button', {class: 'hit' + (L.ch === c.id ? ' on' : ''), onclick: () => listen(c)}, c.name || 'Channel', h('small', {}, c.peer))));
   }
   function startLink() {
-    if (!N.linkStart()) return App.toast('Link Audio couldn\'t start');
+    if (!App.linkUse('audio', true)) return App.toast('Link Audio couldn\'t start');
     L.on = true; N.linkMonitor(L.mon); clearInterval(L.timer); L.timer = setInterval(drawCh, 1000); drawLink();
   }
-  function stopLink() { if (L.rec) recLink(); N.linkStop(); L.on = false; L.ch = null; clearInterval(L.timer); drawLink() }
+  function stopLink() { if (L.rec) recLink(); N.linkListen(''); App.linkUse('audio', false); L.on = false; L.ch = null; clearInterval(L.timer); drawLink() }
   function listen(c) { if (N.linkListen(c.id)) { L.ch = c.id; App.toast('Listening to ' + (c.name || 'channel')); drawLink() } else App.toast('Couldn\'t subscribe to that channel') }
   function recLink() {
     if (!L.rec) { if (N.linkRecStart()) { L.rec = true; App.toast('Recording the Link stream') } }

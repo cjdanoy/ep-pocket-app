@@ -24,6 +24,10 @@ public class LinkAudioBridge {
   static native int nRate();
   static native double nTempo();
   static native int nBuffered();
+  static native double[] nClock(double q);
+  static native void nSetTempo(double bpm);
+  static native void nPlay(boolean play, double q);
+  static native void nStartStopSync(boolean on);
 
   interface Listener { void onLevel(int peak, int rate, double tempo); void onRecDone(String name, String err); }
 

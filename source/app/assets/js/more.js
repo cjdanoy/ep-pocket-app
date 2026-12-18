@@ -7,7 +7,8 @@
   const root = $('t-more');
 
   const bpm = h('input', {type: 'number', min: 40, max: 300, step: 0.5, value: Clock.bpm, inputmode: 'decimal', 'aria-label': 'Tempo'});
-  const src = h('div', {class: 'seg'}, h('button', {'data-s': 'int'}, 'R1 sets the tempo'), h('button', {'data-s': 'ext'}, 'Follow the EP'));
+  const src = h('div', {class: 'seg'}, h('button', {'data-s': 'int'}, 'R1 sets the tempo'), h('button', {'data-s': 'ext'}, 'Follow the EP'), h('button', {'data-s': 'link'}, 'Ableton Link'));
+  const lkOff = h('input', {type: 'range', min: -100, max: 100, step: 1, value: Clock.link.offset, 'aria-label': 'Link offset'});
   const sendOut = h('input', {type: 'checkbox', checked: Clock.sendOut});
   const padCh = h('select', {}, chOpts()), chordCh = h('select', {}, chOpts());
   const bleBtn = h('button', {}, 'Turn on Bluetooth MIDI'), bleSt = h('div', {class: 'msg'}, ''), bleAct = h('span', {class: 'dim'}, '');
@@ -20,6 +21,15 @@
     h('div', {class: 'row'}, h('button', {class: 'nf', onclick: () => setBpm(Clock.bpm - 1)}, '−'), bpm, h('button', {class: 'nf', onclick: () => setBpm(Clock.bpm + 1)}, '+'), h('button', {id: 'tap', class: 'nf'}, 'Tap')),
     h('label', {class: 'row'}, h('span', {}, 'Send clock to the EP so it follows the R1'), h('span', {class: 'nf'}, sendOut)),
     h('p', {class: 'lbl', id: 'clkTip'}),
+    h('div', {id: 'lkBox', hidden: true},
+      h('div', {class: 'row'}, h('button', {onclick: () => Clock.play(true)}, '▶ Start everyone'), h('button', {onclick: () => Clock.play(false)}, '■ Stop everyone')),
+      h('label', {}, h('span', {id: 'lkOffT'}), lkOff),
+      h('details', {}, h('summary', {}, 'Syncing the iPad and the EP'),
+        h('ol', {}, h('li', {}, 'Put the R1 and the iPad on the same Wi-Fi.'),
+          h('li', {}, 'On the iPad, turn on Ableton Link in your app (AUM, Koala, Loopy Pro, Drambo, Live and so on) and turn on its Start/Stop sync if it has one.'),
+          h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). Rabbit Punch sends it the Link tempo as MIDI clock over USB.'),
+          h('li', {}, 'Press play on the iPad, or Start everyone here: the EP starts on the next bar, locked to the iPad.'),
+          h('li', {}, 'If the EP sounds late or early compared with the iPad, slide the offset until they line up.')))),
     h('div', {class: 'row'}, h('button', {onclick: () => App.send([0xFA])}, 'Start EP'), h('button', {onclick: () => App.send([0xFC])}, 'Stop EP'), h('button', {onclick: () => { App.panic(); App.toast('Stuck notes cleared') }}, 'Stop stuck notes')),
     h('h3', {}, 'MIDI channels'),
     h('div', {class: 'row'}, h('label', {}, 'Pads and sequencer', padCh), h('label', {}, 'Chords', chordCh)),
@@ -65,11 +75,27 @@
   function drawClock() {
     for (const b of src.children) b.setAttribute('aria-pressed', b.dataset.s === Clock.src);
     bpm.disabled = Clock.src === 'ext'; sendOut.disabled = Clock.src === 'ext';
-    $('clkTip').textContent = Clock.src === 'ext'
+    $('lkBox').hidden = Clock.src !== 'link';
+    $('lkOffT').textContent = 'EP timing offset: ' + (Clock.link.offset > 0 ? '+' : '') + Clock.link.offset + ' ms' + (Clock.link.offset < 0 ? ' (earlier)' : Clock.link.offset > 0 ? ' (later)' : '');
+    $('clkTip').textContent = Clock.src === 'link'
+      ? (Clock.link.peers > 0 ? 'Linked with ' + Clock.link.peers + ' other app' + (Clock.link.peers > 1 ? 's' : '') + ' at ' + Clock.bpm + ' BPM.' : 'Looking for Link apps on this Wi-Fi…') + (Clock.sendOut ? ' The EP follows as MIDI clock.' : ' Turn on "Send clock to the EP" so the EP follows.')
+      : Clock.src === 'ext'
       ? 'Set the EP to send clock (SHIFT + ERASE, code 102). Press play on the EP and the sequencer and arp follow it.'
       : Clock.sendOut ? 'Set the EP to receive clock (SHIFT + ERASE, code 101). The sequencer\'s play button then starts the EP too.' : 'The sequencer and arp run at this tempo.';
   }
-  src.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (Clock.run) Clock.halt(); Clock.src = b.dataset.s; store.set('clockSrc', Clock.src); emit('clocksrc'); drawClock() };
+  src.onclick = e => {
+    const b = e.target.closest('button'); if (!b || b.dataset.s === Clock.src) return;
+    if (Clock.src === 'link') Clock.linkOff(); else if (Clock.run) Clock.halt();
+    if (b.dataset.s === 'link') {
+      Clock.src = 'link';
+      if (!Clock.linkOn()) { Clock.src = 'int'; App.toast('Link isn\'t available in this build'); }
+      else if (!Clock.sendOut) { Clock.sendOut = true; sendOut.checked = true; store.set('clockOut', true) }
+    } else Clock.src = b.dataset.s;
+    store.set('clockSrc', Clock.src); emit('clocksrc'); drawClock();
+  };
+  lkOff.oninput = () => { Clock.link.offset = +lkOff.value; store.set('linkOffset', Clock.link.offset); drawClock() };
+  on('linkpeers', () => { if (App.tab === 'more') drawClock() });
+  on('bpm', () => { if (App.tab === 'more' && Clock.src === 'link') { bpm.value = Clock.bpm; drawClock() } });
   sendOut.onchange = () => { Clock.sendOut = sendOut.checked; store.set('clockOut', Clock.sendOut); drawClock() };
   on('bpm', b => { if (document.activeElement !== bpm) bpm.value = b });
 
@@ -107,6 +133,6 @@
   };
 
   App.shows.more = () => { padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock() };
-  App.wheels.more = d => { if (Clock.src === 'int') setBpm(Clock.bpm + d) };
+  App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

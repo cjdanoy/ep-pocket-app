@@ -69,6 +69,7 @@ JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
     gLink.reset(new ableton::LinkAudio(120.0, name));
     gLink->enable(true);
     gLink->enableLinkAudio(true);
+    gLink->enableStartStopSync(true);
   } catch (...) { gLink.reset(); return JNI_FALSE; }
   return JNI_TRUE;
 }
@@ -142,5 +143,39 @@ JNIEXPORT jint JNICALL FN(nRead)(JNIEnv* env, jclass, jshortArray out) {
 JNIEXPORT jint JNICALL FN(nRate)(JNIEnv*, jclass) { return gRate.load(); }
 JNIEXPORT jdouble JNICALL FN(nTempo)(JNIEnv*, jclass) { return gTempo.load(); }
 JNIEXPORT jint JNICALL FN(nBuffered)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gRingM); return (jint)(gFill / 2); }
+
+// ---- tempo / beat / transport for driving the EP's MIDI clock ----
+// [tempo, beatNow, playing, beatAtStartTime, peers, phaseNow]
+JNIEXPORT jdoubleArray JNICALL FN(nClock)(JNIEnv* env, jclass, jdouble q) {
+  double v[6] = {0, 0, 0, 0, -1, 0};
+  {
+    std::lock_guard<std::mutex> l(gApi);
+    if (gLink) {
+      auto now = gLink->clock().micros();
+      auto st = gLink->captureAppSessionState();
+      v[0] = st.tempo(); v[1] = st.beatAtTime(now, q); v[2] = st.isPlaying() ? 1 : 0;
+      v[3] = st.beatAtTime(st.timeForIsPlaying(), q); v[4] = (double)gLink->numPeers(); v[5] = st.phaseAtTime(now, q);
+    }
+  }
+  jdoubleArray a = env->NewDoubleArray(6);
+  env->SetDoubleArrayRegion(a, 0, 6, v);
+  return a;
+}
+JNIEXPORT void JNICALL FN(nSetTempo)(JNIEnv*, jclass, jdouble bpm) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (!gLink) return;
+  auto st = gLink->captureAppSessionState(); st.setTempo(bpm, gLink->clock().micros()); gLink->commitAppSessionState(st);
+}
+JNIEXPORT void JNICALL FN(nPlay)(JNIEnv*, jclass, jboolean play, jdouble q) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (!gLink) return;
+  auto st = gLink->captureAppSessionState();
+  st.setIsPlayingAndRequestBeatAtTime(play, gLink->clock().micros(), 0, q);
+  gLink->commitAppSessionState(st);
+}
+JNIEXPORT void JNICALL FN(nStartStopSync)(JNIEnv*, jclass, jboolean on) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (gLink) gLink->enableStartStopSync(on);
+}
 
 } // extern "C"

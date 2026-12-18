@@ -706,6 +706,13 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean linkListen(String id) { return LinkAudioBridge.AVAILABLE && LinkAudioBridge.nListen(id); }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
     @JavascriptInterface public boolean linkRecStart() { return link.startRec(clips.unique("link-" + Clips.stamp())); }
+    @JavascriptInterface public String linkClock(double q) {
+      if (!LinkAudioBridge.AVAILABLE) return "[]";
+      double[] v = LinkAudioBridge.nClock(q);
+      return "[" + v[0] + "," + v[1] + "," + v[2] + "," + v[3] + "," + v[4] + "," + v[5] + "]";
+    }
+    @JavascriptInterface public void linkTempo(double bpm) { if (LinkAudioBridge.AVAILABLE) LinkAudioBridge.nSetTempo(bpm); }
+    @JavascriptInterface public void linkPlay(boolean on) { if (LinkAudioBridge.AVAILABLE) LinkAudioBridge.nPlay(on, 4); }
     @JavascriptInterface public String linkRecStop() { String n = link.stopRec(); return n == null ? "" : n; }
 
     /* Bluetooth MIDI */

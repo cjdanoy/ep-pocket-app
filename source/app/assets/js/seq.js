@@ -39,11 +39,11 @@
   }
   function draw() {
     const p = P();
-    $('sPlay').textContent = playing ? '■' : (Clock.src === 'ext' ? '▶ EP' : '▶');
+    $('sPlay').textContent = playing ? '■' : (Clock.src === 'ext' ? '▶ EP' : Clock.src === 'link' ? '▶ Link' : '▶');
     $('sPlay').classList.toggle('on', playing);
     $('sRec').classList.toggle('on', rec);
     $('sPat').textContent = (D.mode === 'song' ? 'Song · ' : '') + 'Pattern ' + (D.cur + 1) + ' · ' + p.len;
-    $('sBpm').textContent = Clock.src === 'ext' ? 'EP clock' + (Clock.extBpm ? ' ' + Math.round(Clock.extBpm) : '') : Clock.bpm + ' BPM';
+    $('sBpm').textContent = Clock.src === 'ext' ? 'EP clock' + (Clock.extBpm ? ' ' + Math.round(Clock.extBpm) : '') : Clock.src === 'link' ? 'Link ' + Clock.bpm + (Clock.link.peers > 0 ? ' · ' + Clock.link.peers + ' peer' + (Clock.link.peers > 1 ? 's' : '') : ' · alone') : Clock.bpm + ' BPM';
     for (const b of $('sTracks').children) b.setAttribute('aria-pressed', +b.dataset.t === V.track);
     const pads = $('sPads');
     pads.hidden = V.track === 5;
@@ -127,6 +127,7 @@
 
   /* ---------- transport ---------- */
   function play() {
+    if (Clock.src === 'link') { Clock.play(!playing); return }
     if (playing) return stop();
     if (Clock.src === 'ext') { App.toast('Press play on the EP. It needs MIDI clock out on (system code 102).'); armedExt = true; return }
     begin();
@@ -134,14 +135,16 @@
     Clock.want('seq', true);
   }
   let armedExt = false;
-  function begin() { playing = true; stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
+  function begin() { playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
   function stop() {
-    playing = false; armedExt = false; nowStep = -1; markNow(-1);
+    playing = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
     if (Clock.src === 'int') { Clock.want('seq', false); if (Clock.run && Clock.sendOut) App.send([0xFC]) }
     App.panic(); draw();
   }
-  on('extstart', () => { if (Clock.src === 'ext') { begin(); startN = Clock.n } });
-  on('extstop', () => { if (Clock.src === 'ext' && playing) { playing = false; nowStep = -1; markNow(-1); draw() } });
+  on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin() } });
+  on('extstop', () => { if (Clock.ext() && playing) { playing = false; nowStep = -1; markNow(-1); emit('transport', {on: false}); App.panic(); draw() } });
+  on('bpm', () => { if (App.tab === 'seq') draw() });
+  on('linkpeers', () => { if (App.tab === 'seq') draw() });
 
   on('tick', t => {
     if (!playing) return;
@@ -239,10 +242,10 @@
       const s = trackSteps()[V.sel];
       if (s) { if (V.track === 5) s.vel = clamp((s.vel || 100) + d * 6, 1, 127); else s.v = clamp(s.v + d * 6, 1, 127); save(); draw(); App.toast('Velocity ' + (s.v || s.vel), 600); return }
     }
-    if (Clock.src === 'int') { Clock.setBpm(Clock.bpm + d); draw() }
+    if (Clock.src !== 'ext') { Clock.setBpm(Clock.bpm + d); draw() }
   };
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('clocksrc', () => { if (playing) stop(); draw() });
-  App.Seq = {lastChord: null, get playing() { return playing }, stop};
+  App.Seq = {lastChord: null, get playing() { return playing }, get startN() { return startN }, stop, play};
   App.shows.seq = draw;
 })();
