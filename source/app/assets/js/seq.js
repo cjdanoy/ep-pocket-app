@@ -21,7 +21,7 @@
   root.append(
     h('div', {class: 'row'},
       h('button', {id: 'sPlay', class: 'nf', style: 'width:54px'}, '▶'),
-      h('button', {id: 'sSolo', class: 'nf', title: 'Stop only the sequencer; the EP and the project keep running', style: 'width:54px', hidden: true}, '■ seq'),
+      h('button', {id: 'sSolo', class: 'nf', title: 'Mute the sequencer: it keeps following the clock but sends nothing; unmute to drop back in on the next step', style: 'width:54px', hidden: true}, '🔊 seq'),
       h('button', {id: 'sRec', class: 'nf', style: 'width:46px'}, '●'),
       h('button', {id: 'sRoll', class: 'nf', title: 'Hold: repeat the current step on the beat (slide up = faster)', style: 'width:54px'}, 'ROLL'),
       h('button', {id: 'sPat'}, ''),
@@ -44,6 +44,8 @@
     $('sPlay').textContent = playing ? '■' : (Clock.src === 'ext' ? '▶ EP' : Clock.src === 'link' ? '▶ Link' : '▶');
     $('sPlay').classList.toggle('on', playing);
     $('sSolo').hidden = !playing;
+    $('sSolo').textContent = muted ? '🔇 seq' : '🔊 seq'; $('sSolo').classList.toggle('on', muted);
+    $('sSteps').classList.toggle('muted', muted);
     $('sRec').classList.toggle('on', rec);
     $('sPat').textContent = (D.mode === 'song' ? 'Song · ' : '') + 'Pattern ' + (D.cur + 1) + ' · ' + p.len;
     $('sBpm').textContent = Clock.src === 'ext' ? 'EP clock' + (Clock.extBpm ? ' ' + Math.round(Clock.extBpm) : '') : Clock.src === 'link' ? 'Link ' + Clock.bpm + (Clock.link.peers > 0 ? ' · ' + Clock.link.peers + ' peer' + (Clock.link.peers > 1 ? 's' : '') : ' · alone') : Clock.bpm + ' BPM';
@@ -142,14 +144,15 @@
     startN = 0;
     Clock.want('seq', true);
   }
-  /* stop only the R1's sequencer: the clock, the EP, Link and the DAW keep going */
+  /* mute the R1's sequencer: it keeps counting steps on the clock (playhead, song mode) but sends nothing,
+     so unmuting drops it straight back in on the next step, in time with everything else */
+  let muted = false;
   function stopSeqOnly() {
     if (!playing) return;
-    if (Clock.src === 'int') Clock.want('keep', true);
-    playing = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
-    if (Clock.src === 'int') Clock.want('seq', false);
-    App.allOff?.(); draw();
-    App.toast('Sequencer stopped · the project keeps running', 1500);
+    muted = !muted;
+    if (muted) { roll = null; App.allOff?.() }
+    draw();
+    App.toast(muted ? '🔇 Sequencer muted · still following the clock' : '🔊 Sequencer back in', 1200);
   }
   function rejoin() {
     begin(); startN = Math.ceil((Clock.n + 1) / 96) * 96;
@@ -159,12 +162,12 @@
   let armedExt = false;
   function begin() { playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
   function stop() {
-    playing = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
+    playing = false; muted = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
     if (Clock.src === 'int') { Clock.want('keep', false); Clock.want('seq', false) }
     App.panic(); draw();
   }
   on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin() } });
-  on('extstop', () => { if (Clock.ext() && playing) { playing = false; nowStep = -1; markNow(-1); emit('transport', {on: false}); App.panic(); draw() } });
+  on('extstop', () => { if (Clock.ext() && playing) { playing = false; muted = false; nowStep = -1; markNow(-1); emit('transport', {on: false}); App.panic(); draw() } });
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('linkpeers', () => { if (App.tab === 'seq') draw() });
 
@@ -194,7 +197,7 @@
     if (App.Euclid?.active) return;                     // Euclid is the engine right now
     const rel = t.n - startN;
     if (rel < 0) return;
-    if (roll && rel % roll.rate === 0 && !(roll.first && performance.now() + t.delay - roll.at < t.ms * roll.rate * 0.5)) { roll.first = false; fire(roll.pat, roll.i, t.delay, t.ms * roll.rate, true, roll.k++) }
+    if (roll && !muted && rel % roll.rate === 0 && !(roll.first && performance.now() + t.delay - roll.at < t.ms * roll.rate * 0.5)) { roll.first = false; fire(roll.pat, roll.i, t.delay, t.ms * roll.rate, true, roll.k++) }
     if (rel % 6) return;
     let pat = D.pats[playPat];
     let i;
@@ -208,7 +211,7 @@
     }
     const stepMs = t.ms * 6;
     const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
-    if (!roll) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps
+    if (!roll && !muted) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps; muted = count only
     const when = performance.now() + delay;
     recent.push([i, when, playPat]); if (recent.length > 8) recent.shift();
     if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (App.tab === 'seq') markNow(i) } }, delay);

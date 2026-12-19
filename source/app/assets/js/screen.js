@@ -16,7 +16,13 @@
   function draw() {
     if (!N.screenInfo) return box.replaceChildren(h('p', {class: 'lbl'}, 'Needs the newest Eepy Pal.'));
     info();
-    box.replaceChildren(
+    const phoneBox = S.phone && N.dreamDeck ? h('div', {},
+      h('p', {class: 'lbl'}, 'Watch and play your R1 from this phone:'),
+      h('div', {class: 'row'},
+        h('button', {class: 'loopbig', onclick: () => { const r = N.dreamDeck('open'); if (r !== 'ok') App.toast(r, 3500) }}, '🌙 Open Dream Deck'),
+        h('button', {onclick: () => { const r = N.dreamDeck('pin'); App.toast(r === 'asked' ? 'Tap "Add" to put Dream Deck on your home screen' : r, 3500) }}, '+ Home screen')),
+      h('p', {class: 'lbl'}, 'Turning it on below is only for letting another phone watch THIS device.')) : '';
+    box.replaceChildren(phoneBox,
       h('button', {class: 'loopbig' + (S.on ? ' on' : ''), onclick: () => { S = JSON.parse(N.screenSet(!S.on) || '{}'); draw() }}, S.on ? '🌙 Dream Deck is ON' : '🌙 Turn on Dream Deck'),
       S.on ? h('div', {},
         S.viewer ? h('p', {class: 'lbl'}, '👀 ' + S.viewer + ' is watching and can play this screen.') : '',

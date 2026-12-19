@@ -993,10 +993,28 @@ public class MainActivity extends Activity {
       try {
         String ip = Share.localIp();
         return new JSONObject().put("on", screen.on()).put("pin", screen.on() ? screen.pin() : "").put("ip", ip == null ? "" : ip)
-            .put("viewer", screen.viewer() == null ? "" : screen.viewer()).put("paired", screen.paired()).put("id", screen.id()).toString();
+            .put("viewer", screen.viewer() == null ? "" : screen.viewer()).put("paired", screen.paired()).put("id", screen.id())
+            .put("phone", getResources().getConfiguration().smallestScreenWidthDp >= 330).toString();
       } catch (Exception e) { return "{}"; }
     }
     @JavascriptInterface public void screenForget() { screen.forget(); }
+    /** On a phone: open Dream Deck, or ask the launcher to pin its icon to the home screen. */
+    @JavascriptInterface public String dreamDeck(String what) {
+      try {
+        android.content.ComponentName cn = new android.content.ComponentName(MainActivity.this, ScreenActivity.class);
+        getPackageManager().setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        Intent i = new Intent(Intent.ACTION_MAIN).setComponent(cn).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if ("pin".equals(what)) {
+          android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+          if (sm == null || !sm.isRequestPinShortcutSupported()) return "This launcher can't add icons from apps: find Dream Deck in the app drawer and drag it out.";
+          sm.requestPinShortcut(new android.content.pm.ShortcutInfo.Builder(MainActivity.this, "dreamdeck").setShortLabel("Dream Deck")
+              .setIcon(android.graphics.drawable.Icon.createWithResource(MainActivity.this, getResources().getIdentifier("icon_screen", "drawable", getPackageName()))).setIntent(i).build(), null);
+          return "asked";
+        }
+        ui.post(() -> startActivity(i));
+        return "ok";
+      } catch (Exception e) { return "Couldn't: " + e.getMessage(); }
+    }
 
     /* Broadcast to Link (this phone's other apps → a Link Audio channel) */
     @JavascriptInterface public String linkCastSet(boolean on, String name) {

@@ -58,6 +58,7 @@ h3{margin:8px 0 4px;font-size:14px}
 .st.on{background:var(--ok);border-color:var(--ok);color:#0c1a12}
 .st.q4{border-left:3px solid var(--dim)}
 .st.now{outline:2px solid var(--hot);outline-offset:-2px}
+#sSteps.muted{opacity:.55}#sSteps.muted .st.now{outline-style:dashed}#sSolo.on{background:var(--hot);color:#141414}
 .st.sel{box-shadow:0 0 0 2px var(--arm)}
 .st small{position:absolute;left:0;right:0;bottom:1px;font-size:9px}
 .st .vb{position:absolute;left:2px;right:2px;bottom:2px;height:3px;background:#0c1a12;opacity:.5}
