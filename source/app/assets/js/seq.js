@@ -23,6 +23,7 @@
       h('button', {id: 'sPlay', class: 'nf', style: 'width:54px'}, '▶'),
       h('button', {id: 'sSolo', class: 'nf', title: 'Stop only the sequencer; the EP and the project keep running', style: 'width:54px', hidden: true}, '■ seq'),
       h('button', {id: 'sRec', class: 'nf', style: 'width:46px'}, '●'),
+      h('button', {id: 'sRoll', class: 'nf', title: 'Hold: repeat the current step on the beat (slide up = faster)', style: 'width:54px'}, 'ROLL'),
       h('button', {id: 'sPat'}, ''),
       h('button', {id: 'sBpm'}, ''),
       h('button', {id: 'sSet', class: 'nf', 'aria-label': 'Sequencer settings'}, '⚙')),
@@ -167,11 +168,34 @@
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('linkpeers', () => { if (App.tab === 'seq') draw() });
 
+  /* ---------- stutter roll: hold ROLL to repeat the step that was playing, on the grid; the song keeps moving underneath ---------- */
+  const RR = [[12, '1/8'], [8, '1/8T'], [6, '1/16'], [4, '1/16T'], [3, '1/32'], [2, '1/48']];
+  let roll = null;
+  const rollRate = (e, y0) => RR[clamp(2 + Math.round((y0 - e.clientY) / 28), 0, RR.length - 1)][0];   // starts at 1/16; slide up = faster, down = slower
+  function fire(pat, i, delay, stepMs, isRoll, k) {
+    const padCh = App.Pads.settings.ch;
+    for (const key in pat.tracks) {
+      const s = pat.tracks[key][i]; if (!s) continue;
+      if (!isRoll && s.c < 100 && Math.random() * 100 >= s.c) continue;
+      const [g, o] = key.split(':').map(Number);
+      if (isRoll) { const v = clamp(Math.round(s.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127); if (g === 4) App.Pads.playLocal(o, v, delay); else App.hit(36 + g * 12 + o, v, padCh, delay, stepMs * 0.6); continue }
+      const rr = s.r > 1 ? s.r : 1, gap = stepMs / rr;                // ratchet: r even hits inside the step, a touch quieter after the first
+      for (let q = 0; q < rr; q++) {
+        const v = rr === 1 ? s.v : q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
+        if (g === 4) App.Pads.playLocal(o, v, delay + q * gap);
+        else App.hit(36 + g * 12 + o, v, padCh, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
+      }
+    }
+    const c = pat.chords[i];
+    if (c) App.Chord.play(c, delay, (isRoll ? 0.6 : c.l * 0.95) * stepMs, chordPrev);
+  }
   on('tick', t => {
     if (!playing) return;
     if (App.Euclid?.active) return;                     // Euclid is the engine right now
     const rel = t.n - startN;
-    if (rel < 0 || rel % 6) return;
+    if (rel < 0) return;
+    if (roll && rel % roll.rate === 0 && !(roll.first && performance.now() + t.delay - roll.at < t.ms * roll.rate * 0.5)) { roll.first = false; fire(roll.pat, roll.i, t.delay, t.ms * roll.rate, true, roll.k++) }
+    if (rel % 6) return;
     let pat = D.pats[playPat];
     let i;
     if (t.glitch) i = Math.floor(rel / 6) % pat.len;            // glitch is replaying ticks: follow them, don't advance
@@ -184,24 +208,23 @@
     }
     const stepMs = t.ms * 6;
     const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
-    const padCh = App.Pads.settings.ch;
-    for (const k in pat.tracks) {
-      const s = pat.tracks[k][i]; if (!s) continue;
-      if (s.c < 100 && Math.random() * 100 >= s.c) continue;
-      const [g, o] = k.split(':').map(Number);
-      const rr = s.r > 1 ? s.r : 1, gap = stepMs / rr;                // ratchet: r even hits inside the step, a touch quieter after the first
-      for (let q = 0; q < rr; q++) {
-        const v = rr === 1 ? s.v : q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
-        if (g === 4) App.Pads.playLocal(o, v, delay + q * gap);
-        else App.hit(36 + g * 12 + o, v, padCh, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
-      }
-    }
-    const c = pat.chords[i];
-    if (c) App.Chord.play(c, delay, c.l * stepMs * 0.95, chordPrev);
+    if (!roll) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps
     const when = performance.now() + delay;
     recent.push([i, when, playPat]); if (recent.length > 8) recent.shift();
     if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (App.tab === 'seq') markNow(i) } }, delay);
   });
+  {
+    const b = $('sRoll');
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (!playing) return App.toast('Press ▶ first: ROLL repeats the step that\'s playing', 1500);
+      try { b.setPointerCapture(e.pointerId) } catch {}
+      const last = recent[recent.length - 1], i = last ? last[0] : Math.max(0, nowStep);
+      roll = {pat: D.pats[last ? last[2] : playPat], i, rate: 6, y0: e.clientY, k: 0, first: true, at: performance.now()}; b.classList.add('on');
+    });
+    b.addEventListener('pointermove', e => { if (roll && b.hasPointerCapture?.(e.pointerId)) { const r = rollRate(e, roll.y0); if (r !== roll.rate) { roll.rate = r; b.textContent = RR.find(x => x[0] === r)[1] } } });
+    const up = () => { roll = null; b.classList.remove('on'); b.textContent = 'ROLL' };
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('contextmenu', e => e.preventDefault());
+  }
 
   /* ---------- recording ---------- */
   on('rec', ev => {

@@ -4,7 +4,7 @@
   // EP keypad layout top-left to bottom-right, with each pad's note offset in its group
   const LAY = [['7', 9], ['8', 10], ['9', 11], ['4', 6], ['5', 7], ['6', 8], ['1', 3], ['2', 4], ['3', 5], ['.', 0], ['0', 1], ['ENT', 2]];
   const GROUPS = ['A', 'B', 'C', 'D', 'R1'];
-  const S = Object.assign({group: 0, vel: 100, ch: 0, view: 'pads', r1: Array(12).fill(null)}, store.get('pads', {}));
+  const S = Object.assign({group: 0, vel: 100, ch: 0, view: 'pads', r1: Array(12).fill(null), roll: false, rollRate: 6, rollFinger: true, rollRamp: 'flat'}, store.get('pads', {}));
   const save = () => store.set('pads', S);
 
   const root = $('t-pads');
@@ -16,6 +16,8 @@
         h('div', {class: 'grid', id: 'pGrid', style: 'grid-template-columns:repeat(3,1fr)'})),
       h('div', {},
         h('label', {}, 'Velocity ', h('output', {id: 'pVelV'}), h('input', {type: 'range', id: 'pVel', min: 1, max: 127})),
+        h('div', {class: 'row rollrow'}, h('button', {id: 'pRoll', class: 'nf'}, 'ROLL'), h('div', {class: 'seg', id: 'pRollRate'}),
+          h('button', {id: 'pRollMore', class: 'nf', 'aria-label': 'Roll options'}, '⋯')),
         h('div', {class: 'lbl', id: 'pTip'}))),
     h('div', {id: 'pFx', hidden: true},
       h('div', {class: 'xy', id: 'xy'}, h('div', {class: 'dot', id: 'dot'})),
@@ -53,6 +55,34 @@
     if (b) { setTimeout(() => b.classList.add('down'), delay); setTimeout(() => b.classList.remove('down'), delay + 120) }
   }
 
+  /* ---------- Stutter roll: with ROLL on, a held pad repeats on the clock grid (1/8 … 1/32, triplets).
+     Slide your finger up the pad for faster rolls when "finger sets speed" is on. ---------- */
+  const RATES = [[12, '1/8'], [8, '1/8T'], [6, '1/16'], [4, '1/16T'], [3, '1/32']];
+  const rolls = new Map();   // pointerId -> {n|o, rate, k, vel}
+  function drawRoll() {
+    $('pRoll').classList.toggle('on', S.roll);
+    $('pRollRate').replaceChildren(...RATES.map(([v, t]) => h('button', {'aria-pressed': String(S.rollRate === v), onclick: () => { S.rollRate = v; save(); drawRoll() }}, t)));
+  }
+  function rateFrom(e, b) {
+    if (!S.rollFinger || !b) return S.rollRate;
+    const p = App.localPt(e, b), i = clamp(Math.floor((1 - p.y) * RATES.length), 0, RATES.length - 1);   // bottom = slow, top = fast
+    return RATES[i][0];
+  }
+  on('clk', t => {
+    if (!rolls.size) return;
+    for (const r of rolls.values()) {
+      if (t.n % r.rate) continue;
+      if (r.first) { r.first = false; if (performance.now() + t.delay - r.at < t.ms * r.rate * 0.5) continue }   // too close to the press, which was the first hit
+      r.k++;
+      const v = clamp(Math.round(S.rollRamp === 'up' ? r.vel * (0.45 + Math.min(1, r.k / 16) * 0.55) : S.rollRamp === 'down' ? r.vel * Math.max(0.2, 1 - r.k / 20) : r.vel), 1, 127);
+      if (r.o != null) playLocal(r.o, v, t.delay);
+      else App.hit(r.n, v, S.ch, t.delay, t.ms * r.rate * 0.6);
+    }
+  });
+  const rollStart = (id, r) => { rolls.set(id, Object.assign({k: 0, first: true, at: performance.now()}, r)); App.Clock.wantTicks('roll', true) };
+  const rollEnd = id => { if (rolls.delete(id) && !rolls.size) App.Clock.wantTicks('roll', false) };
+  $('pGrid').addEventListener('pointermove', e => { const r = rolls.get(e.pointerId); if (r && S.rollFinger) { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pad'); if (b) r.rate = rateFrom(e, b) } });
+
   const ptr = new Map(); let longT = 0;
   $('pGrid').addEventListener('pointerdown', e => {
     const b = e.target.closest('.pad'); if (!b) return;
@@ -62,7 +92,14 @@
       clearTimeout(longT);
       longT = setTimeout(() => { ptr.delete(e.pointerId); pick(o) }, 550);
       ptr.set(e.pointerId, {local: o});
-      if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}) }
+      if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}); if (S.roll) rollStart(e.pointerId, {o, rate: rateFrom(e, b), vel: S.vel}) }
+      return;
+    }
+    if (S.roll) {                                             // roll: short hits on the grid instead of one held note
+      const n = +b.dataset.n, rate = rateFrom(e, b);
+      App.hit(n, S.vel, S.ch, 0, App.Clock.tickMs() * rate * 0.6);
+      ptr.set(e.pointerId, {roll: true}); rollStart(e.pointerId, {n, rate, vel: S.vel});
+      emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
       return;
     }
     App.noteOn('p' + e.pointerId, +b.dataset.n, S.vel, S.ch);
@@ -71,7 +108,7 @@
   });
   on('up', id => {
     const p = ptr.get(id); if (!p) return;
-    ptr.delete(id); clearTimeout(longT);
+    ptr.delete(id); clearTimeout(longT); rollEnd(id);
     if (p.note != null) App.noteOff('p' + id);
   });
   $('pGrid').addEventListener('contextmenu', e => e.preventDefault());
@@ -91,6 +128,12 @@
   $('pGroups').onclick = e => { const b = e.target.closest('button'); if (b) { App.allOff(); S.group = +b.dataset.g; save(); draw() } };
   $('pView').onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); draw() } };
   $('pVel').oninput = e => setVel(+e.target.value);
+  $('pRoll').onclick = () => { S.roll = !S.roll; save(); drawRoll(); App.toast(S.roll ? 'ROLL on: hold a pad to stutter it on the beat' + (S.rollFinger ? ' (slide up = faster)' : '') : 'ROLL off', 1600) };
+  $('pRollMore').onclick = () => App.sheet(b => b.append(h('h3', {}, 'Stutter roll'),
+    (() => { const c = h('input', {type: 'checkbox'}); c.checked = S.rollFinger; c.onchange = () => { S.rollFinger = c.checked; save() }; return h('label', {class: 'chk'}, c, ' Finger height sets the speed (bottom 1/8 → top 1/32)') })(),
+    h('label', {}, 'Velocity over the roll ', (() => { const s = h('select', {}, ...[['flat', 'Steady'], ['up', 'Build up'], ['down', 'Fade out']].map(([v, t]) => h('option', {value: v, selected: S.rollRamp === v}, t))); s.onchange = () => { S.rollRamp = s.value; save() }; return s })()),
+    h('p', {class: 'lbl'}, 'Rolls lock to the clock (the R1, Link or the EP), so they always land on the beat.')));
+  drawRoll();
 
   /* FX X/Y */
   let x = 64, y = 64;

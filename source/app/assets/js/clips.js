@@ -363,6 +363,7 @@
     else if (e.ev === 'dlDone') { App.toast(e.error ? (e.error === 'cancelled' ? 'Download cancelled' : 'Download failed: ' + e.error) : 'Stem model ready'); drawStems() }
     else if (e.ev === 'done') {
       clearInterval(ST.poll); App.closeSheet(); drawList();
+      if (ST.cb) { const cb = ST.cb; ST.cb = null; return cb(e) }      // someone else (Kit Forge) asked for these stems
       if (!e.ok) return App.toast(e.error === 'cancelled' ? 'Split cancelled' : e.error, 4000);
       const names = e.files.map(f => f.split('/').pop());
       say('Split in ' + fmt(e.seconds) + ': ' + names.map(n => n.replace(/\.wav$/i, '')).join(', '));
@@ -497,6 +498,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {split: n => splitClip(n), edit: n => edit(n), decode: n => decode(n), fromBuffer: async (ab, name) => { const n = await writeClip(name, wav16(await to48(ab))); drawList(); return n }, get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {split: (n, cb) => { ST.cb = cb || null; splitClip(n) }, list: () => load(), stemInfo: () => sst(), edit: n => edit(n), decode: n => decode(n), fromBuffer: async (ab, name) => { const n = await writeClip(name, wav16(await to48(ab))); drawList(); return n }, get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();
