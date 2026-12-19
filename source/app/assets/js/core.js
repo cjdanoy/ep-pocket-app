@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.17.1';
+  const VERSION = '2.18.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -279,7 +279,7 @@ window.App = (() => {
   /* ---------- clock (24 PPQN) ---------- */
   const Clock = {
     bpm: store.get('bpm', 120), src: store.get('clockSrc', 'int'), sendOut: store.get('clockOut', false),
-    run: false, n: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0,
+    run: false, n: 0, fn: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0,
     setBpm(b) {
       this.bpm = clamp(Math.round(b * 10) / 10, 40, 300); store.set('bpm', this.bpm);
       if (this.src === 'link' && N?.linkTempo) { N.linkTempo(this.bpm); this.link.bpm = this.bpm }
@@ -323,7 +323,7 @@ window.App = (() => {
         const delay = Math.max(0, (k - nowT) * tickMs + off);
         if (this.sendOut) send([0xF8], delay);
         if (!this.run || k >= this.n) this.n = k;
-        emitTick({n: k, delay, ms: tickMs});
+        emitTick({n: k, delay, ms: tickMs}); emit('clk', {n: k, delay, ms: tickMs, run: this.run});
         L.last = k;
       }
     },
@@ -338,14 +338,17 @@ window.App = (() => {
     get free() { return this.src === 'int' && this.sendOut },
     tickOn() { if (this.ticking) return; this.ticking = true; this.next = performance.now() + 40; clearInterval(this.timer); this.timer = setInterval(() => this.loop(), 20); this.loop() },
     tickOff() { this.ticking = false; clearInterval(this.timer) },
-    keep() { if (this.free) this.tickOn(); else if (!this.run) this.tickOff() },
+    keep() { if (this.free || this.tickUsers.size) this.tickOn(); else if (!this.run) this.tickOff() },
+    tickUsers: new Set(),
+    /* clock ticks without starting the transport (the arp): the EP is not started or stopped by this */
+    wantTicks(who, yes) { yes ? this.tickUsers.add(who) : this.tickUsers.delete(who); if (this.src === 'int') this.keep() },
     start() {
       this.n = 0; this.run = true;
       if (!this.ticking) this.tickOn();
       if (this.sendOut) send([0xFA], Math.max(0, this.next - performance.now() - 1));
     },
     restart() { if (this.src === 'int' && this.run) { const t = this.next; this.n = 0; if (this.sendOut) send([0xFA], Math.max(0, t - performance.now() - 1)) } },
-    halt() { this.run = false; if (this.sendOut) send([0xFC]); if (!this.free) this.tickOff() },
+    halt() { this.run = false; if (this.sendOut) send([0xFC]); if (!this.free && !this.tickUsers.size) this.tickOff() },
     /* the EP's own transport, from CONF (Start EP / Stop EP) */
     epStart() { if (this.src === 'link') { if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.play(true); return true } if (this.src !== 'int') return false; if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.tickOn(); send([0xFA], Math.max(0, this.next - performance.now() - 1)); return true },
     epStop() { if (this.src === 'link') this.play(false); else send([0xFC]) },
@@ -356,6 +359,7 @@ window.App = (() => {
       while (this.next < now + 110) {
         const delay = Math.max(0, this.next - now);
         if (this.sendOut) send([0xF8], delay);
+        emit('clk', {n: this.run ? this.n : this.fn, delay, ms: tick, run: this.run}); this.fn = (this.fn || 0) + 1;   // clock ticks for anyone (the arp), playing or not
         if (this.run) { emitTick({n: this.n, delay, ms: tick}); this.n++ }
         this.next += tick;
       }
@@ -375,7 +379,7 @@ window.App = (() => {
       const t = performance.now();
       if (Clock.lastExt) { const d = t - Clock.lastExt; if (d > 2 && d < 200) { const inst = 2500 / d; Clock.extBpm = Clock.extBpm ? Clock.extBpm * 0.95 + inst * 0.05 : inst } }
       Clock.lastExt = t;
-      emitTick({n: Clock.n++, delay: 0, ms: Clock.tickMs()});
+      emit('clk', {n: Clock.n, delay: 0, ms: Clock.tickMs(), run: Clock.run}); emitTick({n: Clock.n++, delay: 0, ms: Clock.tickMs()});
     } else if (b === 0xFA) { Clock.n = 0; emit('extstart') }
     else if (b === 0xFB) emit('extstart')
     else if (b === 0xFC) emit('extstop');

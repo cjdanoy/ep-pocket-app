@@ -474,3 +474,6 @@ nav button.blink{animation:navblink .45s steps(3)}
 .playsw{margin:0 0 6px}.playsw button{flex:1;min-height:30px;font-size:11px;padding:4px}
 .lkrow{display:grid;grid-template-columns:16px 1fr 60px;gap:6px;align-items:center;margin:4px 0}.lkrow b{color:var(--dim);font-size:11px}.lkrow select{min-width:0}.lkrow .meter{height:8px}
 #nav button{font-size:10px;padding-left:2px;padding-right:2px}
+
+.arpsteps{display:flex;gap:2px;flex-wrap:wrap;margin:4px 0}.arpsteps i{flex:1;min-width:16px;text-align:center;font:700 10px ui-monospace,monospace;padding:4px 0;background:#262626;border:1px solid #333;font-style:normal}
+.arpsteps i.rest{color:#555}.arpsteps i.tie{color:#777}.arpsteps i.chord{color:var(--hot)}.arpsteps i.now{background:var(--ok);color:#141414}

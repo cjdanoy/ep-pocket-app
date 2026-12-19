@@ -16,7 +16,7 @@
   const S = Object.assign({
     key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
-    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, wheel: 'inv',
+    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, wheel: 'inv',
     mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
@@ -149,26 +149,56 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && !S.hold) { rootsDown.length = 0; stopAll() } });
   function retrigger() { if (cur && (sounding.length || arpNotes)) trigger(cur.root, true) }
 
-  /* ---------- arp ---------- */
-  let arpNotes = null, arpVel = 100, arpI = 0, arpUp = true;
+  /* ---------- arp ----------
+     Locked to the clock's grid: step = tick / rate, so the pattern lines up with the bar the EP (or Link) is playing.
+     Pattern steps (Cthulhu-style): a number = a chord tone (0 = lowest; past the top wraps up an octave),
+     ^ / v = octave up / down, ! = accent, c = the whole chord, r = rest, - = hold the previous step longer. */
+  const ARPS = {
+    up: ['Up', null], down: ['Down', null], updown: ['Up-down', null], random: ['Random', null],
+    alberti: ['Alberti', '0 2 1 2'], thirds: ['Broken thirds', '0 2 1 3 2 4 3 1'], pedal: ['Pedal root', '0 2 0 3 0 1 0 2'],
+    ladder: ['Ladder', '0 1 2 3 1 2 3 4'], cascade: ['Cascade', '3 2 1 0 2 1 0 r'], chime: ['Chime', '4 3 4 2 4 1 4 0'],
+    octbounce: ['Octave bounce', '0 0^ 1 1^ 2 2^ 1 1^'], synthwave: ['Synthwave', '0 0^ 2 0^ 1 0^ 2 0^'], pick: ['Guitar pick', '0 2 1 2 3 2 1 2'],
+    arcade: ['Arcade', '0 1 2 3^ 2 1'], echo: ['Echo climb', '0 1 0 2 1 3 2 4'], skip: ['Euro skip', '0 r 2 1 r 3 2 r'],
+    bounce332: ['3·3·2 bounce', '0! - - 2 - - 1 -'], tresillo: ['Tresillo stabs', 'c! r r c r r c r'], pulse: ['Pulse stabs', 'c - r c r c - r'],
+    gate: ['Trance gate', 'c! c r c c r c c r c r c c! r c r'], dub: ['Dub offbeat', 'r r c r r r c r'], piano: ['Piano ballad', '0v 2 1^ 2 0v 2 1^ 2'],
+    rise: ['Riser', '0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15'], hooky: ['Hook', '2! 1 0 1 2 2 2 r 1 1 1 r 2 4 4 r'], waltz: ['Waltz', '0v! 2 2']
+  };
+  const parse = str => str.split(/\s+/).filter(Boolean).map(tk => ({
+    rest: tk === 'r', tie: tk === '-', chord: tk[0] === 'c', i: parseInt(tk, 10) || 0,
+    oct: (tk.match(/\^/g) || []).length - (tk.match(/v/g) || []).length, acc: tk.includes('!')
+  }));
+  let arpNotes = null, arpBase = null, arpVel = 100, arpUser = '';
   function startArp(notes, vel) {
     const n = [];
     for (let o = 0; o < S.arpOct; o++) for (const x of notes) n.push(x + 12 * o);
-    arpNotes = n.filter(x => x <= 127); arpVel = vel; arpI = 0; arpUp = true;
-    Clock.want('arp', true);
+    arpNotes = n.filter(x => x <= 127); arpBase = notes.slice(); arpVel = vel;
+    Clock.wantTicks('arp', true);                              // ticks only: holding a chord never starts or stops the EP
   }
-  function stopArp() { arpNotes = null; Clock.want('arp', false) }
-  on('tick', t => {
+  function stopArp() { arpNotes = null; Clock.wantTicks('arp', false) }
+  const patOf = () => { const p = ARPS[S.arpPat]; return p && p[1] ? parse(p[1]) : S.arpPat === 'user' && arpUser ? parse(arpUser) : null };
+  on('clk', t => {
     if (!arpNotes || t.n % S.arpRate) return;
-    const L = arpNotes, k = L.length;
-    let i;
-    if (S.arpPat === 'down') i = k - 1 - (arpI % k);
-    else if (S.arpPat === 'random') i = Math.floor(Math.random() * k);
-    else if (S.arpPat === 'updown' && k > 1) { const p = arpI % (2 * k - 2); i = p < k ? p : 2 * k - 2 - p }
-    else i = arpI % k;
-    arpI++;
-    out.hit(L[i], arpVel, t.delay, t.ms * S.arpRate * 0.6);
+    const step = Math.floor(t.n / S.arpRate), L = arpNotes, k = L.length, len = t.ms * S.arpRate;
+    const swing = step % 2 ? S.arpSwing * len * 0.5 : 0, at = t.delay + swing;
+    const pat = patOf();
+    if (!pat) {                                               // classic modes, also locked to the grid
+      let i;
+      if (S.arpPat === 'down') i = k - 1 - (step % k);
+      else if (S.arpPat === 'random') i = Math.floor(Math.random() * k);
+      else if (S.arpPat === 'updown' && k > 1) { const p = step % (2 * k - 2); i = p < k ? p : 2 * k - 2 - p }
+      else i = step % k;
+      out.hit(L[i], arpVel, at, len * S.arpGate); return;
+    }
+    const pos = step % pat.length, s = pat[pos];
+    if (s.rest || s.tie) return;
+    let hold = 1; for (let j = 1; j < pat.length && pat[(pos + j) % pat.length].tie; j++) hold++;
+    const vel = Math.min(127, s.acc ? arpVel + 25 : arpVel), dur = len * (hold - 1 + S.arpGate);
+    if (s.chord) { for (const n of arpBase) out.hit(n, vel, at, dur); return }
+    const note = L[((s.i % k) + k) % k] + 12 * (Math.floor(s.i / k) + s.oct);
+    if (note >= 0 && note <= 127) out.hit(note, vel, at, dur);
+    markStep(pos, pat.length);
   });
+  function markStep(pos, n) { const el = $('arpSteps'); if (!el || el.offsetParent === null) return; [...el.children].forEach((b, i) => b.classList.toggle('now', i === pos)) }
 
   /* ---------- UI ---------- */
   const root = $('t-chords');
@@ -393,6 +423,18 @@
   });
 
   /* ---------- settings sheet ---------- */
+  function arpRng(label, key, mn, mx, st, show) {
+    const out = h('b', {}, show(S[key])), r = h('input', {type: 'range', min: mn, max: mx, step: st, value: S[key]});
+    r.oninput = () => { S[key] = +r.value; out.textContent = show(S[key]); save() };
+    return h('label', {class: 'lbl'}, label + ' ', out, r);
+  }
+  function drawSteps() {
+    const el = $('arpSteps'); if (!el) return;
+    const p = ARPS[S.arpPat], pat = p && p[1] ? parse(p[1]) : null;
+    el.replaceChildren(...(pat ? pat.map(s => h('i', {class: s.rest ? 'rest' : s.tie ? 'tie' : s.chord ? 'chord' : '', title: ''}, s.rest ? '·' : s.tie ? '—' : s.chord ? 'C' : String(s.i) + (s.oct > 0 ? '↑' : s.oct < 0 ? '↓' : '')))
+      : [h('span', {class: 'lbl'}, (p ? p[0] : '') + ' (plays through the chord)')]));
+  }
+  setTimeout(drawSteps, 0);
   function sel(label, key, choices, after) {
     const s = h('select', {}, Object.entries(choices).map(([v, t]) => h('option', {value: v}, t)));
     s.value = String(S[key]);
@@ -456,9 +498,11 @@
       h('h3', {}, 'Arp'),
       h('div', {class: 'row'},
         sel('Rate', 'arpRate', {12: '1/8', 6: '1/16', 4: '1/16T', 3: '1/32'}),
-        sel('Pattern', 'arpPat', {up: 'Up', down: 'Down', updown: 'Up-down', random: 'Random'}),
         sel('Octaves', 'arpOct', {1: '1', 2: '2', 3: '3'})),
-      h('p', {class: 'lbl'}, 'Arp follows the tempo in More (or the EP\'s clock).'),
+      sel('Pattern', 'arpPat', Object.fromEntries(Object.entries(ARPS).map(([k, v]) => [k, v[0]])), drawSteps),
+      h('div', {id: 'arpSteps', class: 'arpsteps'}),
+      h('div', {class: 'row'}, arpRng('Gate', 'arpGate', 0.1, 1, 0.05, v => Math.round(v * 100) + '%'), arpRng('Swing', 'arpSwing', 0, 0.6, 0.02, v => Math.round(v * 100) + '%')),
+      h('p', {class: 'lbl'}, 'The arp is locked to the clock: it lines up with the bar the EP or Link is playing, and holding a chord never starts or stops the EP.'),
       h('h3', {}, 'Motion (more options)'),
       sel('Tilt left / right', 'mLR', {off: 'Off', ext: 'Extensions (7, 9 · M7, 6)', quality: 'Chord quality', inv: 'Inversion', spread: 'Spread'}, calibrate),
       sel('Tilt forward / back', 'mFB', {off: 'Off', quality: 'Chord quality (away: Maj, Sus · towards: Min, Dim)', ext: 'Extensions', vel: 'Velocity', fx: 'EP FX knob X'}, calibrate),
