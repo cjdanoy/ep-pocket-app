@@ -9,7 +9,28 @@
   while (D.pats.length < 8) D.pats.push(blank());
   D.pats.forEach(p => { if (!p.mel) p.mel = {} });
   let saveT = 0;
-  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('seq', D), 300) };
+  /* ---------- undo / redo: every change to a pattern is kept (30 deep), whatever made it:
+     steps, shake to clear, the library, Gen, clearing… ↶ brings the pattern back as it was ---------- */
+  const U = {undo: [], redo: [], snaps: D.pats.map(p => JSON.stringify(p)), quiet: false};
+  function record() {                                  // compare every pattern with how it was last time
+    if (U.quiet) return;
+    let any = false;
+    D.pats.forEach((p, i) => { const j = JSON.stringify(p); if (U.snaps[i] != null && j !== U.snaps[i]) { U.undo.push({i, j: U.snaps[i]}); any = true } U.snaps[i] = j });
+    if (!any) return;
+    while (U.undo.length > 30) U.undo.shift();
+    U.redo.length = 0; drawUndo();
+  }
+  function restore(from, to) {
+    const e = from.pop(); if (!e) return App.toast('Nothing to ' + (from === U.undo ? 'undo' : 'redo'), 900);
+    to.push({i: e.i, j: JSON.stringify(D.pats[e.i])});
+    D.pats[e.i] = JSON.parse(e.j); if (!D.pats[e.i].mel) D.pats[e.i].mel = {};
+    U.quiet = true; D.cur = e.i; if (D.mode !== 'song') playPat = D.cur; store.set('seq', D); U.quiet = false;
+    U.snaps[e.i] = e.j; App.allOff?.(); V.sel = -1; draw(); drawUndo();
+    App.toast((from === U.undo ? '↶ Undone' : '↷ Redone') + ' · pattern ' + (e.i + 1), 900);
+  }
+  const undo = () => restore(U.undo, U.redo), redo = () => restore(U.redo, U.undo);
+  function drawUndo() { const r = $('sUndoRow'); if (!r) return; r.hidden = !U.undo.length && !U.redo.length; r.style.display = r.hidden ? 'none' : ''; $('sUndo').disabled = !U.undo.length; $('sRedo').disabled = !U.redo.length }
+  const save = () => { record(); clearTimeout(saveT); saveT = setTimeout(() => store.set('seq', D), 300) };
   const V = {track: 0, pad: 9, page: 0, sel: -1};     // pad = note offset in the group (9 = pad "7")
   let playing = false, rec = false, startN = 0, stepCount = 0, nowStep = -1, songPos = 0, playPat = D.cur;
   const recent = [];                                    // [step index, time] of scheduled steps, for live record
@@ -31,6 +52,9 @@
       h('button', {id: 'sSet', class: 'nf', 'aria-label': 'Sequencer settings'}, '⚙')),
     h('div', {class: 'seg', id: 'sTracks'}, ...TR.map((t, i) => h('button', {'data-t': i}, t)), h('button', {'data-lib': 1, 'aria-label': 'Step library'}, '📚')),
     h('div', {class: 'mini', id: 'sPads'}),
+    h('div', {class: 'row undorow', id: 'sUndoRow', hidden: true, style: 'display:none'},
+      h('button', {id: 'sUndo', class: 'nf', onclick: () => undo(), 'aria-label': 'Undo'}, '↶ Undo'),
+      h('button', {id: 'sRedo', class: 'nf', onclick: () => redo(), 'aria-label': 'Redo'}, '↷ Redo')),
     h('div', {class: 'seg', id: 'sPages'}),
     h('div', {class: 'steps', id: 'sSteps'}),
     h('div', {class: 'msg', id: 'sMsg'})
@@ -347,6 +371,7 @@
     get cur() { return D.cur }, set cur(v) { D.cur = clamp(v, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get mode() { return D.mode }, set mode(v) { D.mode = v; save() },
     pattern: () => P(), save: () => save(), redraw: () => draw(), showTrack(t, pad) { V.track = t; if (pad != null) V.pad = pad; V.sel = -1; App.show('seq'); draw() },
+    undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get rec() { return rec }, set rec(v) { rec = !!v; draw() }, get muted() { return muted }, mute: () => stopSeqOnly()};
   App.shows.seq = draw;
 })();

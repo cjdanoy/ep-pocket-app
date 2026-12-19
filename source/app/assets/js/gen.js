@@ -222,39 +222,113 @@
     return out.slice(0, P.bars * 16);
   }
 
+  /* ---------- chords under the melody: score each diatonic chord against the notes in its window,
+     then pick the best path with common-practice moves (I→IV→V→I, ii→V, vi→IV…), starting and ending on I ---------- */
+  const MOVE = {0: {3: 1, 4: 1, 5: .8, 1: .5, 2: .3}, 1: {4: 1.2, 3: .4, 6: .3}, 2: {5: 1, 3: .7}, 3: {4: 1, 0: .9, 1: .6}, 4: {0: 1.3, 5: .8, 3: .3}, 5: {3: 1, 1: .9, 4: .5}, 6: {0: 1.2, 2: .4}};
+  const parentScale = () => { const sc = App.Chord.settings.scale, L = App.Chord.SCALES[sc] || []; return L.length === 7 ? sc : /minor|blues/i.test(sc) ? 'Minor' : 'Major' };
+  function harmonize(notes, bars, per, style) {
+    const W = Math.max(1, Math.round(bars * 16 / per)), w = Array.from({length: W}, () => new Float32Array(7));
+    let pos = 0;
+    for (const e of notes) { if (e.s != null) { const k = Math.min(W - 1, Math.floor(pos / per)); w[k][((e.s % 7) + 7) % 7] += e.d * (pos % per === 0 ? 1.6 : pos % 4 === 0 ? 1.2 : 1) } pos += e.d }
+    const sc = App.Chord.SCALES[parentScale()], qual = d => { const t = (sc[(d + 2) % 7] - sc[d] + 12) % 12, f = (sc[(d + 4) % 7] - sc[d] + 12) % 12; return f === 6 ? 'dim' : t === 4 ? 'maj' : 'min' };
+    const fit = (k, c) => { let a = 0, out = 0; for (let t = 0; t < 7; t++) { const v = w[k][t]; if (t === c || t === (c + 2) % 7 || t === (c + 4) % 7) a += v; else out += v } return a - 0.45 * out - (qual(c) === 'dim' ? 8 : 0) };
+    // Viterbi over windows
+    let best = Array.from({length: 7}, (_, c) => ({sc: fit(0, c) + (c === 0 ? 8 : 0), path: [c]}));
+    for (let k = 1; k < W; k++) {
+      const nxt = [];
+      for (let c = 0; c < 7; c++) {
+        let top = null;
+        for (let a = 0; a < 7; a++) { const v = best[a].sc + (a === c ? 0.2 : (MOVE[a][c] || 0) * 2.2); if (!top || v > top.v) top = {v, a} }
+        let v = top.v + fit(k, c);
+        if (k === W - 1) v += c === 0 ? 40 : 0;                      // end on I (the melody lands home there too)
+        if (k === W - 2 && W > 2) v += c === 4 ? 4 : c === 3 ? 2 : 0;       // …via V (or IV)
+        nxt.push({sc: v, path: best[top.a].path.concat(c)});
+      }
+      best = nxt;
+    }
+    const path = best.reduce((a, b) => b.sc > a.sc ? b : a).path, rich = /Jazz|Lo-fi|Sad|House/.test(style);
+    return path.map((c, k) => {
+      const q = qual(c), quals = [q];
+      if (rich) quals.push(q === 'maj' ? (c === 4 ? '7' : 'M7') : q === 'min' ? '7' : '');
+      return {at: k * per, deg: c, root: (App.Chord.settings.key + sc[c]) % 12, quals: quals.filter(Boolean), name: App.Chord.NN[(App.Chord.settings.key + sc[c]) % 12] + (q === 'min' ? 'm' : q === 'dim' ? '°' : '')};
+    });
+  }
+  const STABS = {house: [2, 6, 10, 14], funk: [0, 3, 6, 10, 13], def: [0, 6, 10]};
+  function chordSteps(ch, per, mode, style, oct) {
+    const out = {};
+    for (const c of ch) {
+      if (mode === 'held') out[c.at] = {root: c.root, quals: c.quals, oct, vel: 88, l: per};
+      else { const pat = /House/.test(style) ? STABS.house : /Funk|Trap/.test(style) ? STABS.funk : STABS.def;
+        for (const o of pat) if (o < per) out[c.at + o] = {root: c.root, quals: c.quals, oct, vel: o === 0 ? 104 : 92, l: 2}; }
+    }
+    return out;
+  }
+
   /* ---------- UI ---------- */
-  const G = Object.assign({style: 'Folk singer', bars: 8, reg: 'mid', range: 2, dens: 45, rests: 25, rep: 65, temp: 0.9, target: 'free', group: 0, auto: true, swing: false}, store.get('gen', {}));
+  const G = Object.assign({style: 'Folk singer', bars: 8, reg: 'mid', range: 2, dens: 45, rests: 25, rep: 65, temp: 0.9, target: 'free', group: 0, auto: true, swing: false, chords: 'held', per: 16, songAt: 0, songBars: 8}, store.get('gen', {}));
   const saveG = () => store.set('gen', G);
   let cur = null, hist = [], playing = false;
   const root = $('t-seq'), box = h('div', {id: 'gBox', hidden: true});
   root.append(box);
   const params = () => { const r = G.range * 7, lo = G.reg === 'bass' ? 0 : -2; return {style: G.style, bars: G.bars, n: 7, lo, hi: lo + r + 2, dens: G.dens, rests: G.rests, rep: G.rep, temp: G.temp} };
+  const chordOct = reg => clamp(App.Chord.settings.oct - (reg === 'mid' || reg === 'high' ? 1 : 0), 2, 6);
+  function piece(P, bars) {
+    const notes = generate(Object.assign({}, P, {bars})), toks = toTokens(notes, Object.assign({}, P, {bars}));
+    const ch = G.chords !== 'off' ? harmonize(notes, bars, G.per, G.style) : [];
+    return {toks, notes, ch, style: G.style, bars, key: App.Chord.NN[App.Chord.settings.key], scale: App.Chord.settings.scale, reg: G.reg, chords: G.chords, per: G.per};
+  }
   function make() {
-    const P = params(), notes = generate(P), toks = toTokens(notes, P);
-    cur = {toks, notes, style: G.style, bars: G.bars, key: App.Chord.NN[App.Chord.settings.key], scale: App.Chord.settings.scale, reg: G.reg};
+    cur = piece(params(), G.bars);
     hist.unshift(cur); hist = hist.slice(0, 8);
     drawUI(); if (G.auto) hear();
   }
+  let chordT = [];
   function hear() {
     if (!cur) return; stopHear();
     const [cat, sh] = REG[cur.reg]; playing = true; drawUI();
     App.StepLib.hear(cur.toks, cat, {oct: sh});
+    if (cur.ch?.length && cur.chords !== 'off') {
+      const stepMs = 60000 / App.Clock.bpm / 4, steps = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)), snd = App.Synth?.seqSynth ? (App.Synth.seqEP ? 'both' : 'synth') : undefined;
+      for (const at in steps) { const c = steps[at]; chordT.push(setTimeout(() => App.Chord.play(c, 0, c.l * stepMs * 0.92, {notes: null}, snd), at * stepMs)) }
+    }
     stopT = setTimeout(() => { playing = false; drawUI() }, cur.toks.length * 60000 / App.Clock.bpm / 4 + 300);
   }
   let stopT = 0;
-  function stopHear() { App.StepLib.stopHear?.(); clearTimeout(stopT); playing = false }
+  function stopHear() { App.StepLib.stopHear?.(); chordT.forEach(clearTimeout); chordT = []; clearTimeout(stopT); playing = false }
   function use() {
     if (!cur) return App.toast('Generate one first');
     const p = App.Seq.pattern(); p.len = cur.bars * 16; if (G.swing) p.swing = Math.max(p.swing || 0, 18);
     const [cat, sh] = REG[cur.reg];
     App.StepLib.insert(cur.toks, cat === 'Bass' ? 'Bass' : cat, {target: G.target, oct: sh, group: G.group, replace: true});
+    if (cur.ch?.length && cur.chords !== 'off') { p.chords = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)); App.Seq.save(); App.Seq.redraw() }
     App.toast('⬇ ' + cur.style + ', ' + cur.bars + ' bars → ' + (G.target === 'pads' ? 'pads 1-9, group ' + 'ABCD'[G.group] : 'Mel track') + ' (pattern ' + (App.Seq.cur + 1) + ')', 2000);
+  }
+  /* Song: a verse, a chorus and a bridge in one key, written into three patterns and chained V C V C B C */
+  function makeSong() {
+    stopHear();
+    const at = clamp(G.songAt, 0, 5), bars = G.songBars, base = params();
+    const sec = {
+      verse:  piece(Object.assign({}, base, {dens: Math.max(5, base.dens - 10), rep: Math.min(100, base.rep + 10)}), bars),
+      chorus: piece(Object.assign({}, base, {lo: base.lo + 2, hi: base.hi + 2, dens: Math.min(100, base.dens + 15), rep: 85}), bars),
+      bridge: piece(Object.assign({}, base, {temp: base.temp + 0.2, rests: Math.min(100, base.rests + 10)}), Math.max(4, bars / 2)),
+    };
+    const [cat, sh] = REG[G.reg];
+    ['verse', 'chorus', 'bridge'].forEach((k, n) => {
+      const x = sec[k]; App.Seq.select(at + n);
+      const p = App.Seq.pattern(); p.len = x.bars * 16; if (G.swing) p.swing = Math.max(p.swing || 0, 18);
+      App.StepLib.insert(x.toks, cat, {target: G.target, oct: sh, group: G.group, replace: true});
+      if (x.ch.length && x.chords !== 'off') { p.chords = chordSteps(x.ch, x.per, x.chords, x.style, chordOct(x.reg)); App.Seq.save() }
+    });
+    App.Seq.song = [at, at + 1, at, at + 1, at + 2, at + 1]; App.Seq.mode = 'song'; App.Seq.select(at);
+    cur = sec.chorus; hist.unshift(sec.verse, sec.chorus); hist = hist.slice(0, 8); drawUI();
+    App.toast('🎵 Song: verse → pattern ' + (at + 1) + ', chorus → ' + (at + 2) + ', bridge → ' + (at + 3) + ' · chain V C V C B C · ▶ plays it (↶ undoes)', 3500);
   }
   function roll(cv) {
     const g = cv.getContext('2d'), W = cv.width, H = cv.height; g.fillStyle = '#0d0d0d'; g.fillRect(0, 0, W, H);
     if (!cur) { g.fillStyle = '#8c8a84'; g.font = '22px "Pocket Pixel", monospace'; g.fillText('tap 🎲 GENERATE', 12, H / 2 + 6); return }
     const L = cur.toks.length, ss = cur.notes.filter(x => x.s != null).map(x => x.s), lo = Math.min(...ss) - 1, hi = Math.max(...ss) + 1;
     for (let b = 0; b <= L / 16; b++) { g.fillStyle = b % 4 ? '#1d1c1a' : '#34322e'; g.fillRect(b * 16 / L * W, 0, 1, H) }
+    if (cur.ch?.length && cur.chords !== 'off') { g.font = '16px "Pocket Pixel", monospace'; for (const c of cur.ch) { g.fillStyle = '#9EE6C9'; g.fillText(c.name, c.at / L * W + 3, 16) } }
     let pos = 0;
     for (const e of cur.notes) {
       if (e.s != null) { const y = H - 4 - (e.s - lo) / (hi - lo) * (H - 8); g.fillStyle = ((e.s % 7) + 7) % 7 === 0 ? '#ff5a1f' : '#f4a6b8'; g.fillRect(pos / L * W + 1, y - 3, Math.max(2, e.d / L * W - 1), 6) }
@@ -275,6 +349,12 @@
       cv,
       h('div', {class: 'lbl gencap'}, cur ? cur.style + ' · ' + cur.bars + ' bars · ' + cur.key + ' ' + cur.scale + ' · ' + cur.notes.filter(x => x.s != null).length + ' notes' : 'Learned from ' + Object.values(C).reduce((a, x) => a + x.length, 0) + ' real melodies and licks.'),
       h('div', {class: 'row'}, h('button', {onclick: () => playing ? (stopHear(), drawUI()) : hear()}, playing ? '■ Stop' : '▶ Hear'), h('button', {class: 'on', onclick: use}, '⬇ Use it')),
+      h('div', {class: 'lbl'}, 'Chords under it'), seg('chords', [['off', 'Off'], ['held', 'Held'], ['stabs', 'Stabs']]),
+      G.chords !== 'off' ? seg('per', [[16, '1 chord a bar'], [8, '2 a bar']]) : '',
+      h('details', {class: 'gensong'}, h('summary', {}, '🎵 Make a song (verse, chorus, bridge)'),
+        h('div', {class: 'row'}, h('label', {}, 'Into patterns ', sel('Song patterns', 'songAt', [0, 1, 2, 3, 4, 5].map(i => [i, (i + 1) + '–' + (i + 3)]))), h('label', {}, ' Bars ', sel('Section bars', 'songBars', [[4, '4'], [8, '8'], [16, '16']]))),
+        h('button', {class: 'loopbig', onclick: makeSong}, '🎵 Generate the song'),
+        h('p', {class: 'lbl'}, 'Writes a verse, a chorus (higher, busier, hookier) and a bridge in this key and style into three patterns, with chords if they\'re on, and sets the song chain to V C V C B C. Press ▶ in Steps to hear it all. ↶ Undo brings the old patterns back.')),
       hist.length > 1 ? h('div', {class: 'seg genhist'}, ...hist.map((x, i) => h('button', {'aria-pressed': String(x === cur), onclick: () => { cur = x; drawUI(); hear() }}, '#' + (hist.length - i)))) : '',
       App.StepLib.soundRow(),
       h('label', {}, 'Style ', st),
@@ -290,5 +370,5 @@
       h('p', {class: 'lbl'}, 'Gen trains a small model on real tunes (public-domain folk songs, classical themes, blues and jazz licks, genre phrases): which interval and note length tends to come next. Then it improvises new lines with hooks that come back and endings that land home. "Use it" sets the pattern to that many bars and fills the Mel track (or pads 1-9).'));
     roll(cv);
   }
-  App.Gen = {show() { drawUI() }, generate, train, STYLES, C, tune};
+  App.Gen = {show() { drawUI() }, generate, train, harmonize, STYLES, C, tune, _cur: () => cur};
 })();

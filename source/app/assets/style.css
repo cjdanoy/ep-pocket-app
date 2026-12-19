@@ -550,3 +550,6 @@ html.big .seg button{min-height:36px}
 html.big main{padding:6px 10px 10px}
 html.big body.both #t-pads .playsw{display:none}
 html.big body.both #t-pads{border-top:2px dashed var(--line);margin-top:6px;padding-top:6px}
+
+.undorow{margin:3px 0}.undorow button{flex:1;min-height:28px;font-size:11px}
+.gensong{border:1px solid #34322e;border-radius:8px;padding:4px 8px;margin:6px 0}.gensong>summary{font-weight:700;padding:4px 0}
