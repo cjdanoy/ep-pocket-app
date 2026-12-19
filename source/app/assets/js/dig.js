@@ -1,7 +1,7 @@
 /* Dig (Sounds tab): find a record in Discogs' public database (by style and year, or a random crate), play it
-   right here with a scrub bar, then sample a few seconds from wherever you are, or let EP Pocket take a longer
+   right here with a scrub bar, then sample a few seconds from wherever you are, or let Eepy Pal take a longer
    stretch and pick 9 one-bar sections for you. Audio comes from the videos Discogs links for that record.
-   Sampling uses clip capture (EP Pocket recording its own sound). */
+   Sampling uses clip capture (Eepy Pal recording its own sound). */
 (() => {
   const {$, h, store, clamp} = App;
   const N = App.native;
@@ -83,7 +83,7 @@
     const st = N.clipState();
     if (st === 'armed') return true;
     if (st === 'rec') { App.toast('Already recording'); return false }
-    N.clipArm(true); App.toast(st === 'ready' ? 'Getting ready… tap again' : 'Allow capture once (only EP Pocket\'s own sound), then tap again', 3000);
+    N.clipArm(true); App.toast(st === 'ready' ? 'Getting ready… tap again' : 'Allow capture once (only Eepy Pal\'s own sound), then tap again', 3000);
     return false;
   }
   async function capture(sec, kind) {
@@ -292,7 +292,7 @@
         h('p', {class: 'lbl', id: 'digHint'}, ''))) }
     if (!vid) { pbox.replaceChildren(); delete pbox.dataset.v }
     for (const b of pbox.querySelectorAll('.cap')) b.disabled = !!busy;
-    const hint = $('digHint'); if (hint) hint.textContent = busy ? 'Recording… keep EP Pocket open.' : 'Samples land in Clips (trim, prep, split stems). Auto 9 picks nine one-bar sections and opens them in the chopper.';
+    const hint = $('digHint'); if (hint) hint.textContent = busy ? 'Recording… keep Eepy Pal open.' : 'Samples land in Clips (trim, prep, split stems). Auto 9 picks nine one-bar sections and opens them in the chopper.';
     lbox.replaceChildren(srcSel,
       h('div', {class: 'row'}, sty, num('from'), '–', num('to')),
       qq,

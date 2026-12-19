@@ -107,7 +107,7 @@
     new Int16Array(b, 44).set(pcm);
     return new Uint8Array(b);
   }
-  /** Save bytes as a file in Downloads/EP Pocket (on the R1), or as a browser download elsewhere. */
+  /** Save bytes as a file in Downloads/Eepy Pal (on the R1), or as a browser download elsewhere. */
   async function saveFile(name, bytes, mime) {
     const N = App.native;
     if (N?.saveBegin) {
@@ -120,7 +120,7 @@
         await new Promise(r => setTimeout(r));
       }
       if (!N.saveEnd(tok)) throw new Error('Closing the file failed');
-      return 'Downloads/EP Pocket/' + name;
+      return 'Downloads/Eepy Pal/' + name;
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], {type: mime})); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);

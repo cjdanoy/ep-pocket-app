@@ -1,4 +1,4 @@
-// EP Pocket stem splitter: WAV I/O and resampling.
+// Eepy Pal stem splitter: WAV I/O and resampling.
 #pragma once
 #include <algorithm>
 #include <cmath>

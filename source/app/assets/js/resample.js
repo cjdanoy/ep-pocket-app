@@ -1,5 +1,5 @@
 /* Resample: record the next 1/2/4/8 bars of whatever is playing, timed to the bar, then
-   (optionally) split it into stems or chop it. Source: EP Pocket's own output (Android playback
+   (optionally) split it into stems or chop it. Source: Eepy Pal's own output (Android playback
    capture) or, when Monitor is on, the K.O. II's USB audio. */
 (() => {
   const {$, h, store, on} = App;

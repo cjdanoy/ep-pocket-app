@@ -1,6 +1,6 @@
 # Licenses
 
-EP Pocket is free software: you can redistribute it and/or modify it under the terms of the
+Eepy Pal is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License, version 3 or (at your option) any later version. See `LICENSE`.
 Copyright (C) 2026 Christian Danoy.
 
@@ -18,10 +18,10 @@ The EP-133 file-transfer code follows the protocol notes in kmorrill/ep-series-s
 The SP-1 pack format follows dombeef/te-sp-1-stem-packer-player (Apache-2.0).
 Not made by or affiliated with teenage engineering, rabbit, Ableton or Meta.
 
-The Pocket Pixel font (app/assets/PocketPixel.ttf) was drawn for EP Pocket and is under the same GPL-3.0-or-later license.
+The Pocket Pixel font (app/assets/PocketPixel.ttf) was drawn for Eepy Pal and is under the same GPL-3.0-or-later license.
 
 ## whisper.cpp
-EP Pocket's offline voice engine uses whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT License, Copyright (c) 2023-2024 The ggml authors), built from commit 96ec4d9823e9d0211944172da35f9f29134af990 (v1.9.6). The tiny English model (ggml-tiny.en.bin, MIT) is downloaded on the device on first use from huggingface.co/ggerganov/whisper.cpp.
+Eepy Pal's offline voice engine uses whisper.cpp (https://github.com/ggml-org/whisper.cpp, MIT License, Copyright (c) 2023-2024 The ggml authors), built from commit 96ec4d9823e9d0211944172da35f9f29134af990 (v1.9.6). The tiny English model (ggml-tiny.en.bin, MIT) is downloaded on the device on first use from huggingface.co/ggerganov/whisper.cpp.
 
 ## libpo32
-EP Pocket's PO-32 Tonic transfers and drum previews use libpo32 (https://github.com/larme/libpo32, MIT License, Copyright (c) 2026 Eric Lewis), built from commit 2fb860cc0ded7ffec3fc1a4929573fad82ef29d9.
+Eepy Pal's PO-32 Tonic transfers and drum previews use libpo32 (https://github.com/larme/libpo32, MIT License, Copyright (c) 2026 Eric Lewis), built from commit 2fb860cc0ded7ffec3fc1a4929573fad82ef29d9.

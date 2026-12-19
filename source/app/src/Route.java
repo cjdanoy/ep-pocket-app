@@ -11,7 +11,7 @@ import android.media.AudioTrack;
 final class Route {
   private Route() {}
   static volatile String last = "";
-  // {usage, pin?, capturable?} — kinds EP Pocket's own USB copy can't record come first, so nothing plays twice or loops
+  // {usage, pin?, capturable?} — kinds Eepy Pal's own USB copy can't record come first, so nothing plays twice or loops
   private static final int[][] WAYS = {
       {AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, 1, 0}, {AudioAttributes.USAGE_NOTIFICATION_EVENT, 1, 0},
       {AudioAttributes.USAGE_MEDIA, 1, 1}, {AudioAttributes.USAGE_GAME, 1, 1}, {AudioAttributes.USAGE_UNKNOWN, 1, 1}, {AudioAttributes.USAGE_MEDIA, 0, 1}};
@@ -42,7 +42,7 @@ final class Route {
       t.play();
       AudioDeviceInfo r = routed(t, stereo, target);
       if (same(r, target)) { if (fallback != null) { try { fallback.stop(); } catch (Exception ignored) { } fallback.release(); } last = what + " → " + kind(r) + " ✓ (" + name(w[0]) + " stream)"; return t; }
-      // Nothing reached the target: prefer plain unpinned media as the fallback, because EP Pocket's USB copy captures media
+      // Nothing reached the target: prefer plain unpinned media as the fallback, because Eepy Pal's USB copy captures media
       // and carries it to the K.O. II (how Link Audio reached the EP before 2.18.3). A non-media fallback is invisible to it.
       boolean cap = w[0] == AudioAttributes.USAGE_MEDIA && w[1] == 0;
       if (fallback == null || (cap && !fbCap)) {
@@ -50,7 +50,7 @@ final class Route {
         fallback = t; fb = kind(r); fbCap = cap;
       } else { try { t.stop(); } catch (Exception ignored) { } t.release(); }
     }
-    last = what + ": Android won't send it to " + kind(target) + ", it went to " + fb + (fbCap ? " (as media, so EP Pocket's USB copy can carry it)" : "");
+    last = what + ": Android won't send it to " + kind(target) + ", it went to " + fb + (fbCap ? " (as media, so Eepy Pal's USB copy can carry it)" : "");
     return fallback;
   }
   /** Write a moment of silence so Android routes the track, then ask where it went. The first answer can be the device the

@@ -14,7 +14,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
-/** Keeps Android's capture permission (MediaProjection) alive so EP Pocket can record its own audio. */
+/** Keeps Android's capture permission (MediaProjection) alive so Eepy Pal can record its own audio. */
 public class ClipService extends Service {
   interface Listener { void onProjection(MediaProjection p, String err); }
   static Listener listener;
@@ -27,7 +27,7 @@ public class ClipService extends Service {
     nm.createNotificationChannel(new NotificationChannel("clip", "Clip capture", NotificationManager.IMPORTANCE_LOW));
     PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
     Notification n = new Notification.Builder(this, "clip").setSmallIcon(getApplicationInfo().icon)
-        .setContentTitle("EP Pocket can grab clips").setContentText("Only EP Pocket's own sound is recorded.")
+        .setContentTitle("Eepy Pal can grab clips").setContentText("Only Eepy Pal's own sound is recorded.")
         .setContentIntent(open).setOngoing(true).build();
     try {
       if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);

@@ -12,9 +12,9 @@ import android.media.AudioTrack;
 import android.media.projection.MediaProjection;
 import android.os.Process;
 
-/** When the K.O. II is plugged in, Android sends all of EP Pocket's sound to it over USB (that's what you sample),
- *  and the R1's speaker goes quiet. This copies EP Pocket's sound back out of the R1 speaker too, so you can hear it.
- *  It captures only EP Pocket's own sound, and plays the copy with a usage that isn't captured, so it can't feed back. */
+/** When the K.O. II is plugged in, Android sends all of Eepy Pal's sound to it over USB (that's what you sample),
+ *  and the R1's speaker goes quiet. This copies Eepy Pal's sound back out of the R1 speaker too, so you can hear it.
+ *  It captures only Eepy Pal's own sound, and plays the copy with a usage that isn't captured, so it can't feed back. */
 class SpeakerCopy {
   AudioDeviceInfo target;   // where the copy plays
   volatile String route = "";
@@ -98,7 +98,7 @@ class SpeakerCopy {
       ar = new AudioRecord.Builder().setAudioFormat(inF).setBufferSizeInBytes(Math.max(min * 2, 7680))
           .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(proj).addMatchingUid(Process.myUid())
               .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()).build();
-      at = Route.open(RATE, true, spk, "EP Pocket's sound", false); route = Route.last;
+      at = Route.open(RATE, true, spk, "Eepy Pal's sound", false); route = Route.last;
       if (at == null) { ar.release(); return "The copy couldn't start"; }
       if (ar.getState() != AudioRecord.STATE_INITIALIZED) { ar.release(); at.release(); return "The copy couldn't start"; }
     } catch (Exception e) { return "The copy couldn't start: " + e.getMessage(); }

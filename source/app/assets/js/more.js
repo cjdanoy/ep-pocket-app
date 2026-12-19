@@ -27,7 +27,7 @@
       h('details', {}, h('summary', {}, 'Syncing the iPad and the EP'),
         h('ol', {}, h('li', {}, 'Put the R1 and the iPad on the same Wi-Fi.'),
           h('li', {}, 'On the iPad, turn on Ableton Link in your app (AUM, Koala, Loopy Pro, Drambo, Live and so on) and turn on its Start/Stop sync if it has one.'),
-          h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). EP Pocket sends it the Link tempo as MIDI clock over USB.'),
+          h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). Eepy Pal sends it the Link tempo as MIDI clock over USB.'),
           h('li', {}, 'Press play on the iPad, or Start everyone here: the EP starts on the next bar, locked to the iPad.'),
           h('li', {}, 'If the EP sounds late or early compared with the iPad, slide the offset until they line up.')))),
     h('div', {class: 'row'}, h('button', {onclick: () => { if (!Clock.epStart()) App.toast('The EP follows ' + (Clock.src === 'link' ? 'Link' : 'its own clock') + ' right now: use that to start it'); else App.toast('▶ EP started at ' + Math.round(Clock.bpm) + ' BPM (EP clock set to receive, code 101)', 2000) }}, 'Start EP'), h('button', {onclick: () => Clock.epStop()}, 'Stop EP'), h('button', {onclick: () => { App.panic(); App.toast('Stuck notes cleared') }}, 'Stop stuck notes')),
@@ -53,15 +53,15 @@
     h('h3', {}, 'Home screen'),
     h('p', {class: 'lbl', id: 'homeSt'}, ''),
     h('div', {class: 'row'},
-      h('button', {onclick: () => { if (!N?.openApp?.('home')) App.toast('Open Android Settings > Apps > Default apps > Home app') }}, 'Make EP Pocket the home screen'),
+      h('button', {onclick: () => { if (!N?.openApp?.('home')) App.toast('Open Android Settings > Apps > Default apps > Home app') }}, 'Make Eepy Pal the home screen'),
       h('button', {onclick: () => { if (!N?.openApp?.('dev.cameronpak.muser1')) App.toast('R1-Muse isn\'t installed') }}, 'Open R1-Muse')),
-    h('p', {class: 'lbl'}, 'Pick EP Pocket as the Home app and the R1 starts in EP Pocket. Muse still works: open it from here. To switch back, pick Muse as the Home app the same way.'),
+    h('p', {class: 'lbl'}, 'Pick Eepy Pal as the Home app and the R1 starts in Eepy Pal. Muse still works: open it from here. To switch back, pick Muse as the Home app the same way.'),
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
     h('label', {}, 'Keyboard style', (() => { const k = h('select', {}, h('option', {value: 'tiles'}, 'Tiles (colour per note)'), h('option', {value: 'ring'}, 'Ring (circle of fifths)'), h('option', {value: 'piano'}, 'Piano')); k.value = App.Chord.settings.keys || 'tiles'; k.onchange = () => App.Chord.setKeys(k.value); return k })()),
     h('label', {}, 'How to rotate', (() => { const sl = h('select', {}, h('option', {value: 'system'}, 'Android rotates the screen'), h('option', {value: 'app'}, 'Rotate inside the app (always works)')); sl.value = App.rotSoft ? 'app' : 'system'; sl.onchange = () => App.setRotMode(sl.value); return sl })()),
     h('h3', {}, 'About'),
-    h('p', {class: 'lbl'}, 'EP Pocket ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
+    h('p', {class: 'lbl'}, 'Eepy Pal ' + App.VERSION + '. KO II file transfer builds on the open-source ep-series-sysex protocol notes by Kevin Morrill (MIT license). The SP-1 pack format follows dombeef\'s te-sp-1-stem-packer-player (Apache-2.0). The Link build includes Ableton Link (GPLv2+). Not made by or affiliated with teenage engineering, rabbit or Ableton.')
   );
 
 
@@ -148,21 +148,21 @@
     const b = $('museBox'); if (!b) return;
     const st = N?.museSideState?.() || 'nonative';
     b.replaceChildren(
-      st === 'noperm' ? h('div', {}, h('p', {class: 'lbl bad'}, 'Side button: R1-Muse keeps it, so holding it leaves EP Pocket. To hand it to EP Pocket while EP Pocket is open, run this once on your Mac (R1 plugged in):'),
+      st === 'noperm' ? h('div', {}, h('p', {class: 'lbl bad'}, 'Side button: R1-Muse keeps it, so holding it leaves Eepy Pal. To hand it to Eepy Pal while Eepy Pal is open, run this once on your Mac (R1 plugged in):'),
           h('pre', {class: 'lbl', style: 'white-space:pre-wrap;user-select:all'}, 'cd ~/Downloads/platform-tools && ./adb shell pm grant com.danoy.eppocket android.permission.WRITE_SECURE_SETTINGS'))
-      : st === 'taken' ? h('p', {class: 'lbl'}, '✓ Side button is EP Pocket\'s while it\'s open: hold + wheel works, a tap goes back. Muse gets it back the moment you leave.')
-      : st === 'absent' ? h('p', {class: 'lbl'}, 'Side button: Muse\'s side-button service isn\'t on, so EP Pocket already gets the button.')
+      : st === 'taken' ? h('p', {class: 'lbl'}, '✓ Side button is Eepy Pal\'s while it\'s open: hold + wheel works, a tap goes back. Muse gets it back the moment you leave.')
+      : st === 'absent' ? h('p', {class: 'lbl'}, 'Side button: Muse\'s side-button service isn\'t on, so Eepy Pal already gets the button.')
       : st === 'off' ? h('p', {class: 'lbl'}, 'Side button: left with Muse (takeover is off).') : '',
-      st === 'taken' || st === 'off' || st === 'absent' ? h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = st !== 'off'; c.onchange = () => { N.museTakeover(c.checked); setTimeout(drawMuse, 300) }; return c })(), ' Take the side button from Muse while EP Pocket is open') : '',
+      st === 'taken' || st === 'off' || st === 'absent' ? h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = st !== 'off'; c.onchange = () => { N.museTakeover(c.checked); setTimeout(drawMuse, 300) }; return c })(), ' Take the side button from Muse while Eepy Pal is open') : '',
       h('p', {class: 'lbl'}, 'Without the side button, keep a finger on the bottom bar and turn the wheel instead.'));
   }
-  /* where EP Pocket's sound is going, and the R1-speaker copy */
+  /* where Eepy Pal's sound is going, and the R1-speaker copy */
   function drawRoute() {
     const b = $('routeBox'); if (!b) return;
     const r = N?.audioRoute?.() || 'speaker', copy = !!N?.speakerCopyOn?.();
     b.replaceChildren(
-      h('p', {class: 'lbl'}, r === 'missed' ? 'The K.O. II is plugged in, but Android is keeping the sound on the R1. EP Pocket sends it to the EP directly (it needs the one-time capture permission).' : r === 'usb' ? 'Right now EP Pocket\'s sound goes into the K.O. II over USB (that\'s what it samples), so the R1 speaker is quiet.'
-        : r === 'bluetooth' ? 'Right now EP Pocket\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now EP Pocket\'s sound goes to headphones.' : 'Right now EP Pocket\'s sound comes out of the R1 speaker.'),
+      h('p', {class: 'lbl'}, r === 'missed' ? 'The K.O. II is plugged in, but Android is keeping the sound on the R1. Eepy Pal sends it to the EP directly (it needs the one-time capture permission).' : r === 'usb' ? 'Right now Eepy Pal\'s sound goes into the K.O. II over USB (that\'s what it samples), so the R1 speaker is quiet.'
+        : r === 'bluetooth' ? 'Right now Eepy Pal\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now Eepy Pal\'s sound goes to headphones.' : 'Right now Eepy Pal\'s sound comes out of the R1 speaker.'),
       h('p', {class: 'lbl', id: 'routeInfo'}),
       h('button', {onclick: () => report()}, '🔎 Audio report (where sound goes)'),
       h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = store.get('epKeepIn', true); c.onchange = () => { store.set('epKeepIn', c.checked); N?.epKeepIn?.(c.checked) }; return c })(), ' Keep the K.O. II\'s USB input open while it\'s plugged in (some USB gear needs this to accept audio)'),
@@ -173,7 +173,7 @@
     if (!N?.audioReport) return App.toast('Works in the R1 app');
     App.toast('Checking where sound goes and playing a short test tone into the EP… (4 s)', 3500);
     await new Promise(r => setTimeout(r, 50));
-    const txt = 'EP Pocket v' + App.VERSION + '\n' + N.audioReport();
+    const txt = 'Eepy Pal v' + App.VERSION + '\n' + N.audioReport();
     App.sheet(b => b.append(h('h3', {}, 'Audio report'), h('p', {class: 'lbl'}, 'Copy this and paste it to Claude.'),
       h('textarea', {style: 'width:100%;height:300px;font:10px ui-monospace,monospace', readonly: true}, txt),
       h('div', {class: 'row'}, h('button', {onclick: async () => { try { await navigator.clipboard.writeText(txt); App.toast('Copied') } catch { const ta = document.querySelector('#sheet textarea'); ta.select(); document.execCommand('copy'); App.toast('Copied') } }}, 'Copy'), h('button', {onclick: () => App.closeSheet()}, 'Done'))));
@@ -185,12 +185,12 @@
   };
   window.__route = (r, info) => {
     if (r === 'info') { const el = $('routeInfo'); if (el) el.textContent = info; return }
-    if (r === 'askusb') App.toast('The K.O. II is plugged in but Android kept the sound on the R1. Tap Start on the next popup and EP Pocket sends it to the EP itself.', 5000);
+    if (r === 'askusb') App.toast('The K.O. II is plugged in but Android kept the sound on the R1. Tap Start on the next popup and Eepy Pal sends it to the EP itself.', 5000);
     else if (r === 'usbfixed') App.toast('🔌 Sound now goes straight to the K.O. II', 2500);
     else if (r !== 'ok') App.toast('Sound out: ' + r, 2500);
     drawRoute();
   };
-  App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
+  App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'Eepy Pal is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

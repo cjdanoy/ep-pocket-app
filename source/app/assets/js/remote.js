@@ -1,4 +1,4 @@
-/* Remote (R1 side): while Sounds → Share is on, the phone page at the R1's address can run EP Pocket.
+/* Remote (R1 side): while Sounds → Share is on, the phone page at the R1's address can run Eepy Pal.
    Every half second this pushes a snapshot (transport, tempo, scenes, what's playing) plus a list of settings the
    phone draws as controls; the phone sends back commands. Also: what arrives from the phone link (MIDI, sound). */
 (() => {

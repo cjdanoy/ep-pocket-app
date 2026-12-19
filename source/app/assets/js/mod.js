@@ -86,7 +86,7 @@
     }
     // WIDI-style thru: a controller plugged into (or paired with) the R1 plays the EP directly
     const o = App.out;
-    if (D.thru && o && src && src !== 'ble' && src !== o.id) App.send([st, d1, d2]);
+    if (D.thru && o && src && src !== 'ble' && src !== 'phone' && src !== o.id) App.send([st, d1, d2]);   // the phone link sends its own (__phoneMidi)
   });
   function targets() {
     return [['cc:1', 'Mod source: MIDI CC A'], ['cc:2', 'Mod source: MIDI CC B'], ['cc:3', 'Mod source: MIDI CC C'], ['cc:4', 'Mod source: MIDI CC D'], ['glitchhold', 'Glitch while held'],
@@ -159,7 +159,7 @@
       ck(' The EP plays connected Bluetooth devices (notes, CC, clock, start/stop)', D.epToBt, v => { D.epToBt = v; save(); N?.epToBt?.(v) }),
       h('div', {class: 'row'}, h('button', {class: 'nf' + (on ? ' on' : ''), onclick: () => bridge(!on)}, on ? 'Bridge mode: ON' : 'Bridge mode: off')),
       h('p', {class: 'lbl'}, 'Bridge mode turns the R1 into a WIDI-style dongle: it advertises Bluetooth MIDI for the iPad, keeps passing MIDI both ways with the screen off, and keeps the clock and generators running. Uses more battery.'),
-      ck(' Start bridge mode when EP Pocket opens', D.bridgeAuto, v => { D.bridgeAuto = v; save() }));
+      ck(' Start bridge mode when Eepy Pal opens', D.bridgeAuto, v => { D.bridgeAuto = v; save() }));
   }
   cdraw(); N?.epToBt?.(D.epToBt);
   if (D.bridgeAuto) setTimeout(() => bridge(true), 1500);

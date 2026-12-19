@@ -1,4 +1,4 @@
-/* EP Pocket: PO-32 Tonic transfers and drum preview, using libpo32 (MIT, https://github.com/larme/libpo32). */
+/* Eepy Pal: PO-32 Tonic transfers and drum preview, using libpo32 (MIT, https://github.com/larme/libpo32). */
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>

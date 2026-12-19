@@ -33,6 +33,9 @@ public class LinkAudioBridge {
   static native void nSetTempo(double bpm);
   static native void nPlay(boolean play, double q);
   static native void nStartStopSync(boolean on);
+  static native boolean nSinkStart(String name);
+  static native void nSinkStop();
+  static native int nSinkWrite(short[] buf, int frames, int rate, double latencyMs);
 
   interface Listener { void onLevel(String peaksJson, int rate, double tempo); void onRecDone(int slot, String name, String err); void onRoute(String where); }
 
@@ -188,7 +191,7 @@ public class LinkAudioBridge {
   String stopRec() { return stopRec(0); }
 
   /** A track pinned to one output. On the R1, Android only honours the pin (e.g. to the K.O. II over USB) for a non-media
-   *  stream, the same way EP Pocket's own USB copy reaches the EP, so pinned tracks use that kind; unpinned ones stay media. */
+   *  stream, the same way Eepy Pal's own USB copy reaches the EP, so pinned tracks use that kind; unpinned ones stay media. */
   private static AudioTrack makeTrack(int rate, android.media.AudioDeviceInfo dev) { return Route.open(rate, true, dev, "Link Audio"); }
   private void loop() {
     Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);

@@ -1,6 +1,6 @@
-/* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
+/* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.21.0';
+  const VERSION = '2.22.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -224,6 +224,19 @@ window.App = (() => {
       refresh();
     };
     window.__midiIn = (a, b, c, id) => emit('in', [a, b, c], id);
+    // MIDI from Eepy Pal on a phone (R1 link): play it on the EP. The phone's clock ticks are dropped, the R1 owns the clock.
+    window.__phoneMidi = hx => {
+      const m = unhex(hx);
+      for (let i = 0; i < m.length;) {
+        const st = m[i];
+        if (st < 0x80) { i++; continue }
+        let n = st >= 0xF8 ? 1 : st === 0xF0 ? (m.indexOf(0xF7, i) + 1 || m.length) - i : (st & 0xE0) === 0xC0 || st === 0xF1 || st === 0xF3 ? 2 : st === 0xF6 ? 1 : 3;
+        const msg = m.slice(i, i + n); i += n;
+        if (st === 0xF8 || st === 0xFE) continue;
+        send(msg);
+        if (msg.length === 3) emit('in', [msg[0], msg[1], msg[2]], 'phone');
+      }
+    };
     window.__midiRT = b => rt(b);
     window.__midiSx = (id, h) => emit('sysex', unhex(h));
     access = acc;
@@ -237,7 +250,7 @@ window.App = (() => {
     } catch { $('conn').textContent = 'MIDI blocked: allow it' }
   }
   /** Send raw bytes to the EP. delay (ms) schedules it ahead for steady timing. */
-  // Phone side: while linked to an R1, everything EP Pocket plays goes to the R1 over Wi-Fi (and on to its K.O. II).
+  // Phone side: while linked to an R1, everything Eepy Pal plays goes to the R1 over Wi-Fi (and on to its K.O. II).
   let r1link = false;
   const LINKOUT = {id: 'r1link', name: 'R1 (Wi-Fi)'};
   function send(bytes, delay = 0) {
@@ -387,7 +400,7 @@ window.App = (() => {
 
   /* ---------- audio ---------- */
   let ctx = null;
-  /** All of EP Pocket's own sound (synth, R1 pads) goes through this bus: master filter, glitch, mod matrix. */
+  /** All of Eepy Pal's own sound (synth, R1 pads) goes through this bus: master filter, glitch, mod matrix. */
   let busIn = null;
   function bus() {
     const c = ac();
@@ -461,7 +474,7 @@ window.App = (() => {
 
   function boot() {
     if (!store.get('wheel214')) { store.set('wheelNav', 'volume'); store.set('holdWheel', 'scenes'); store.set('wheel214', 1); store.set('wheel211', 1) }   // 2.14: wheel = volume, hold side + wheel = scenes
-    $('t-more').append(h('div', {class: 'exitrow'}, h('button', {class: 'exitb', onclick: () => { App.Seq?.playing && App.Seq.play(); App.DAW?.playing && App.DAW.stop(); N?.exitApp ? N.exitApp() : toast('Exit works in the R1 app') }}, '⏻ Exit EP Pocket')));
+    $('t-more').append(h('div', {class: 'exitrow'}, h('button', {class: 'exitb', onclick: () => { App.Seq?.playing && App.Seq.play(); App.DAW?.playing && App.DAW.stop(); N?.exitApp ? N.exitApp() : toast('Exit works in the R1 app') }}, '⏻ Exit Eepy Pal')));
     on('clocksrc', () => Clock.keep()); setTimeout(() => Clock.keep(), 300);
     if (!store.get('clk2152')) { if (Clock.src === 'link') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk2152', 1) }
     if (!store.get('clk214')) { if (Clock.src === 'int') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk214', 1) }   // 2.14: R1 play/stop and tempo drive the EP by default   // 2.11: the wheel switches screens by default

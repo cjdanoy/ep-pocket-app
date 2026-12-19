@@ -1,4 +1,4 @@
-// EP Pocket: receive Ableton Link Audio and hand it to Java as interleaved stereo int16.
+// Eepy Pal: receive Ableton Link Audio and hand it to Java as interleaved stereo int16.
 // Uses Ableton Link (GPLv2+, https://github.com/Ableton/link).
 #include <ableton/LinkAudio.hpp>
 #include <jni.h>
@@ -17,6 +17,7 @@ std::mutex gApi;                       // guards gLink / gSources
 std::unique_ptr<ableton::LinkAudio> gLink;
 constexpr int SLOTS = 4;
 std::unique_ptr<ableton::LinkAudioSource> gSources[SLOTS];
+std::unique_ptr<ableton::LinkAudioSink> gSink;   // this device's own channel (Broadcast to Link)
 
 // One ring of stereo frames per input slot, written on Link's thread, read by the Java mixer thread.
 constexpr size_t RING = 48000 * 2 * 2; // ~2 s of stereo at 48 kHz
@@ -72,7 +73,7 @@ JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
   std::lock_guard<std::mutex> l(gApi);
   if (gLink) return JNI_TRUE;
   const char* c = env->GetStringUTFChars(jname, nullptr);
-  std::string name = c ? c : "EP Pocket";
+  std::string name = c ? c : "Eepy Pal";
   if (c) env->ReleaseStringUTFChars(jname, c);
   try {
     gLink.reset(new ableton::LinkAudio(120.0, name));
@@ -86,6 +87,7 @@ JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
 JNIEXPORT void JNICALL FN(nStop)(JNIEnv*, jclass) {
   std::lock_guard<std::mutex> l(gApi);
   for (auto& src : gSources) src.reset();
+  gSink.reset();
   if (gLink) { gLink->enableLinkAudio(false); gLink->enable(false); }
   gLink.reset();
   for (int i = 0; i < SLOTS; ++i) { clearRing(i); gRings[i].rate = 0; }
@@ -195,6 +197,36 @@ JNIEXPORT void JNICALL FN(nPlay)(JNIEnv*, jclass, jboolean play, jdouble q) {
   else st.setIsPlaying(false, gLink->clock().micros());                                  // stop: just stop, don't move the grid
   gLink->commitAppSessionState(st);
 }
+// ---- Broadcast to Link: announce one stereo channel and write captured audio into it ----
+JNIEXPORT jboolean JNICALL FN(nSinkStart)(JNIEnv* env, jclass, jstring jname) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (!gLink) return JNI_FALSE;
+  const char* c = env->GetStringUTFChars(jname, nullptr);
+  std::string name = c ? c : "Phone";
+  if (c) env->ReleaseStringUTFChars(jname, c);
+  try {
+    if (gSink) gSink->setName(name);
+    else gSink.reset(new ableton::LinkAudioSink(*gLink, name, 8192));
+  } catch (...) { gSink.reset(); return JNI_FALSE; }
+  return JNI_TRUE;
+}
+JNIEXPORT void JNICALL FN(nSinkStop)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gApi); gSink.reset(); }
+// interleaved stereo s16; returns 1 = sent, 0 = nobody listening right now, -1 = no sink
+JNIEXPORT jint JNICALL FN(nSinkWrite)(JNIEnv* env, jclass, jshortArray jbuf, jint frames, jint rate, jdouble latencyMs) {
+  std::lock_guard<std::mutex> l(gApi);
+  if (!gLink || !gSink) return -1;
+  if (frames <= 0) return 0;
+  gSink->requestMaxNumSamples((size_t)frames * 2);
+  ableton::LinkAudioSink::BufferHandle b(*gSink);
+  if (!b) return 0;
+  size_t n = std::min((size_t)frames, b.maxNumSamples / 2);
+  env->GetShortArrayRegion(jbuf, 0, (jsize)(n * 2), b.samples);
+  auto st = gLink->captureAppSessionState();
+  // the block was captured over the last `frames` samples, plus the capture path's own delay
+  auto start = gLink->clock().micros() - std::chrono::microseconds((long long)(n * 1e6 / rate + latencyMs * 1000.0));
+  return b.commit(st, st.beatAtTime(start, 4.0), 4.0, n, 2, (uint32_t)rate) ? 1 : 0;
+}
+
 JNIEXPORT void JNICALL FN(nStartStopSync)(JNIEnv*, jclass, jboolean on) {
   std::lock_guard<std::mutex> l(gApi);
   if (gLink) gLink->enableStartStopSync(on);

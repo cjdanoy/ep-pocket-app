@@ -1,5 +1,5 @@
 /* Radio (Sounds tab): internet radio from the free radio-browser.info directory, on an FM-style dial.
-   The R1 has no FM tuner apps can use. Stations play through EP Pocket's own audio when they allow it,
+   The R1 has no FM tuner apps can use. Stations play through Eepy Pal's own audio when they allow it,
    so "Grab" keeps the last few seconds; otherwise they play directly and Grab uses clip capture. */
 (() => {
   const {$, h, store, clamp} = App;
@@ -56,7 +56,7 @@
   function stopNoise() { clearTimeout(noiseT); try { noise?.stop() } catch {} noise = null }
 
   /* Pull the stream with fetch and feed it to the player chunk by chunk (Media Source). Every byte passes through
-     EP Pocket, so the last 30 s are always in memory for Grab. */
+     Eepy Pal, so the last 30 s are always in memory for Grab. */
   let ms = null, abort = null;
   function killStream() { try { abort?.abort() } catch {} abort = null; if (ms) { try { URL.revokeObjectURL(audio.src) } catch {} ms = null } }
   async function streamIn(url) {

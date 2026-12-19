@@ -258,7 +258,7 @@
   function settings() {
     const p = P();
     const pat = h('select', {}, D.pats.map((x, i) => h('option', {value: i}, 'Pattern ' + (i + 1) + (Object.keys(x.tracks).some(k => Object.keys(x.tracks[k]).length) || Object.keys(x.chords).length ? ' •' : ''))));
-    pat.value = D.cur; pat.onchange = () => { D.cur = +pat.value; V.sel = -1; save(); App.closeSheet(); settings() };
+    pat.value = D.cur; pat.onchange = () => { App.Seq.cur = +pat.value; V.sel = -1; save(); App.closeSheet(); settings() };
     const len = h('select', {}, [8, 16, 24, 32, 48, 64].map(n => h('option', {value: n}, n + ' steps'))); len.value = p.len;
     len.onchange = () => { p.len = +len.value; save() };
     const sw = h('input', {type: 'range', min: 0, max: 60, value: p.swing}), swo = h('output', {}, p.swing + '%');

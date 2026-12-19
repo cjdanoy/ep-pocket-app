@@ -11,7 +11,7 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
-/** Bridge mode: keeps EP Pocket (and its USB <-> Bluetooth MIDI bridge) running with the screen off, like a WIDI dongle. */
+/** Bridge mode: keeps Eepy Pal (and its USB <-> Bluetooth MIDI bridge) running with the screen off, like a WIDI dongle. */
 public class BridgeService extends Service {
   static volatile boolean running;
   private PowerManager.WakeLock wake;
@@ -24,7 +24,7 @@ public class BridgeService extends Service {
     PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
     String txt = i == null ? null : i.getStringExtra("text");
     Notification n = new Notification.Builder(this, "bridge").setSmallIcon(getApplicationInfo().icon)
-        .setContentTitle("EP Pocket bridge is on").setContentText(txt == null ? "MIDI keeps flowing with the screen off." : txt)
+        .setContentTitle("Eepy Pal bridge is on").setContentText(txt == null ? "MIDI keeps flowing with the screen off." : txt)
         .setContentIntent(open).setOngoing(true).build();
     try {
       if (Build.VERSION.SDK_INT >= 29) startForeground(8, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);

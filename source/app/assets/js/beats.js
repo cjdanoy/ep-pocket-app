@@ -88,6 +88,7 @@
     playing = true; const len = P.bars * 16, g = GROUPS.indexOf(B.group), ch = App.Pads.settings.ch;
     let s = 0;
     const tick = () => {
+      if (!P) return;
       for (const e of P.notes) if (Math.floor(e.tick / STEP) === s) { const off = LAY[e.pad]?.[1]; if (off != null) App.hit(36 + g * 12 + off, e.vel, ch, 0, 90) }
       prevStep = s; markPlay(); s = (s + 1) % len;
     };

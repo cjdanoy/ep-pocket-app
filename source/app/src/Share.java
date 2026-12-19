@@ -173,13 +173,13 @@ class Share {
   }
 
   static volatile String PAGE_OVERRIDE = null;   // the phone page, loaded from assets/phone.html
-  static final String PAGE_FALLBACK = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>EP Pocket</title>"
+  static final String PAGE_FALLBACK = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>Eepy Pal</title>"
       + "<style>body{background:#141414;color:#e8e4d8;font:15px system-ui,sans-serif;margin:0;padding:16px;max-width:640px}"
       + "h1{font:600 18px monospace;letter-spacing:2px;color:#ff5a1f;margin:0 0 12px}h2{font:600 13px monospace;letter-spacing:1px;color:#f4a6b8;margin:18px 0 6px}"
       + "input,button{font:inherit;padding:10px 12px;border-radius:0;border:2px solid #34322e;background:#1d1c1a;color:#e8e4d8}"
       + "button{background:#ff5a1f;color:#141414;border-color:#ff5a1f;font-weight:600}a{color:#9ee6c9;text-decoration:none}"
       + ".row{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #262421}.dim{color:#8c8a84;font-size:13px}#msg{color:#9ee6c9;min-height:1.4em}</style></head><body>"
-      + "<h1>EP POCKET · SHARE</h1><div id=login><p>Type the code shown on the R1.</p><input id=pin inputmode=numeric maxlength=4 placeholder=0000> <button onclick=go()>Open</button></div>"
+      + "<h1>EEPY PAL · SHARE</h1><div id=login><p>Type the code shown on the R1.</p><input id=pin inputmode=numeric maxlength=4 placeholder=0000> <button onclick=go()>Open</button></div>"
       + "<div id=app hidden><h2>SEND TO THE R1</h2><input type=file id=up multiple accept='audio/*'> <p class=dim>Files land in Sounds → Clips on the R1.</p><div id=msg></div>"
       + "<h2>CLIPS ON THE R1</h2><div id=clips></div><h2>SAVED SOUNDS</h2><div id=saved></div></div>"
       + "<script>let P=localStorage.ep_pin||'';const $=i=>document.getElementById(i),kb=n=>n>1e6?(n/1e6).toFixed(1)+' MB':Math.round(n/1e3)+' KB';"

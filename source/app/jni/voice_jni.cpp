@@ -1,4 +1,4 @@
-// Offline speech for EP Pocket: whisper.cpp (MIT) with the tiny English model.
+// Offline speech for Eepy Pal: whisper.cpp (MIT) with the tiny English model.
 // Java hands over short 16 kHz mono phrases (already cut out by a voice-activity gate); this returns the text.
 #include <jni.h>
 #include <mutex>

@@ -23,7 +23,7 @@
     stTxt,
     h('div', {class: 'row'}, N ? h('button', {onclick: () => N.youtube('https://m.youtube.com/')}, 'Browse YouTube') : '', h('button', {onclick: () => pick.click()}, 'Import files'), pick),
     h('details', {}, h('summary', {}, 'How grabbing works'),
-      h('ol', {}, h('li', {}, 'Arm it once. Android asks to let EP Pocket record; only EP Pocket\'s own sound is captured.'),
+      h('ol', {}, h('li', {}, 'Arm it once. Android asks to let Eepy Pal record; only Eepy Pal\'s own sound is captured.'),
         h('li', {}, 'Play something here: the YouTube browser, the Find player, a Link Audio stream.'),
         h('li', {}, 'Tap ● Record now to start, and tap the red REC badge (or ■ Stop recording) to stop. The badge shows the time.'),
         h('li', {}, 'In the YouTube browser the ● Clip button does the same. Clips are 48 kHz stereo WAVs, up to 5 minutes.'))),
@@ -335,7 +335,7 @@
       h('details', {}, h('summary', {}, 'About the splitter'),
         h('ul', {}, h('li', {}, 'It runs Meta\'s Demucs v4 (Hybrid Transformer) model through the open-source demucs.cpp engine. Both are MIT-licensed.'),
           h('li', {}, 'The R1\'s chip is slow for this. Trim the clip first: shorter clips finish much sooner. The progress screen shows a time estimate.'),
-          h('li', {}, 'Keep EP Pocket open while it works. The screen stays on until it finishes.'))));
+          h('li', {}, 'Keep Eepy Pal open while it works. The screen stays on until it finishes.'))));
   }
   function splitClip(name) {
     const s = sst();
@@ -343,7 +343,7 @@
     if (!s.model) { App.toast('Download the stem model first (Sounds → Clips → Stem splitter)', 3500); drawStems(); return }
     const def = Math.min(4, Math.max(1, (s.cores || 4) >> 1));
     const err = N.stemSplit(name, ST.threads || def);
-    if (err) return App.toast(err);
+    if (err) { App.toast(err); return false }
     ST.last = name;
     const bar = h('div', {class: 'prog'}, h('i', {})), st = h('div', {class: 'lbl', role: 'status'}, 'Starting…'), eta = h('div', {class: 'big'}, '0%');
     App.sheet(b => b.append(h('h3', {}, 'Splitting ' + name.replace(/\.wav$/i, '')), eta, bar, st,
@@ -401,7 +401,7 @@
       h('div', {class: 'row'}, nm, bpm),
       h('div', {class: 'row'}, h('button', {onclick: () => buildSp(prog)}, 'Build SP-1 pack')), prog,
       h('details', {}, h('summary', {}, 'Loading it onto the SP-1'),
-        h('ul', {}, h('li', {}, 'This makes one 8-channel WAV (24-bit, 48 kHz): fader 1 is channels 1–2, fader 2 is 3–4, and so on. It lands in Downloads/EP Pocket.'),
+        h('ul', {}, h('li', {}, 'This makes one 8-channel WAV (24-bit, 48 kHz): fader 1 is channels 1–2, fader 2 is 3–4, and so on. It lands in Downloads/Eepy Pal.'),
           h('li', {}, 'Load it with the stem loader at solderless.engineering in Chrome or Edge on a computer. Uploading replaces what\'s already in that SP-1 slot, so back it up first if you care about it.'),
           h('li', {}, 'Faders that are empty stay silent. Shorter clips are padded with silence; everything starts together at 0:00.'),
           h('li', {}, 'Packer format follows dombeef\'s open-source SP-1 stem packer (Apache-2.0).'))));
@@ -498,6 +498,6 @@
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
   };
 
-  App.Clips = {split: (n, cb) => { ST.cb = cb || null; splitClip(n) }, list: () => load(), stemInfo: () => sst(), edit: n => edit(n), decode: n => decode(n), fromBuffer: async (ab, name) => { const n = await writeClip(name, wav16(await to48(ab))); drawList(); return n }, get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
+  App.Clips = {split: (n, cb) => { ST.cb = cb || null; const ok = splitClip(n) !== false && N.stemSplit; if (!ok || !sst().lib || !sst().model) { ST.cb = null; return false } return true }, list: () => load(), stemInfo: () => sst(), edit: n => edit(n), decode: n => decode(n), fromBuffer: async (ab, name) => { const n = await writeClip(name, wav16(await to48(ab))); drawList(); return n }, get monOn() { return M.on }, monRec() { if (!M.on) startMon(); else recMon() }, show() { drawList(); drawArm(); drawLink(); drawStems(); drawMon() }, list: () => load()};
   drawArm();
 })();

@@ -1,4 +1,4 @@
-// EP Pocket: on-device stem splitting with demucs.cpp (MIT, github.com/sevagh/demucs.cpp),
+// Eepy Pal: on-device stem splitting with demucs.cpp (MIT, github.com/sevagh/demucs.cpp),
 // running Meta's Hybrid Transformer Demucs v4 weights (MIT).
 // Input: a 16-bit PCM WAV clip. Output: one 16-bit stereo 48 kHz WAV per stem.
 #include "model.hpp"

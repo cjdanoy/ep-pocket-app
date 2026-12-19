@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- teenage engineering's USB vendor id (0x2367). Lets Android offer to open EP Pocket when the K.O. II is plugged in. -->
+<!-- teenage engineering's USB vendor id (0x2367). Lets Android offer to open Eepy Pal when the K.O. II is plugged in. -->
 <resources><usb-device vendor-id="9063"/></resources>

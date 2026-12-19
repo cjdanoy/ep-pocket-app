@@ -11,7 +11,7 @@
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-  <!-- Granted once over adb, never at runtime: lets EP Pocket pause R1-Muse's side-button service while EP Pocket is on screen. -->
+  <!-- Granted once over adb, never at runtime: lets Eepy Pal pause R1-Muse's side-button service while Eepy Pal is on screen. -->
   <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -27,7 +27,7 @@
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
   <queries><package android:name="dev.cameronpak.muser1"/></queries>
-  <application android:label="EP Pocket" android:usesCleartextTraffic="true" android:icon="@drawable/icon" android:allowBackup="false"
+  <application android:label="Eepy Pal" android:usesCleartextTraffic="true" android:icon="@drawable/icon" android:allowBackup="false"
       android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
         android:windowSoftInputMode="adjustResize"
@@ -36,7 +36,7 @@
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
-      <!-- Lets EP Pocket be picked as the R1's home screen (Android Settings > Apps > Default apps > Home app). -->
+      <!-- Lets Eepy Pal be picked as the R1's home screen (Android Settings > Apps > Default apps > Home app). -->
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.HOME"/>
@@ -56,6 +56,16 @@
         <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
       </intent-filter>
       <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/ep_usb"/>
+    </activity>
+    <!-- "R1 Screen": a second icon on phones that shows and controls Eepy Pal on an R1 over Wi-Fi. -->
+    <activity android:name=".ScreenActivity" android:exported="true" android:label="R1 Screen" android:icon="@drawable/icon_screen"
+        android:taskAffinity="com.danoy.eppocket.screen" android:launchMode="singleTask" android:screenOrientation="portrait"
+        android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize"
+        android:configChanges="screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
     </activity>
     <service android:name=".BridgeService" android:exported="false" android:foregroundServiceType="connectedDevice"/>
     <service android:name=".ClipService" android:exported="false" android:foregroundServiceType="mediaProjection"/>

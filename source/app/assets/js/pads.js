@@ -90,7 +90,7 @@
     const o = +b.dataset.o;
     if (isR1()) {
       clearTimeout(longT);
-      longT = setTimeout(() => { ptr.delete(e.pointerId); pick(o) }, 550);
+      longT = setTimeout(() => { if (rolls.has(e.pointerId)) return; ptr.delete(e.pointerId); pick(o) }, 550);
       ptr.set(e.pointerId, {local: o});
       if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}); if (S.roll) rollStart(e.pointerId, {o, rate: rateFrom(e, b), vel: S.vel}) }
       return;

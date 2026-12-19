@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
   static final String HOST = "com.danoy.eppocket";
   static final String HOME = "https://" + HOST + "/";
   static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4, REQ_SCAN = 5, REQ_NOTE = 6;
-  static final String FOLDER = "EP Pocket";
+  static final String FOLDER = "Eepy Pal";
   static final int[] ORIENT = {
       ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE};
@@ -97,13 +97,13 @@ public class MainActivity extends Activity {
   private R1Link.Server linkServer;
   private R1Link.Client linkClient;
   private final SpeakerCopy speakerCopy = new SpeakerCopy();
-  private final SpeakerCopy usbCopy = new SpeakerCopy();     // sends EP Pocket's sound straight to the EP when Android won't
+  private final SpeakerCopy usbCopy = new SpeakerCopy();     // sends Eepy Pal's sound straight to the EP when Android won't
   private boolean usbAsked;
   private volatile String lastLinkOut = "auto";   // same default as the LINK tab
   private final Bridge bridge = new Bridge();
   private final Po32 po32 = new Po32();
   private final EpInput epIn = new EpInput();
-  /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
+  /** Plugged-in check: if the K.O. II is attached but Android keeps Eepy Pal's sound off it, send it there directly. */
   private void checkUsbRoute() {
     if (SpeakerCopy.usbOut(this) != null && prefs.getBoolean("epKeepIn", true) && has(Manifest.permission.RECORD_AUDIO)) epIn.refresh(this);   // EP input held open while plugged in (follows it through hubs / re-plugs)
     else epIn.stop();
@@ -140,6 +140,15 @@ public class MainActivity extends Activity {
   private final Map<String, File> imports = new HashMap<>();
   // Link Audio
   private LinkAudioBridge link;
+  private ScreenLink.Server screen;
+  private final java.util.concurrent.ExecutorService r1Tx = java.util.concurrent.Executors.newSingleThreadExecutor();
+  private android.media.AudioDeviceCallback audCb;
+  private MidiManager.DeviceCallback midiCb;
+  private Runnable btStop;
+  private LinkCast cast;
+  private volatile boolean castWant;
+  private final android.util.SparseArray<float[]> rPtr = new android.util.SparseArray<>();
+  private long rDown;
   private WifiManager.MulticastLock mlock;
   private long lastLinkLvl;
   private Stems stems;
@@ -149,7 +158,7 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     prefs = getSharedPreferences("ep", MODE_PRIVATE);
-    getSystemService(android.media.AudioManager.class).registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+    getSystemService(android.media.AudioManager.class).registerAudioDeviceCallback(audCb = new android.media.AudioDeviceCallback() {
       @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 1200); }
       @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 300); }
     }, new android.os.Handler(android.os.Looper.getMainLooper()));
@@ -278,11 +287,11 @@ public class MainActivity extends Activity {
         js("window.__importUrl&&__importUrl(" + JSONObject.quote(HOME + "import/" + tok) + "," + JSONObject.quote(name) + ")");
       }
       @Override public void command(String json) { js("window.__remote&&__remote(" + JSONObject.quote(json) + ")"); }
-      @Override public void stopped() { linkServer.stop(); js("window.__shareStopped&&__shareStopped()"); }
+      @Override public void stopped() { linkServer.stopWhenIdle(); js("window.__shareStopped&&__shareStopped()"); }
     });
     try (InputStream pin = getAssets().open("phone.html")) { Share.PAGE_OVERRIDE = new String(readAll(pin), java.nio.charset.StandardCharsets.UTF_8); } catch (IOException ignored) { }
     linkServer = new R1Link.Server(() -> share.pin(), new R1Link.Sink() {
-      @Override public void midi(byte[] m) { for (int i = 0; i + 2 < m.length; i += 3) js("window.__midiIn&&__midiIn(" + (m[i] & 255) + "," + (m[i + 1] & 255) + "," + (m[i + 2] & 255) + ",'phone')"); }
+      @Override public void midi(byte[] m) { StringBuilder b = new StringBuilder(m.length * 2); for (byte x : m) b.append(String.format("%02x", x & 255)); js("window.__phoneMidi&&__phoneMidi('" + b + "')"); }
       @Override public void state(String st) { js("window.__phoneLink&&__phoneLink(" + JSONObject.quote(st) + ")"); }
     });
     linkClient = new R1Link.Client(new R1Link.Sink() {
@@ -292,6 +301,7 @@ public class MainActivity extends Activity {
     recKey = 0; prefs.edit().remove("recKey").apply();   // the old "learn the side button" key could grab the wheel
     ClipService.listener = (proj, err) -> ui.post(() -> {
       if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')");
+        if (castWant) { castWant = false; String r = startCast(prefs.getString("castName", "Phone")); js("window.__linkCast&&__linkCast(" + JSONObject.quote("ok".equals(r) ? "on" : "error:" + r) + ",0)"); }
         checkUsbRoute();
         if (prefs.getBoolean("spkCopy", false)) { String r = speakerCopy.start(MainActivity.this, proj); js("window.__route&&__route(" + JSONObject.quote(r) + ")"); } }
       else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); speakerCopy.stop(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
@@ -307,6 +317,27 @@ public class MainActivity extends Activity {
         js("window.__link&&__link('rec'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + "," + slot + ")");
       }
     });
+
+    // R1 Screen: a phone mirrors and drives this window
+    screen = new ScreenLink.Server(this, new ScreenLink.Server.Host() {
+      @Override public void touch(int a, int id, float nx, float ny) { ui.post(() -> remoteTouch(a, id, nx, ny)); }
+      @Override public void key(int a, int what) { ui.post(() -> remoteKey(a, what)); }
+      @Override public void viewer(String name) {
+        ui.post(() -> {
+          if (name != null) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); remoteTouch(3, 0, 0, 0); }
+          js("window.__screen&&__screen(" + JSONObject.quote(name == null ? "" : name) + ")");
+        });
+      }
+    });
+    if (prefs.getBoolean("screenOn", false)) screen.start();
+    // the R1 Screen icon only makes sense on phones, not on the R1 itself
+    try {
+      boolean small = getResources().getConfiguration().smallestScreenWidthDp < 330;
+      getPackageManager().setComponentEnabledSetting(new android.content.ComponentName(this, ScreenActivity.class),
+          small ? PackageManager.COMPONENT_ENABLED_STATE_DISABLED : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+    } catch (Exception ignored) { }
+    cast = new LinkCast((st, lvl) -> js("window.__linkCast&&__linkCast(" + JSONObject.quote(st) + "," + lvl + ")"));
 
     ble = new BleMidi(this, new BleMidi.Listener() {
       @Override public void onMidi(byte[] m) { fromBle(m); }
@@ -384,8 +415,8 @@ public class MainActivity extends Activity {
   private boolean has(String perm) { return checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED; }
 
   /* ---- R1-Muse's side button: Muse's accessibility service grabs the side button everywhere, and holding it in another
-     app jumps to Muse. While EP Pocket is on screen we take that one service out of Android's enabled list, so the side
-     button reaches us (hold + wheel), and put it back the moment EP Pocket leaves the screen. Needs WRITE_SECURE_SETTINGS,
+     app jumps to Muse. While Eepy Pal is on screen we take that one service out of Android's enabled list, so the side
+     button reaches us (hold + wheel), and put it back the moment Eepy Pal leaves the screen. Needs WRITE_SECURE_SETTINGS,
      granted once with: adb shell pm grant com.danoy.eppocket android.permission.WRITE_SECURE_SETTINGS ---- */
   static final String MUSE_PKG = "dev.cameronpak.muser1", MUSE_SVC = "dev.cameronpak.muser1.SideButtonService";
   private static boolean isMuseSvc(String entry) {
@@ -420,8 +451,61 @@ public class MainActivity extends Activity {
       }
     } catch (Exception e) { return "error"; }
   }
-  @Override protected void onStart() { super.onStart(); museSide(true); }
-  @Override protected void onStop() { museSide(false); super.onStop(); }
+  @Override protected void onStart() { super.onStart(); museSide(true); if (screen != null) screen.setVisible(true); }
+  @Override protected void onStop() { museSide(false); if (screen != null) screen.setVisible(false); super.onStop(); }
+
+  /* ---- R1 Screen: touches and buttons from the phone act like real ones ---- */
+  private void remoteTouch(int a, int id, float nx, float ny) {
+    View dv = getWindow().getDecorView();
+    float x = Math.max(0, Math.min(1, nx)) * dv.getWidth(), y = Math.max(0, Math.min(1, ny)) * dv.getHeight();
+    long now = SystemClock.uptimeMillis();
+    if (a == 0) {
+      if (rPtr.get(id) != null) remoteTouch(2, id, nx, ny);
+      if (rPtr.size() == 0) rDown = now;
+      rPtr.put(id, new float[] {x, y});
+      int idx = rPtr.indexOfKey(id);
+      injectTouch(rPtr.size() == 1 ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_POINTER_DOWN | (idx << MotionEvent.ACTION_POINTER_INDEX_SHIFT), now);
+    } else if (a == 1) {
+      float[] p = rPtr.get(id); if (p == null) return;
+      p[0] = x; p[1] = y; injectTouch(MotionEvent.ACTION_MOVE, now);
+    } else if (a == 2) {
+      float[] p = rPtr.get(id); if (p == null) return;
+      p[0] = x; p[1] = y;
+      int idx = rPtr.indexOfKey(id);
+      injectTouch(rPtr.size() == 1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_POINTER_UP | (idx << MotionEvent.ACTION_POINTER_INDEX_SHIFT), now);
+      rPtr.remove(id);
+    } else {
+      if (rPtr.size() > 0) injectTouch(MotionEvent.ACTION_CANCEL, now);
+      rPtr.clear();
+    }
+  }
+  private void injectTouch(int action, long now) {
+    int n = rPtr.size();
+    MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[n];
+    MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[n];
+    for (int i = 0; i < n; i++) {
+      pp[i] = new MotionEvent.PointerProperties(); pp[i].id = rPtr.keyAt(i); pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+      pc[i] = new MotionEvent.PointerCoords(); pc[i].x = rPtr.valueAt(i)[0]; pc[i].y = rPtr.valueAt(i)[1]; pc[i].pressure = 1; pc[i].size = 0.1f;
+    }
+    MotionEvent e = MotionEvent.obtain(rDown, now, action, n, pp, pc, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+    try { dispatchTouchEvent(e); } catch (Exception ignored) { } finally { e.recycle(); }
+  }
+  /** what: 1 = wheel up, 2 = wheel down, 3 = side button. Sent as the keys the R1's own hardware sends. */
+  private void remoteKey(int a, int what) {
+    int k = what == 1 ? KeyEvent.KEYCODE_VOLUME_UP : what == 2 ? KeyEvent.KEYCODE_VOLUME_DOWN : what == 3 ? KeyEvent.KEYCODE_BACK : 0;
+    if (k == 0) return;
+    long now = SystemClock.uptimeMillis();
+    try { dispatchKeyEvent(new KeyEvent(now, now, a == 0 ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, k, 0)); } catch (Exception ignored) { }
+  }
+  /* ---- Broadcast to Link ---- */
+  private void askCapture() {
+    try { startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(), REQ_PROJ); }
+    catch (Exception e) { castWant = false; js("window.__linkCast&&__linkCast('error:This Android can\\'t capture app audio',0)"); }
+  }
+  private String startCast(String name) {
+    if (!bridge.linkStart()) return "Link didn't start";
+    return cast.start(ClipService.projection, name);
+  }
 
   private void js(String code) { ui.post(() -> web.evaluateJavascript(code, null)); }
   private void open(String s) { js("window.__open&&__open(" + JSONObject.quote(s) + ")"); }
@@ -535,7 +619,7 @@ public class MainActivity extends Activity {
   private void startMidi() {
     midi = (MidiManager) getSystemService(Context.MIDI_SERVICE);
     if (midi == null) return;
-    midi.registerDeviceCallback(new MidiManager.DeviceCallback() {
+    midi.registerDeviceCallback(midiCb = new MidiManager.DeviceCallback() {
       @Override public void onDeviceAdded(MidiDeviceInfo i) { attach(i); }
       @Override public void onDeviceRemoved(MidiDeviceInfo i) { detach("" + i.getId()); }
     }, ui);
@@ -572,7 +656,7 @@ public class MainActivity extends Activity {
     changed();
   }
 
-  /* ---- Bluetooth MIDI controllers: EP Pocket as the central (scans and connects) ---- */
+  /* ---- Bluetooth MIDI controllers: Eepy Pal as the central (scans and connects) ---- */
   static final java.util.UUID MIDI_SVC = java.util.UUID.fromString("03B80E5A-EDE8-4B33-A751-6CE34EC4C700");
   private android.bluetooth.le.ScanCallback scanCb;
   private final Map<String, String> btFound = new java.util.LinkedHashMap<>();
@@ -600,7 +684,9 @@ public class MainActivity extends Activity {
     };
     android.bluetooth.le.ScanFilter f = new android.bluetooth.le.ScanFilter.Builder().setServiceUuid(new android.os.ParcelUuid(MIDI_SVC)).build();
     sc.startScan(java.util.Collections.singletonList(f), new android.bluetooth.le.ScanSettings.Builder().setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCb);
-    ui.postDelayed(() -> { btScan(false); js("window.__bt&&__bt('done')"); }, 15000);
+    if (btStop != null) ui.removeCallbacks(btStop);
+    btStop = () -> { btStop = null; btScan(false); js("window.__bt&&__bt('done')"); };
+    ui.postDelayed(btStop, 15000);
     return "scanning";
   }
 
@@ -808,7 +894,7 @@ public class MainActivity extends Activity {
       ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; finishAndRemoveTask(); });
     }
     @JavascriptInterface public void minimize() {
-      // As the home screen there's nothing behind EP Pocket, so leaving means opening Muse (if it's installed).
+      // As the home screen there's nothing behind Eepy Pal, so leaving means opening Muse (if it's installed).
       ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; moveTaskToBack(true); });
     }
     /** R1 media volume up/down one step. Returns "now/max". */
@@ -828,7 +914,7 @@ public class MainActivity extends Activity {
       } catch (Exception e) { return false; }
     }
     @JavascriptInterface public String shareStart() { String r = share.start(); if (share.running()) { String ip = Share.localIp(); if (ip != null) linkServer.start(ip); } return r; }
-    @JavascriptInterface public void shareStop() { share.stop(); linkServer.stop(); }
+    @JavascriptInterface public void shareStop() { share.stop(); linkServer.stopWhenIdle(); }
     @JavascriptInterface public String audioRoute() { return SpeakerCopy.route(MainActivity.this); }
     /** Everything about where sound goes, for fixing USB audio to the K.O. II. Also probes: plays a moment of silence each
      *  way an app can open an output and records where Android really put it. */
@@ -888,7 +974,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void r1Connect(String host, String pin) { new Thread(() -> { String r = linkClient.connect(host, pin); if (!"ok".equals(r)) js("window.__r1Link&&__r1Link('error'," + JSONObject.quote(r) + ")"); }).start(); }
     @JavascriptInterface public void r1Close() { new Thread(() -> linkClient.close()).start(); }
     @JavascriptInterface public boolean r1Connected() { return linkClient.connected(); }
-    @JavascriptInterface public void r1Midi(String hexMsg) { if (hexMsg == null || hexMsg.length() < 2) return; try { byte[] m = hex(hexMsg); new Thread(() -> linkClient.midi(m)).start(); } catch (Exception ignored) { } }
+    @JavascriptInterface public void r1Midi(String hexMsg) { if (hexMsg == null || hexMsg.length() < 2) return; try { byte[] m = hex(hexMsg); r1Tx.execute(() -> linkClient.midi(m)); } catch (Exception ignored) { } }
     @JavascriptInterface public String r1Audio(String source) {
       if ("off".equals(source)) { new Thread(() -> linkClient.stopAudio()).start(); return "off"; }
       if ("mic".equals(source) && !has(Manifest.permission.RECORD_AUDIO)) { ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "asking"; }
@@ -896,6 +982,36 @@ public class MainActivity extends Activity {
       return linkClient.startAudio(source, ClipService.projection);
     }
     @JavascriptInterface public String shareInfo() { return share.info(); }
+
+    /* R1 Screen (this R1 → a phone) */
+    @JavascriptInterface public String screenSet(boolean on) {
+      prefs.edit().putBoolean("screenOn", on).apply();
+      if (on) screen.start(); else screen.stop();
+      return screenInfo();
+    }
+    @JavascriptInterface public String screenInfo() {
+      try {
+        String ip = Share.localIp();
+        return new JSONObject().put("on", screen.on()).put("pin", screen.on() ? screen.pin() : "").put("ip", ip == null ? "" : ip)
+            .put("viewer", screen.viewer() == null ? "" : screen.viewer()).put("paired", screen.paired()).put("id", screen.id()).toString();
+      } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void screenForget() { screen.forget(); }
+
+    /* Broadcast to Link (this phone's other apps → a Link Audio channel) */
+    @JavascriptInterface public String linkCastSet(boolean on, String name) {
+      if (name != null && !name.trim().isEmpty()) prefs.edit().putString("castName", name.trim()).apply();
+      if (!on) { castWant = false; new Thread(() -> cast.stop()).start(); return "off"; }
+      if (!LinkAudioBridge.AVAILABLE) return "Link isn't in this build";
+      if (ClipService.projection != null) { String r = startCast(prefs.getString("castName", "Phone")); return "ok".equals(r) ? "on" : r; }
+      castWant = true;
+      ui.post(() -> { if (!has(Manifest.permission.RECORD_AUDIO)) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC); else askCapture(); });
+      return "asking";
+    }
+    @JavascriptInterface public String linkCastInfo() {
+      try { return new JSONObject().put("on", cast.running()).put("name", prefs.getString("castName", android.os.Build.MODEL)).toString(); } catch (Exception e) { return "{}"; }
+    }
+    @JavascriptInterface public void linkCastName(String name) { if (name == null || name.trim().isEmpty()) return; prefs.edit().putString("castName", name.trim()).apply(); cast.rename(name.trim()); }
     @JavascriptInterface public String museSideState() {
       if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
       if (!prefs.getBoolean("museTakeover", true)) return "off";
@@ -912,7 +1028,7 @@ public class MainActivity extends Activity {
       } catch (Exception e) { return false; }
     }
 
-    /* chunked file save into Downloads/EP Pocket */
+    /* chunked file save into Downloads/Eepy Pal */
     @JavascriptInterface public String saveBegin(String name, String type) {
       try {
         OutputStream os = downloads(name, type);
@@ -1038,7 +1154,7 @@ public class MainActivity extends Activity {
     /* key logger + record key */
     @JavascriptInterface public void keyLog(boolean on) { keyLog = on; }
     @JavascriptInterface public void wheelVolume(boolean on) { wheelVolume = on; }
-    /** JSON: which engines exist. builtin = EP Pocket's own offline engine; android = the phone's speech service. */
+    /** JSON: which engines exist. builtin = Eepy Pal's own offline engine; android = the phone's speech service. */
     @JavascriptInterface public String voiceEngine() {
       try { return new JSONObject().put("builtin", VoiceWhisper.libOk).put("model", whisper.haveModel()).put("android", Voice.engine(MainActivity.this)).toString(); }
       catch (JSONException e) { return "{}"; }
@@ -1062,7 +1178,7 @@ public class MainActivity extends Activity {
       if (!LinkAudioBridge.AVAILABLE) return false;
       try { if (mlock == null) { mlock = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("eppocket-link"); mlock.setReferenceCounted(false); } mlock.acquire(); } catch (Exception ignored) {}
       linkGain();
-      return link.start("EP Pocket");
+      return link.start("Eepy Pal");
     }
     @JavascriptInterface public void linkStop() { link.stop(); try { if (mlock != null) mlock.release(); } catch (Exception ignored) {} }
     @JavascriptInterface public String linkChannels() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nChannels() : "[]"; }
@@ -1179,8 +1295,10 @@ public class MainActivity extends Activity {
       else js("window.__voice&&__voice('state','error','mic')");
     } else if (req == REQ_SCAN) {
       js("window.__bt&&__bt('perm'," + ok + ")");
+    } else if (req == REQ_MIC && castWant) {
+      if (ok) askCapture(); else { castWant = false; js("window.__linkCast&&__linkCast('denied',0)"); }
     } else if (req == REQ_MIC && wantArm) {
-      if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','EP Pocket needs the audio permission to grab clips')"); }
+      if (ok) { wantArm = false; setArm(true); } else { wantArm = false; js("window.__clip&&__clip('error','Eepy Pal needs the audio permission to grab clips')"); }
     } else if (req == REQ_BT) {
       if (ok) { String s = ble.start(); if (!"starting".equals(s) && !"on".equals(s)) js("window.__ble&&__ble('error'," + JSONObject.quote(s) + ")"); }
       else js("window.__ble&&__ble('error','Bluetooth permission was not allowed.')");
@@ -1202,7 +1320,7 @@ public class MainActivity extends Activity {
     super.onActivityResult(req, res, d);
     if (req == REQ_PROJ) {
       if (res == RESULT_OK && d != null) startForegroundService(new Intent(this, ClipService.class).putExtra("code", res).putExtra("data", d));
-      else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error','Capture was not allowed')"); }
+      else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error','Capture was not allowed')"); if (castWant) { castWant = false; js("window.__linkCast&&__linkCast('denied',0)"); } }
       return;
     }
     if (req != REQ_FILE || picker == null) return;
@@ -1346,6 +1464,11 @@ public class MainActivity extends Activity {
     share.stop();
     linkServer.stop();
     linkClient.close();
+    screen.stop();
+    cast.stop();
+    r1Tx.shutdownNow();
+    try { if (audCb != null) getSystemService(android.media.AudioManager.class).unregisterAudioDeviceCallback(audCb); } catch (Exception ignored) { }
+    try { if (midi != null && midiCb != null) midi.unregisterDeviceCallback(midiCb); } catch (Exception ignored) { }
     speakerCopy.stop();
     usbCopy.stop();
     epIn.stop();

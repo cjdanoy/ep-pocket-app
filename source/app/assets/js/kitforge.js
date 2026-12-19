@@ -120,12 +120,15 @@
       else { const id = +v.slice(2); ab = await Lib.buffer(id); K.name = (Lib.name(id) || 'Forge').slice(0, 10) }
       if (stems) {
         if (!clip) { App.toast('Preparing for the stem split…', 1200); clip = await App.Clips.fromBuffer(ab, K.name + '-forge') }
-        App.Clips.split(clip, async e => {
-          if (!e.ok) { K.busy = false; return App.toast(e.error === 'cancelled' ? 'Split cancelled' : e.error, 4000) }
-          const S = {}, names = e.files.map(f => f.split('/').pop());
-          for (const k of ['drums', 'bass', 'vocals', 'other']) { const f = names.find(n => n.endsWith('-' + k + '.wav')); if (f) { const b = await App.Clips.decode(f); K.rate = b.sampleRate; S[k] = await toFloat(b) } }
-          finish(S);
+        const started = App.Clips.split(clip, async e => {
+          try {
+            if (!e.ok) { K.busy = false; return App.toast(e.error === 'cancelled' ? 'Split cancelled' : e.error, 4000) }
+            const S = {}, names = e.files.map(f => f.split('/').pop());
+            for (const k of ['drums', 'bass', 'vocals', 'other']) { const f = names.find(n => n.endsWith('-' + k + '.wav')); if (f) { const b = await App.Clips.decode(f); K.rate = b.sampleRate; S[k] = await toFloat(b) } }
+            await finish(S);
+          } catch (x) { K.busy = false; App.toast("Kit Forge: " + (x.message || x), 4000) }
         });
+        if (!started) K.busy = false;
         return;
       }
       if (clip) ab = await App.Clips.decode(clip);

@@ -2,7 +2,7 @@
    Looper: records the K.O. II (over USB, when it's plugged in Android uses it as the input) or the R1's mic, in time with
    the beat. The first pass sets the loop (1/2/4/8 bars); every next pass overdubs a layer. Undo drops the last layer.
    Bounce mixes the layers into one sound for Saved, the KO II or the chopper.
-   EP master: EP Pocket follows the EP's MIDI clock and start/stop, and passes its tempo and start/stop on to Ableton
+   EP master: Eepy Pal follows the EP's MIDI clock and start/stop, and passes its tempo and start/stop on to Ableton
    Link, so the iPad follows the EP too. */
 (() => {
   const {$, h, store, clamp, on} = App;
@@ -132,7 +132,7 @@
     b.replaceChildren(
       h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = M.on; c.onchange = () => setMaster(c.checked); return c })(), ' The K.O. II is the master'),
       h('p', {class: 'lbl'}, M.on ? (bpm ? 'Following the EP at ' + bpm.toFixed(1) + ' BPM' + (relaying ? ', and passing it on to Ableton Link (the iPad follows).' : '.') : 'Waiting for the EP\'s clock. On the EP, turn on MIDI clock out: system settings, code 102.')
-        : 'Tick this and the EP\'s tempo, play and stop run everything: EP Pocket\'s sequencers, the looper, and (over Link) the iPad. On the EP, set MIDI clock out: system settings, code 102.'));
+        : 'Tick this and the EP\'s tempo, play and stop run everything: Eepy Pal\'s sequencers, the looper, and (over Link) the iPad. On the EP, set MIDI clock out: system settings, code 102.'));
   }
   setInterval(() => { if (M.on && App.tab === 'more') drawMaster() }, 1500);
 

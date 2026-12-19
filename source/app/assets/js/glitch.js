@@ -1,6 +1,6 @@
 /* Master bus + Glitch: pick any mix of effects, set how much of each, then hold the big pad
    (or the side button) and ride the wheel. Works on two levels at once:
-   - audio: everything EP Pocket plays itself (synth, R1 pads) runs through the master bus
+   - audio: everything Eepy Pal plays itself (synth, R1 pads) runs through the master bus
    - MIDI: the sequencers' clock is remapped (repeat, freeze, half-time) and notes to the EP get echoes / gating
 */
 (() => {
@@ -162,7 +162,7 @@
         const t = h('input', {type: 'checkbox', checked: !!G.on[k], 'aria-label': name, onchange: e => { G.on[k] = e.target.checked; save() }});
         return h('div', {class: 'glrow', title: tip}, t, h('span', {class: 'gln'}, name), r);
       }),
-      h('p', {class: 'lbl'}, 'Pick effects and how much of each. Hold the pad (or set the side button to Glitch in More) and they all hit at once. Audio effects work on EP Pocket\'s own sound; repeat, freeze, half-time, echo and gate also hit the beats it sends to the EP.'));
+      h('p', {class: 'lbl'}, 'Pick effects and how much of each. Hold the pad (or set the side button to Glitch in More) and they all hit at once. Audio effects work on Eepy Pal\'s own sound; repeat, freeze, half-time, echo and gate also hit the beats it sends to the EP.'));
   }
   App.Glitch = {
     get tickMap() { return active ? tickMap : null },

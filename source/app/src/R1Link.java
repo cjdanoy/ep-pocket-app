@@ -19,7 +19,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
-/** Phone → R1 over Wi-Fi: MIDI and audio from EP Pocket on the phone to EP Pocket on the R1.
+/** Phone → R1 over Wi-Fi: MIDI and audio from Eepy Pal on the phone to Eepy Pal on the R1.
  *  The R1 listens on port 8134 while sharing is on and accepts one phone that knows the share code.
  *  Frames: 1 byte type, 3 bytes length (big-endian), payload. Type 1 = MIDI bytes, 2 = audio (48 kHz stereo s16le). */
 class R1Link {
@@ -32,9 +32,12 @@ class R1Link {
     private final Pin pin; private final Sink sink;
     private volatile ServerSocket ss; private volatile Socket cur; private volatile boolean on;
     private AudioTrack track;
+    private volatile boolean idleStop; private int fails;
     Server(Pin pin, Sink sink) { this.pin = pin; this.sink = sink; }
     synchronized void start(String ip) {
+      idleStop = false;
       if (on) return;
+      fails = 0;
       try { ss = new ServerSocket(PORT, 2, InetAddress.getByName(ip)); } catch (IOException e) { return; }
       on = true; final ServerSocket s0 = ss;
       Thread t = new Thread(() -> {
@@ -48,7 +51,9 @@ class R1Link {
         }
       }, "r1link"); t.setDaemon(true); t.start();
     }
-    synchronized void stop() { on = false; try { if (ss != null) ss.close(); } catch (IOException ignored) { } ss = null; try { if (cur != null) cur.close(); } catch (IOException ignored) { } }
+    /** Share was switched off: keep a connected phone going, stop once it leaves. */
+    synchronized void stopWhenIdle() { if (cur == null) stop(); else idleStop = true; }
+    synchronized void stop() { on = false; idleStop = false; try { if (ss != null) ss.close(); } catch (IOException ignored) { } ss = null; try { if (cur != null) cur.close(); } catch (IOException ignored) { } }
 
     private void serve(Socket s) {
       try {
@@ -56,7 +61,12 @@ class R1Link {
         DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream(), 1 << 16));
         OutputStream out = s.getOutputStream();
         String hello = readLine(in);
-        if (!hello.startsWith("EPPOCKET ") || !hello.substring(9).trim().equals(pin.get())) { out.write("NO\n".getBytes(StandardCharsets.UTF_8)); s.close(); return; }
+        String want = pin.get();
+        if (!hello.startsWith("EPPOCKET ") || want == null || want.isEmpty() || !hello.substring(9).trim().equals(want)) {
+          out.write("NO\n".getBytes(StandardCharsets.UTF_8)); s.close();
+          synchronized (this) { if (++fails >= 25) stop(); }                      // no guessing all 10,000 codes
+          return;
+        }
         Socket old = cur; cur = s; if (old != null) try { old.close(); } catch (IOException ignored) { }
         out.write("OK\n".getBytes(StandardCharsets.UTF_8)); out.flush();
         sink.state("connected");
@@ -73,7 +83,7 @@ class R1Link {
       } catch (IOException ignored) {
       } finally {
         try { s.close(); } catch (IOException ignored) { }
-        if (cur == s) { cur = null; stopTrack(); sink.state("disconnected"); }
+        if (cur == s) { cur = null; stopTrack(); sink.state("disconnected"); if (idleStop) stop(); }
       }
     }
     private void play(byte[] b, int len) {

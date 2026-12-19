@@ -377,7 +377,7 @@
       $('recBtn').textContent = '■ Stop'; $('recBtn').classList.add('on');
       R.timer = setInterval(() => { $('recMsg').textContent = 'Recording ' + ((performance.now() - R.t0) / 1000).toFixed(1) + ' s' }, 200);
     } catch (e) {
-      $('recMsg').textContent = 'Couldn\'t open the mic. Allow microphone access for EP Pocket and try again.';
+      $('recMsg').textContent = 'Couldn\'t open the mic. Allow microphone access for Eepy Pal and try again.';
       $('recMsg').classList.add('bad');
     }
   }

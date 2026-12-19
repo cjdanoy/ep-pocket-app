@@ -50,7 +50,7 @@ final class EpInput {
     on = true; devId = in.getId();
     th = new Thread(() -> {
       short[] b = new short[960];
-      try { r.startRecording(); while (on) { int n = r.read(b, 0, b.length); int pk = 0; for (int i = 0; i < n; i++) { int a = Math.abs(b[i]); if (a > pk) pk = a; } level = pk; } }
+      try { r.startRecording(); while (on) { int n = r.read(b, 0, b.length); if (n < 0) break; int pk = 0; for (int i = 0; i < n; i++) { int a = Math.abs(b[i]); if (a > pk) pk = a; } level = pk; } }
       catch (Exception ignored) { } finally { try { r.stop(); } catch (Exception ignored) { } r.release(); on = false; }
     }, "ep-input-keep");
     th.setDaemon(true); th.start();
