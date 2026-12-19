@@ -8,13 +8,25 @@
   const NT = 4, CELL = 22, LANE = 46;
   const D = Object.assign({bars: 4, snap: 1, tracks: Array.from({length: NT}, (_, i) => ({name: 'Track ' + (i + 1), vol: 0.8, mute: false, solo: false, clips: []})), loop: true}, store.get('daw', {}));
   while (D.tracks.length < NT) D.tracks.push({name: 'Track ' + (D.tracks.length + 1), vol: 0.8, mute: false, solo: false, clips: []});
-  const save = () => store.set('daw', D);
+  /* undo / redo: every change to the arrangement is a step */
+  const H = {list: [JSON.stringify(D)], i: 0};
+  const save = () => {
+    store.set('daw', D);
+    const j = JSON.stringify(D); if (j === H.list[H.i]) return;
+    H.list = H.list.slice(0, H.i + 1); H.list.push(j); if (H.list.length > 60) H.list.shift(); H.i = H.list.length - 1;
+  };
+  function undoRedo(d) {
+    const k = H.i + d; if (k < 0 || k >= H.list.length) return App.toast(d < 0 ? 'Nothing to undo' : 'Nothing to redo', 800);
+    H.i = k; const st = JSON.parse(H.list[k]); for (const key of Object.keys(st)) D[key] = st[key];
+    store.set('daw', D); sel = null; App.DAWFx?.all(); draw(); live();
+  }
   let sel = null, pick = null, playing = false, startT = 0, timer = 0, srcs = [], nextLoop = 0, raf = 0;
 
   const pane = $('lkDaw') || $('t-link').appendChild(h('div', {id: 'lkDaw'}));
   const FX0 = {pan: 0, mono: false, lo: 0, mid: 0, hi: 0, comp: 0, sat: 0, dly: 0, dlyTime: 0.375, dlyFb: 0.35, rev: 0, revSize: 0.6};
   for (const t of D.tracks) t.fx = Object.assign({}, FX0, t.fx || {});
   const recs = new Map();   // track -> beat it started at
+  const armed = new Set();  // tracks waiting for play / the next bar
 
   const beats = () => D.bars * 4;
   const spb = () => 60 / Clock.bpm;
@@ -35,7 +47,7 @@
         h('div', {class: 'dhb'},
           h('button', {class: t.mute ? 'on' : '', onclick: () => { t.mute = !t.mute; save(); sendFx(ti); draw(); live() }}, 'M'),
           h('button', {class: t.solo ? 'on' : '', onclick: () => { t.solo = !t.solo; save(); D.tracks.forEach((_, i) => sendFx(i)); draw(); live() }}, 'S'),
-          h('button', {class: recs.has(ti) ? 'on rec' : '', title: 'Record this track\'s Link Audio input', onclick: () => recLink(ti)}, '●'),
+          h('button', {class: recs.has(ti) ? 'on rec' : armed.has(ti) ? 'armed' : '', title: 'Arm / record this track\'s Link Audio input', onclick: () => recLink(ti)}, '●'),
           h('button', {class: fxOn(t) ? 'on' : '', title: 'Effects', onclick: () => fxSheet(ti)}, 'FX')));
       const lane = h('div', {class: 'dlane', 'data-t': ti, style: `width:${W}px;background-size:${CELL}px 100%,${CELL * 4}px 100%`});
       lane.onclick = e => {
@@ -75,7 +87,10 @@
       h('div', {class: 'row'},
         h('button', {class: 'big' + (playing ? ' on' : ''), onclick: () => playing ? stop() : play()}, playing ? '■ Stop' : '▶ Play'),
         h('button', {class: D.loop ? 'on' : '', onclick: () => { D.loop = !D.loop; save(); draw() }}, 'Loop'),
+        h('button', {class: D.click ? 'on' : '', title: 'Metronome', onclick: () => { D.click = !D.click; store.set('daw', D); draw() }}, 'Click'),
         h('button', {onclick: bounce}, 'Bounce')),
+      h('div', {class: 'row'}, h('button', {disabled: H.i <= 0, onclick: () => undoRedo(-1)}, '↶ Undo'), h('button', {disabled: H.i >= H.list.length - 1, onclick: () => undoRedo(1)}, '↷ Redo'),
+        armed.size || recs.size ? h('span', {class: 'lbl drec'}, recs.size ? '● REC' : '● armed: starts with ' + (playing ? 'the next bar' : 'play')) : ''),
       h('div', {class: 'row'},
         h('label', {class: 'lbl'}, 'Bars ', sel4('bars', [1, 2, 4, 8, 16], v => { D.bars = v; for (const t of D.tracks) t.clips = t.clips.filter(c => c.start < beats()).map(c => (c.len = Math.min(c.len, beats() - c.start), c)); })),
         h('label', {class: 'lbl'}, 'Snap ', sel4('snap', [[1, '1 beat'], [0.5, '1/8'], [0.25, '1/16'], [4, 'bar']])),
@@ -129,14 +144,17 @@
     const tick = () => {
       if (!playing) return;
       const now = App.ac().currentTime, len = beats() * spb();
+      if (D.click) while (clickT < now + 0.3) { blip(clickT, clickN % 4 === 0); clickT += spb(); clickN++ } else { const b = Math.ceil((now - startT) / spb()); clickN = b; clickT = startT + b * spb() }
       if (nextLoop < now + 0.3) { schedule(nextLoop); if (D.loop) nextLoop += len; else { nextLoop = Infinity; setTimeout(() => { if (playing && !D.loop) stop() }, (len + 0.2) * 1000) } }
     };
+    clickT = startT; clickN = 0;
+    for (const ti of armed) startRecAt(ti, startT, 0);
     tick(); timer = setInterval(tick, 50); head(); draw(); App.emit('transport', {on: true});
   }
   function stop() {
     playing = false; clearInterval(timer); cancelAnimationFrame(raf);
     for (const s of srcs) try { s.stop() } catch {}
-    srcs = []; Clock.want('daw', false); for (const ti of [...recs.keys()]) recLink(ti); draw(); App.emit('transport', {on: false});
+    srcs = []; Clock.want('daw', false); for (const ti of [...recs.keys()]) recLink(ti); for (const t of recTimers) clearTimeout(t); recTimers = []; draw(); App.emit('transport', {on: false});
   }
   function live() { if (!playing) return; for (const s of srcs) try { s.stop() } catch {} srcs = []; const ctx = App.ac(), len = beats() * spb(); const pos = (ctx.currentTime - startT) % len; startT = ctx.currentTime - pos; nextLoop = startT; schedule(startT); nextLoop = D.loop ? startT + len : Infinity }
   function head() {
@@ -146,22 +164,59 @@
   const posBeat = () => playing ? Math.floor((((App.ac().currentTime - startT) % (beats() * spb())) / spb()) / D.snap) * D.snap : 0;
 
   /* ---------- record Link Audio inputs onto their tracks (several at once is fine) ---------- */
-  async function recLink(ti) {
-    if (!recs.has(ti)) {
-      if (!N?.linkRecSlot) return App.toast('Link Audio works in the R1 app');
-      if (!App.LinkIn?.slotOn(ti)) return App.toast('Pick a channel for input ' + (ti + 1) + ' first (Link Audio inputs, above)', 3000);
-      if (!N.linkRecSlot(ti)) return App.toast('Recording didn\'t start');
-      recs.set(ti, posBeat()); if (!playing) play(); else draw(); App.toast('● Recording input ' + (ti + 1)); return;
-    }
+  let clickT = 0, clickN = 0, recTimers = [];
+  function blip(at, accent) {
+    const ctx = App.ac(); if (at < ctx.currentTime) return;
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = accent ? 1760 : 1100;
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(accent ? 0.5 : 0.3, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    o.connect(g).connect(ctx.destination); o.start(at); o.stop(at + 0.06);
+  }
+  /* ● arms a track; recording starts with play (from the top) or, if already playing, on the next bar. ● again stops the take. */
+  function recLink(ti) {
+    if (recs.has(ti)) return finishTake(ti);
+    if (armed.has(ti)) { armed.delete(ti); draw(); return }
+    if (!N?.linkRecSlot) return App.toast('Link Audio works in the R1 app');
+    if (!App.LinkIn?.slotOn(ti)) return App.toast('Pick a channel for input ' + (ti + 1) + ' first (Link Audio inputs, above)', 3000);
+    armed.add(ti);
+    if (playing) {
+      const now = App.ac().currentTime, bar = 4 * spb(), k = Math.ceil((now - startT + 0.02) / bar), at = startT + k * bar;
+      startRecAt(ti, at, (k * 4) % beats());
+      App.toast('● Track ' + (ti + 1) + ' records from the next bar', 1200);
+    } else App.toast('● Track ' + (ti + 1) + ' armed: recording starts when you press play', 1500);
+    draw();
+  }
+  function startRecAt(ti, at, beat) {
+    const ms = Math.max(0, (at - App.ac().currentTime) * 1000 - 5);
+    recTimers.push(setTimeout(() => {
+      if (!armed.has(ti) || !playing) return;
+      armed.delete(ti);
+      if (!N.linkRecSlot(ti)) { App.toast('Recording didn\'t start'); draw(); return }
+      recs.set(ti, beat); draw();
+    }, ms));
+  }
+  async function finishTake(ti) {
     const beat = recs.get(ti); recs.delete(ti); draw();
     const n = N.linkRecSlotStop(ti); if (!n) return App.toast('Nothing came in on input ' + (ti + 1));
     try {
       const ab = await App.Clips.decode(n), pcm = await Lib.fromAudioBuffer(ab);
       const id = await Lib.add({name: (D.tracks[ti].name || 'Link') + ' take ' + new Date().toTimeString().slice(0, 5), pcm, src: 'link'});
-      const c = {sid: id, start: beat, len: 0, off: 0}; c.len = Math.min(fit(c), beats() - beat);
-      D.tracks[ti].clips.push(c); sel = c; save(); draw(); live(); App.toast('Take is on ' + D.tracks[ti].name);
+      const c = {sid: id, start: beat, len: 0, off: 0}; c.len = Math.max(D.snap, Math.min(fit(c), beats() - beat));
+      overwrite(D.tracks[ti], c.start, c.start + c.len);
+      D.tracks[ti].clips.push(c); sel = c; save(); draw(); live(); App.toast('Take is on ' + D.tracks[ti].name + ' (Undo brings back what it replaced)', 2000);
     } catch (e) { App.toast('Couldn\'t open the take') }
   }
+  /* a new take replaces whatever was under it on that track: covered clips go, overlapping ones are trimmed or split */
+  function overwrite(t, s0, e0) {
+    const out = [];
+    for (const c of t.clips) {
+      const cs = c.start, ce = c.start + c.len;
+      if (ce <= s0 || cs >= e0) { out.push(c); continue }
+      if (cs < s0) out.push(Object.assign({}, c, {len: s0 - cs}));
+      if (ce > e0) out.push(Object.assign({}, c, {start: e0, len: ce - e0, off: c.off + (e0 - cs) * spb()}));
+    }
+    t.clips = out;
+  }
+  App.DAWOverwrite = overwrite;
 
   /* ---------- effects: the same chain live (native, on the Link input) and on clips (WebAudio, here) ---------- */
   const fxOn = t => { const f = t.fx; return f.pan || f.mono || f.lo || f.mid || f.hi || f.comp || f.sat || f.dly || f.rev };

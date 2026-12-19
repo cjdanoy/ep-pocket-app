@@ -477,3 +477,5 @@ nav button.blink{animation:navblink .45s steps(3)}
 
 .arpsteps{display:flex;gap:2px;flex-wrap:wrap;margin:4px 0}.arpsteps i{flex:1;min-width:16px;text-align:center;font:700 10px ui-monospace,monospace;padding:4px 0;background:#262626;border:1px solid #333;font-style:normal}
 .arpsteps i.rest{color:#555}.arpsteps i.tie{color:#777}.arpsteps i.chord{color:var(--hot)}.arpsteps i.now{background:var(--ok);color:#141414}
+
+.dhb button.armed{border-color:#e33;color:#e33;animation:blink 1s steps(2) infinite}.drec{color:#e33;align-self:center}
