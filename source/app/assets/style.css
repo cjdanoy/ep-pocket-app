@@ -479,3 +479,6 @@ nav button.blink{animation:navblink .45s steps(3)}
 .arpsteps i.rest{color:#555}.arpsteps i.tie{color:#777}.arpsteps i.chord{color:var(--hot)}.arpsteps i.now{background:var(--ok);color:#141414}
 
 .dhb button.armed{border-color:#e33;color:#e33;animation:blink 1s steps(2) infinite}.drec{color:#e33;align-self:center}
+
+.pogrid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:4px 0}.pogrid button{min-height:30px;padding:0;font-size:11px}.pogrid button.beat{border-color:#555}
+.pogrid.acc button{min-height:20px;font-size:9px;color:var(--dim)}.pogrid.acc button.on{color:#141414}

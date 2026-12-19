@@ -163,6 +163,7 @@
     b.replaceChildren(
       h('p', {class: 'lbl'}, r === 'missed' ? 'The K.O. II is plugged in, but Android is keeping the sound on the R1. EP Pocket sends it to the EP directly (it needs the one-time capture permission).' : r === 'usb' ? 'Right now EP Pocket\'s sound goes into the K.O. II over USB (that\'s what it samples), so the R1 speaker is quiet.'
         : r === 'bluetooth' ? 'Right now EP Pocket\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now EP Pocket\'s sound goes to headphones.' : 'Right now EP Pocket\'s sound comes out of the R1 speaker.'),
+      h('p', {class: 'lbl', id: 'routeInfo'}),
       h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = copy || store.get('spkCopyWanted', false); c.onchange = () => App.Route.speaker(c.checked); return c })(), ' Also play it on the R1 speaker'),
       h('p', {class: 'lbl'}, 'To sample it on the EP: pick the USB input when you sample (usb mono or usb stereo). The copy on the R1 speaker needs the one-time capture permission (the same one Clip grab uses).'));
   }
@@ -170,7 +171,8 @@
     speaker(on) { store.set('spkCopyWanted', on); const r = N?.speakerCopy?.(on); if (r === 'asking') App.toast('Allow capture once, and the R1 speaker copy starts', 2500); else if (r && r !== 'ok' && r !== 'off') App.toast(r, 2500); setTimeout(drawRoute, 500) },
     draw: drawRoute
   };
-  window.__route = r => {
+  window.__route = (r, info) => {
+    if (r === 'info') { const el = $('routeInfo'); if (el) el.textContent = info; return }
     if (r === 'askusb') App.toast('The K.O. II is plugged in but Android kept the sound on the R1. Tap Start on the next popup and EP Pocket sends it to the EP itself.', 5000);
     else if (r === 'usbfixed') App.toast('🔌 Sound now goes straight to the K.O. II', 2500);
     else if (r !== 'ok') App.toast('Sound out: ' + r, 2500);

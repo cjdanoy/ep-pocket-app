@@ -17,6 +17,7 @@ import android.os.Process;
  *  It captures only EP Pocket's own sound, and plays the copy with a usage that isn't captured, so it can't feed back. */
 class SpeakerCopy {
   AudioDeviceInfo target;   // where the copy plays
+  volatile String route = "";
   static volatile float gain = 1f;   // the R1 volume: the copy isn't on the media volume, so it's applied here
   private volatile boolean on;
   private Thread th;
@@ -79,12 +80,8 @@ class SpeakerCopy {
       ar = new AudioRecord.Builder().setAudioFormat(inF).setBufferSizeInBytes(Math.max(min * 2, 7680))
           .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(proj).addMatchingUid(Process.myUid())
               .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build()).build();
-      int omin = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-      at = new AudioTrack.Builder()
-          .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-          .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-          .setBufferSizeInBytes(Math.max(omin * 2, 7680)).setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
-      at.setPreferredDevice(spk);
+      at = Route.open(RATE, true, spk, "EP Pocket's sound", false); route = Route.last;
+      if (at == null) { ar.release(); return "The copy couldn't start"; }
       if (ar.getState() != AudioRecord.STATE_INITIALIZED) { ar.release(); at.release(); return "The copy couldn't start"; }
     } catch (Exception e) { return "The copy couldn't start: " + e.getMessage(); }
     on = true;
@@ -92,7 +89,7 @@ class SpeakerCopy {
     th = new Thread(() -> {
       byte[] b = new byte[RATE / 100 * 4];                   // 10 ms
       try {
-        rec.startRecording(); out.play();
+        rec.startRecording();
         while (on) {
           int n = rec.read(b, 0, b.length); if (n <= 0) continue;
           float g = gain;

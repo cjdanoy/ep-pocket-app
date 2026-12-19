@@ -44,7 +44,7 @@
     audioBox.replaceChildren(
       h('div', {class: 'row'}, h('button', {class: L.on ? 'on' : '', onclick: () => L.on ? stop() : start()}, L.on ? 'Link Audio on' : 'Turn on Link Audio'),
         h('button', {class: L.mon ? 'on' : '', onclick: () => { L.mon = !L.mon; store.set('link.mon', L.mon); N.linkMonitor(L.mon); drawAudio() }}, L.mon ? '🎧 Monitor ON' : '🎧 Monitor OFF')),
-      L.on ? h('div', {}, outSel, ...rows,
+      L.on ? h('div', {}, outSel, h('p', {class: 'lbl', id: 'lkRoute'}, L.route || 'Sound path: shows once audio arrives'), ...rows,
         h('p', {class: 'lbl', id: 'lkSt'}, L.cs.length ? 'Pick up to 4 channels. You hear them live; record them on the DAW tracks below.' : 'No channels shared yet. In Live: Settings → Link → Link Audio on (Live 12.4+); every track and the Main output show up here. On iPhone or iPad: the LinkEffekt plug-in in AUM.'))
         : h('p', {class: 'lbl'}, 'Streams audio from Live, Move, Note or LinkEffekt on the same Wi-Fi. Turning it on also sets the clock to follow Link.'));
   }
@@ -79,6 +79,7 @@
   window.__link = (ev, a, b, c, d) => {
     if (ev === 'lvl') { const pk = Array.isArray(a) ? a : [a]; pk.forEach((p, i) => { const m = meters[i]; if (m) m.style.width = p < 0 ? '0' : Math.min(100, Math.sqrt(p / 32768) * 100) + '%' }) }
     else if (ev === 'rec') App.toast(b || 'Link recording stopped');
+    else if (ev === 'route') { L.route = a; const el = $('lkRoute'); if (el) el.textContent = a; if (/won't/.test(a)) App.toast(a, 4000) }
   };
   App.LinkIn = {get listening() { return L.on && L.slots.some(Boolean) }, slotOn: i => L.on && !!L.slots[i], slotName: i => L.cs.find(c => c.id === L.slots[i])?.name || ''};
 

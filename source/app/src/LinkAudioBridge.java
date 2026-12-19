@@ -34,7 +34,7 @@ public class LinkAudioBridge {
   static native void nPlay(boolean play, double q);
   static native void nStartStopSync(boolean on);
 
-  interface Listener { void onLevel(String peaksJson, int rate, double tempo); void onRecDone(int slot, String name, String err); }
+  interface Listener { void onLevel(String peaksJson, int rate, double tempo); void onRecDone(int slot, String name, String err); void onRoute(String where); }
 
   /* ---------------- per-track effects ---------------- */
   static final class Biquad {
@@ -189,16 +189,7 @@ public class LinkAudioBridge {
 
   /** A track pinned to one output. On the R1, Android only honours the pin (e.g. to the K.O. II over USB) for a non-media
    *  stream, the same way EP Pocket's own USB copy reaches the EP, so pinned tracks use that kind; unpinned ones stay media. */
-  private static AudioTrack makeTrack(int rate, android.media.AudioDeviceInfo dev) {
-    int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-    AudioTrack t = new AudioTrack.Builder()
-        .setAudioAttributes(new AudioAttributes.Builder().setUsage(dev != null ? AudioAttributes.USAGE_ASSISTANCE_SONIFICATION : AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-        .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-        .setBufferSizeInBytes(Math.max(min * 2, rate / 10 * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
-    if (dev != null) try { t.setPreferredDevice(dev); } catch (Exception ignored) {}
-    t.play();
-    return t;
-  }
+  private static AudioTrack makeTrack(int rate, android.media.AudioDeviceInfo dev) { return Route.open(rate, true, dev, "Link Audio"); }
   private void loop() {
     Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
     short[] in = new short[4096];
@@ -235,8 +226,9 @@ public class LinkAudioBridge {
         outChanged = false;
         if (track != null) { try { track.stop(); } catch (Exception ignored) {} track.release(); }
         if (track2 != null) { try { track2.stop(); } catch (Exception ignored) {} track2.release(); track2 = null; }
-        track = makeTrack(rate, outDev);
-        if (out2Dev != null) track2 = makeTrack(rate, out2Dev);
+        track = makeTrack(rate, outDev); String r1 = Route.last;
+        if (out2Dev != null) { track2 = makeTrack(rate, out2Dev); r1 = r1 + " · copy: " + Route.last; }
+        l.onRoute(r1);
       }
       // mix blocks while every live track has a block ready (a track that stalls for 60 ms is skipped, not waited on)
       long now = System.currentTimeMillis();

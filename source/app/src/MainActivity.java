@@ -101,8 +101,10 @@ public class MainActivity extends Activity {
   private boolean usbAsked;
   private volatile String lastLinkOut = "both";
   private final Bridge bridge = new Bridge();
+  private final Po32 po32 = new Po32();
   /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
   private void checkUsbRoute() {
+    if (usbCopy.running()) js("window.__route&&__route('info'," + JSONObject.quote(usbCopy.route) + ")");
     if (link != null) bridge.linkMonitorOut(lastLinkOut);       // the EP came or went: re-point Link Audio
     android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(this);
     if (usb == null) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); usbAsked = false; js("window.__route&&__route('ok')"); return; }
@@ -297,6 +299,7 @@ public class MainActivity extends Activity {
       @Override public void onLevel(String peaks, int rate, double tempo) {
         js("window.__link&&__link('lvl'," + peaks + "," + rate + "," + tempo + ")");
       }
+      @Override public void onRoute(String where) { js("window.__link&&__link('route'," + JSONObject.quote(where) + ")"); }
       @Override public void onRecDone(int slot, String name, String err) {
         js("window.__link&&__link('rec'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + "," + slot + ")");
       }
@@ -1022,6 +1025,23 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String linkRecSlotStop(int slot) { String n = link.stopRec(slot); return n == null ? "" : n; }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
     @JavascriptInterface public void epToBt(boolean on) { epToBt = on; }
+    /* ---- PO-32 Tonic ---- */
+    @JavascriptInterface public boolean po32Available() { return Po32.AVAILABLE; }
+    /** where: "ep" (K.O. II over USB → its output → the Tonic's line in) or "speaker" (Tonic mic). Returns "ok" or why not. */
+    @JavascriptInterface public String po32Send(String json, String where, double level) {
+      if (!Po32.AVAILABLE) return "This build doesn't include the PO-32 engine";
+      android.media.AudioDeviceInfo d = "ep".equals(where) ? SpeakerCopy.usbOut(MainActivity.this) : SpeakerCopy.speaker(MainActivity.this);
+      if ("ep".equals(where) && d == null) return "The K.O. II isn't plugged in over USB";
+      po32.send(json, d, level, new Po32.Listener() {
+        @Override public void progress(double sec, double total) { js("window.__po32&&__po32('progress'," + sec + "," + total + ")"); }
+        @Override public void done(String err) { js("window.__po32&&__po32('done'," + JSONObject.quote(err == null ? "" : err) + ")"); }
+        @Override public void route(String where) { js("window.__po32&&__po32('route'," + JSONObject.quote(where) + ")"); }
+      });
+      return "ok";
+    }
+    @JavascriptInterface public void po32Stop() { po32.stop(); }
+    @JavascriptInterface public void po32Preview(String params, int vel) { if (Po32.AVAILABLE) Po32.preview(params, vel); }
+    @JavascriptInterface public String po32Mtdrum(String text) { return Po32.AVAILABLE ? Po32.mtdrum(text) : ""; }
     @JavascriptInterface public void linkMonitorOut(String where) {
       lastLinkOut = where;
       android.media.AudioDeviceInfo d = null, d2 = null, usb = SpeakerCopy.usbOut(MainActivity.this), spk = SpeakerCopy.speaker(MainActivity.this);

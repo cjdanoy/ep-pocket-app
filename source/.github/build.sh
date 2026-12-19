@@ -28,6 +28,9 @@ for ABI in arm64-v8a:aarch64-linux-android26 armeabi-v7a:armv7a-linux-androideab
   "$TC/$T-clang++" -std=c++17 -O2 -shared -fPIC -Wno-multichar -DLINK_PLATFORM_LINUX=1 -DLINK_PLATFORM_UNIX=1 \
     -I out/link/include -I out/link/modules/asio-standalone/include \
     app/jni/linkaudio_jni.cpp -o "out/lib/$A/liblinkaudio.so" -static-libstdc++ -latomic -Wl,-z,max-page-size=16384
+  "$TC/$T-clang" -std=c99 -O2 -shared -fPIC -I out/libpo32/core/include \
+    out/libpo32/core/src/po32.c out/libpo32/core/src/po32_patch_import.c out/libpo32/core/src/po32_synth.c app/jni/po32_jni.c \
+    -o "out/lib/$A/libpo32.so" -lm -Wl,-z,max-page-size=16384
   FL="-std=c++17 -O3 -DNDEBUG -fPIC -fno-math-errno -freciprocal-math -fno-signed-zeros -I $DM/src -I $DM/vendor/eigen -I app/jni"
   [ "$A" = armeabi-v7a ] && FL="$FL -mfpu=neon"
   OBJS=""
