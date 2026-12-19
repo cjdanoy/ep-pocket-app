@@ -16,6 +16,7 @@ import android.os.Process;
  *  and the R1's speaker goes quiet. This copies EP Pocket's sound back out of the R1 speaker too, so you can hear it.
  *  It captures only EP Pocket's own sound, and plays the copy with a usage that isn't captured, so it can't feed back. */
 class SpeakerCopy {
+  AudioDeviceInfo target;   // where the copy plays
   private volatile boolean on;
   private Thread th;
   boolean running() { return on; }
@@ -26,8 +27,32 @@ class SpeakerCopy {
     return null;
   }
   /** "usb" when a USB audio device (the EP) is plugged in, else "speaker"/"headphones"/"bluetooth". */
+  static AudioDeviceInfo usbOut(Context c) {
+    AudioManager am = c.getSystemService(AudioManager.class);
+    for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) { int t = d.getType(); if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) return d; }
+    return null;
+  }
+  /** Where Android really sends media right now (Android 13+), as device types; null if it can't tell. */
+  static int[] mediaRoute(Context c) {
+    try {
+      AudioManager am = c.getSystemService(AudioManager.class);
+      AudioAttributes a = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+      java.util.List<?> l = (java.util.List<?>) AudioManager.class.getMethod("getAudioDevicesForAttributes", AudioAttributes.class).invoke(am, a);
+      int[] r = new int[l.size()];
+      for (int i = 0; i < r.length; i++) r[i] = (Integer) l.get(i).getClass().getMethod("getType").invoke(l.get(i));
+      return r;
+    } catch (Throwable t) { return null; }
+  }
+  /** True when the EP is plugged in but Android isn't sending media to it. */
+  static boolean usbMissed(Context c) {
+    if (usbOut(c) == null) return false;
+    int[] r = mediaRoute(c); if (r == null) return false;
+    for (int t : r) if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) return false;
+    return true;
+  }
   static String route(Context c) {
     AudioManager am = c.getSystemService(AudioManager.class);
+    if (usbMissed(c)) return "missed";
     String r = "speaker";
     for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
       int t = d.getType();
@@ -39,11 +64,12 @@ class SpeakerCopy {
   }
 
   @SuppressLint("MissingPermission")
-  String start(Context c, MediaProjection proj) {
+  String start(Context c, MediaProjection proj) { return start(c, proj, speaker(c)); }
+  String start(Context c, MediaProjection proj, AudioDeviceInfo spk) {
     if (on) return "ok";
     if (proj == null) return "noproj";
-    AudioDeviceInfo spk = speaker(c);
-    if (spk == null) return "No built-in speaker found";
+    if (spk == null) return "No output found";
+    target = spk;
     final int RATE = 48000;
     AudioRecord ar; AudioTrack at;
     try {

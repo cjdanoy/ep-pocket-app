@@ -29,6 +29,7 @@ class VoiceWhisper {
 
   interface Progress { void on(String state, double frac, String detail); }
 
+  static android.content.Context ctx;
   private final File model;
   private final Voice.Listener l;
   private volatile boolean on, downloading;
@@ -95,6 +96,10 @@ class VoiceWhisper {
     try {
       ar = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, SR));
       if (ar.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException();
+      try {                                                     // always the R1's own mic: never hold the EP's USB audio open
+        if (ctx != null) for (android.media.AudioDeviceInfo d : ((android.media.AudioManager) ctx.getSystemService(android.content.Context.AUDIO_SERVICE)).getDevices(android.media.AudioManager.GET_DEVICES_INPUTS))
+          if (d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC) { ar.setPreferredDevice(d); break; }
+      } catch (Exception ignored) { }
       ar.startRecording();
     } catch (Exception e) { on = false; l.onState("error", "mic"); return; }
     l.onState("ready", "");

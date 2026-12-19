@@ -97,6 +97,18 @@ public class MainActivity extends Activity {
   private R1Link.Server linkServer;
   private R1Link.Client linkClient;
   private final SpeakerCopy speakerCopy = new SpeakerCopy();
+  private final SpeakerCopy usbCopy = new SpeakerCopy();     // sends EP Pocket's sound straight to the EP when Android won't
+  private boolean usbAsked;
+  /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
+  private void checkUsbRoute() {
+    android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(this);
+    if (usb == null) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); usbAsked = false; js("window.__route&&__route('ok')"); return; }
+    if (!SpeakerCopy.usbMissed(this)) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); js("window.__route&&__route('ok')"); return; }
+    if (usbCopy.running()) return;
+    if (ClipService.projection == null) { if (!usbAsked) { usbAsked = true; js("window.__route&&__route('askusb')"); ui.post(() -> setArm(true)); } return; }
+    String r = usbCopy.start(this, ClipService.projection, usb);
+    js("window.__route&&__route(" + JSONObject.quote("ok".equals(r) ? "usbfixed" : r) + ")");
+  }
   private VoiceWhisper whisper;
   private boolean voiceAndroid;
   private boolean wantVoice;
@@ -128,6 +140,10 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     prefs = getSharedPreferences("ep", MODE_PRIVATE);
+    getSystemService(android.media.AudioManager.class).registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+      @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 1200); }
+      @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 300); }
+    }, new android.os.Handler(android.os.Looper.getMainLooper()));
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     setRequestedOrientation(ORIENT[prefs.getInt("rot", 0) & 3]);
     web = new WebView(this);
@@ -267,6 +283,7 @@ public class MainActivity extends Activity {
     recKey = 0; prefs.edit().remove("recKey").apply();   // the old "learn the side button" key could grab the wheel
     ClipService.listener = (proj, err) -> ui.post(() -> {
       if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')");
+        checkUsbRoute();
         if (prefs.getBoolean("spkCopy", false)) { String r = speakerCopy.start(MainActivity.this, proj); js("window.__route&&__route(" + JSONObject.quote(r) + ")"); } }
       else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); speakerCopy.stop(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
       else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error'," + JSONObject.quote(err) + ")"); }
@@ -291,6 +308,7 @@ public class MainActivity extends Activity {
       @Override public void onText(String alts, boolean fin) { js("window.__voice&&__voice('text'," + alts + "," + fin + ")"); }
       @Override public void onState(String st, String d) { js("window.__voice&&__voice('state'," + JSONObject.quote(st) + "," + JSONObject.quote(d) + ")"); }
     });
+    VoiceWhisper.ctx = getApplicationContext();
     whisper = new VoiceWhisper(new File(getFilesDir(), "voice"), new Voice.Listener() {
       @Override public void onText(String alts, boolean fin) { js("window.__voice&&__voice('text'," + alts + "," + fin + ")"); }
       @Override public void onState(String st, String d) { js("window.__voice&&__voice('state'," + JSONObject.quote(st) + "," + JSONObject.quote(d) + ")"); }
@@ -1215,6 +1233,7 @@ public class MainActivity extends Activity {
     linkServer.stop();
     linkClient.close();
     speakerCopy.stop();
+    usbCopy.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();
