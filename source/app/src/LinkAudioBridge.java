@@ -185,6 +185,18 @@ public class LinkAudioBridge {
   boolean startRec(File f) { return startRec(0, f); }
   String stopRec() { return stopRec(0); }
 
+  /** A track pinned to one output. On the R1, Android only honours the pin (e.g. to the K.O. II over USB) for a non-media
+   *  stream, the same way EP Pocket's own USB copy reaches the EP, so pinned tracks use that kind; unpinned ones stay media. */
+  private static AudioTrack makeTrack(int rate, android.media.AudioDeviceInfo dev) {
+    int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+    AudioTrack t = new AudioTrack.Builder()
+        .setAudioAttributes(new AudioAttributes.Builder().setUsage(dev != null ? AudioAttributes.USAGE_ASSISTANCE_SONIFICATION : AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+        .setBufferSizeInBytes(Math.max(min * 2, rate / 10 * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
+    if (dev != null) try { t.setPreferredDevice(dev); } catch (Exception ignored) {}
+    t.play();
+    return t;
+  }
   private void loop() {
     Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
     short[] in = new short[4096];
@@ -215,26 +227,14 @@ public class LinkAudioBridge {
         if (track != null) track.release();
         if (track2 != null) { track2.release(); track2 = null; }
         trackRate = rate;
-        int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        track = new AudioTrack.Builder()
-            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-            .setBufferSizeInBytes(Math.max(min * 2, rate / 10 * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
-        track.play(); outChanged = true;
+        track = null; outChanged = true;
       }
       if (outChanged) {
         outChanged = false;
-        try { track.setPreferredDevice(outDev); } catch (Exception ignored) {}
+        if (track != null) { try { track.stop(); } catch (Exception ignored) {} track.release(); }
         if (track2 != null) { try { track2.stop(); } catch (Exception ignored) {} track2.release(); track2 = null; }
-        if (out2Dev != null) {
-          int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-          track2 = new AudioTrack.Builder()       // a usage the app's own capture doesn't copy, so it can't double up
-              .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-              .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-              .setBufferSizeInBytes(Math.max(min * 2, rate / 10 * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
-          try { track2.setPreferredDevice(out2Dev); } catch (Exception ignored) {}
-          track2.play();
-        }
+        track = makeTrack(rate, outDev);
+        if (out2Dev != null) track2 = makeTrack(rate, out2Dev);
       }
       // mix blocks while every live track has a block ready (a track that stalls for 60 ms is skipped, not waited on)
       long now = System.currentTimeMillis();
@@ -256,7 +256,7 @@ public class LinkAudioBridge {
           for (int i = 0; i < B * 2; i++) mix[i] += tb[i];
         }
         for (int i = 0; i < B * 2; i++) { float v = mix[i]; v = v > 1 ? 1 : v < -1 ? -1 : v; outS[i] = (short) (v * 32767); }
-        if (monitor) { track.write(outS, 0, B * 2); if (track2 != null) track2.write(outS, 0, B * 2, AudioTrack.WRITE_NON_BLOCKING); }
+        if (monitor && track != null) { track.write(outS, 0, B * 2); if (track2 != null) track2.write(outS, 0, B * 2, AudioTrack.WRITE_NON_BLOCKING); }
       }
       if (!any) nWait(10);
       if (now - lastLvl > 150) {
