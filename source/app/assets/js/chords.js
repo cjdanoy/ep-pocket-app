@@ -540,6 +540,8 @@
     setKeys(k) { S.keys = k; save(); layoutKeys(); markKeys(); App.Synth?.draw?.() },
     setKey(k, scale) { if (k != null) S.key = ((k % 12) + 12) % 12; if (scale && SCALES[scale]) S.scale = scale; save(); prev = null; if (!cur) idle(); markKeys() },
     toggle(k) { if (k === 'hold') $('cHold').click(); else if (k === 'arp') $('cArp').click(); else if (k === 'gyro') $('cGyro').click() },
+    /** One note through the chord channel and sound (the sequencer's Mel track, the step library). */
+    note(n, vel, delay, lenMs) { out.hit(n, vel, delay, lenMs) },
     /** Play a stored chord step from the sequencer. */
     play(step, delay, lenMs, prevRef) {
       const o = Object.assign({}, S, {oct: step.oct ?? S.oct});

@@ -497,3 +497,10 @@ body.deck select{pointer-events:none}
 #ddPick .ddl button{text-align:left;min-height:30px;padding:4px 8px}
 #ddPick .ddl button[aria-pressed=true]{background:var(--hot,#ff5a1f);color:#141414}
 #ddPick .ddx{min-height:30px}
+
+/* step library */
+.liblist{display:grid;grid-template-columns:1fr 1fr;gap:3px;max-height:38vh;overflow-y:auto;margin:4px 0}
+.liblist button{min-height:30px;padding:3px 4px;font-size:10px;text-align:left;line-height:1.15}
+.liblist button.on{background:var(--hot);color:#141414}
+.libsel{min-height:1.2em}
+#sTracks button{padding-left:0;padding-right:0}
