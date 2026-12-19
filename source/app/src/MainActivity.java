@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
   private final SpeakerCopy speakerCopy = new SpeakerCopy();
   private final SpeakerCopy usbCopy = new SpeakerCopy();     // sends EP Pocket's sound straight to the EP when Android won't
   private boolean usbAsked;
-  private volatile String lastLinkOut = "both";
+  private volatile String lastLinkOut = "auto";   // same default as the LINK tab
   private final Bridge bridge = new Bridge();
   private final Po32 po32 = new Po32();
   /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */

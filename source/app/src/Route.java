@@ -13,7 +13,7 @@ final class Route {
   static volatile String last = "";
   // {usage, pin?, capturable?} — kinds EP Pocket's own USB copy can't record come first, so nothing plays twice or loops
   private static final int[][] WAYS = {
-      {AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, 1, 0}, {AudioAttributes.USAGE_NOTIFICATION_EVENT, 1, 0}, {AudioAttributes.USAGE_VOICE_COMMUNICATION, 1, 0},
+      {AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, 1, 0}, {AudioAttributes.USAGE_NOTIFICATION_EVENT, 1, 0},
       {AudioAttributes.USAGE_MEDIA, 1, 1}, {AudioAttributes.USAGE_GAME, 1, 1}, {AudioAttributes.USAGE_UNKNOWN, 1, 1}, {AudioAttributes.USAGE_MEDIA, 0, 1}};
   private static String name(int u) {
     return u == AudioAttributes.USAGE_MEDIA ? "media" : u == AudioAttributes.USAGE_ASSISTANCE_SONIFICATION ? "system" : u == AudioAttributes.USAGE_GAME ? "game"
@@ -34,30 +34,41 @@ final class Route {
     int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
     int buf = Math.max(min * 2, rate / 10 * (stereo ? 4 : 2));
     if (target == null) { AudioTrack t = make(rate, mask, buf, AudioAttributes.USAGE_MEDIA, null); if (t != null) { t.play(); last = what + " → " + kind(routed(t, stereo)) + " (Android's choice)"; } return t; }
-    AudioTrack fallback = null; String fb = "";
+    AudioTrack fallback = null; String fb = ""; boolean fbCap = false;
     for (int[] w : WAYS) {
       if (w[2] == 1 && !allowCapturable) continue;
       AudioTrack t = make(rate, mask, buf, w[0], w[1] == 1 ? target : null);
       if (t == null) continue;
       t.play();
-      AudioDeviceInfo r = routed(t, stereo);
-      if (same(r, target)) { if (fallback != null) fallback.release(); last = what + " → " + kind(r) + " ✓ (" + name(w[0]) + " stream)"; return t; }
-      if (fallback == null) { fallback = t; fb = kind(r); } else { try { t.stop(); } catch (Exception ignored) { } t.release(); }
+      AudioDeviceInfo r = routed(t, stereo, target);
+      if (same(r, target)) { if (fallback != null) { try { fallback.stop(); } catch (Exception ignored) { } fallback.release(); } last = what + " → " + kind(r) + " ✓ (" + name(w[0]) + " stream)"; return t; }
+      // Nothing reached the target: prefer plain unpinned media as the fallback, because EP Pocket's USB copy captures media
+      // and carries it to the K.O. II (how Link Audio reached the EP before 2.18.3). A non-media fallback is invisible to it.
+      boolean cap = w[0] == AudioAttributes.USAGE_MEDIA && w[1] == 0;
+      if (fallback == null || (cap && !fbCap)) {
+        if (fallback != null) { try { fallback.stop(); } catch (Exception ignored) { } fallback.release(); }
+        fallback = t; fb = kind(r); fbCap = cap;
+      } else { try { t.stop(); } catch (Exception ignored) { } t.release(); }
     }
-    last = what + ": Android won't send it to " + kind(target) + ", it went to " + fb;
+    last = what + ": Android won't send it to " + kind(target) + ", it went to " + fb + (fbCap ? " (as media, so EP Pocket's USB copy can carry it)" : "");
     return fallback;
   }
-  /** Write a moment of silence so Android routes the track, then ask where it went. */
-  private static AudioDeviceInfo routed(AudioTrack t, boolean stereo) {
+  /** Write a moment of silence so Android routes the track, then ask where it went. The first answer can be the device the
+   *  track was on before the pin took effect, so keep asking until it lands on the target or time runs out. */
+  private static AudioDeviceInfo routed(AudioTrack t, boolean stereo) { return routed(t, stereo, null); }
+  private static AudioDeviceInfo routed(AudioTrack t, boolean stereo, AudioDeviceInfo target) {
+    AudioDeviceInfo d = null;
     try {
       short[] z = new short[(stereo ? 2 : 1) * 960];
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < 8; i++) {
         t.write(z, 0, z.length, AudioTrack.WRITE_NON_BLOCKING);
         Thread.sleep(25);
-        AudioDeviceInfo d = t.getRoutedDevice(); if (d != null) return d;
+        AudioDeviceInfo now = t.getRoutedDevice(); if (now != null) d = now;
+        if (d != null && (target == null || same(d, target))) return d;
       }
     } catch (Exception ignored) { }
-    return t.getRoutedDevice();
+    AudioDeviceInfo now = t.getRoutedDevice();
+    return now != null ? now : d;
   }
   private static AudioTrack make(int rate, int mask, int buf, int usage, AudioDeviceInfo pin) {
     try {
