@@ -16,7 +16,7 @@
   const S = Object.assign({
     key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
-    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, wheel: 'inv',
+    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, holdSame: 'replay', arpFollow: true, wheel: 'inv',
     mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
@@ -148,6 +148,18 @@
   addEventListener('blur', () => { if (!S.hold) { rootsDown.length = 0; ptr.clear?.(); stopAll() } });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !S.hold) { rootsDown.length = 0; stopAll() } });
   function retrigger() { if (cur && (sounding.length || arpNotes)) trigger(cur.root, true) }
+  /* a key press: hold + same key = replay (or stop, if set to toggle); hold + arp while stopped = pick the chord, it starts with play */
+  const running = () => !!(Clock.run || App.Seq?.playing || App.DAW?.playing);
+  let pending = null;
+  function pressKey(r) {
+    if (S.hold && S.holdSame === 'toggle' && cur && cur.root === r && (sounding.length || arpNotes)) { stopAll(); return }
+    if (S.hold && S.arp && S.arpFollow && !running()) { pending = r; lastRoot = r; release(); cur = null; const c = build((r + transpose + 12) % 12, qualsNow(), opts(), prev, motionX); show(c); markKeys(); App.toast('▶ ' + (c.name || '') + ' starts with play', 900); return }
+    pending = null; trigger(r);
+  }
+  const startPending = () => { if (pending != null && S.hold && S.arp && S.arpFollow) { const r = pending; pending = null; trigger(r, true) } };
+  const stopToPending = () => { if (S.hold && S.arp && S.arpFollow && cur && arpNotes && !running()) { pending = cur.root; release(); markKeys() } };
+  on('transport', e => setTimeout(() => e?.on ? startPending() : stopToPending(), 0));
+  on('extstart', () => setTimeout(startPending, 0)); on('extstop', () => setTimeout(stopToPending, 0));
 
   /* ---------- arp ----------
      Locked to the clock's grid: step = tick / rate, so the pattern lines up with the bar the EP (or Link) is playing.
@@ -218,6 +230,7 @@
           h('button', {id: 'cArp'}, 'Arp'),
           h('button', {id: 'cGyro'}, 'Gyro'),
           h('button', {id: 'cLatch', class: S.qmode === 'toggle' ? 'on' : '', 'aria-label': 'Latch the quality buttons'}, 'Latch'),
+          h('button', {id: 'cNext', class: S.trigger === 'wait' ? 'on' : '', 'aria-label': 'Quality changes wait for the next key'}, 'Q→key'),
           h('button', {id: 'cSet', 'aria-label': 'Chord settings'}, '⚙ Set'))))
   );
   // piano: 7 white + 5 black keys, one octave
@@ -283,8 +296,7 @@
     e.preventDefault(); try { piano.setPointerCapture(e.pointerId) } catch {}
     const r = +k.dataset.r;
     ptr.set(e.pointerId, r); rootsDown.push(r);
-    if (S.hold && cur && cur.root === r && (sounding.length || arpNotes)) { stopAll(); return }
-    trigger(r);
+    pressKey(r);
   });
   on('up', id => {
     if (!ptr.has(id)) return;
@@ -320,7 +332,7 @@
 
   $('cOd').onclick = () => { S.oct = clamp(S.oct - 1, 0, 8); prev = null; save(); markKeys(); retrigger() };
   $('cOu').onclick = () => { S.oct = clamp(S.oct + 1, 0, 8); prev = null; save(); markKeys(); retrigger() };
-  $('cHold').onclick = () => { S.hold = !S.hold; save(); if (!S.hold && !rootsDown.length) stopAll(); markKeys() };
+  $('cHold').onclick = () => { S.hold = !S.hold; save(); if (!S.hold) { pending = null; if (!rootsDown.length) stopAll() } markKeys() };
   $('cArp').onclick = () => { S.arp = !S.arp; save(); retrigger(); markKeys() };
   $('cKey').onclick = () => settings('key');
   $('cSet').onclick = () => settings();
@@ -468,6 +480,7 @@
       ck('Quick twist steps through extensions', () => S.mTwist === 'ext', v => { S.mTwist = v ? 'ext' : 'off'; twistQ.ext = null }),
       h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here'))];
   }
+  $('cNext').onclick = () => { S.trigger = S.trigger === 'wait' ? 'auto' : 'wait'; save(); $('cNext').classList.toggle('on', S.trigger === 'wait'); App.toast(S.trigger === 'wait' ? 'Q→key: line up a quality / extension, it plays on your next key (the same key replays)' : 'Qualities change the playing chord right away', 2200) };
   $('cLatch').onclick = () => { App.Chord.setLatch(S.qmode !== 'toggle'); App.toast(S.qmode === 'toggle' ? 'Latch on: tap a quality to keep it, tap again to drop it' : 'Latch off: hold a quality while you play', 1600) };
   $('cGyro').onclick = () => { setGyro(!gyroOn()); App.toast(gyroOn() ? 'Gyro on: level set here, tilt to change chords' : 'Gyro off', 1500) };
 
@@ -489,7 +502,9 @@
       h('h3', {}, 'Buttons'),
       h('div', {class: 'row'},
         sel('Quality buttons', 'qmode', {hold: 'Hold to arm', toggle: 'Tap to toggle'}, () => { armed.clear(); markKeys() }),
-        sel('Change while held', 'trigger', {auto: 'Retrigger', wait: 'Next key'})),
+        sel('Change while held', 'trigger', {auto: 'Retrigger', wait: 'Next key'}, () => $('cNext')?.classList.toggle('on', S.trigger === 'wait'))),
+      sel('With Hold on, tapping the playing key', 'holdSame', {replay: 'Replays it (Hold button stops)', toggle: 'Stops it'}),
+      chk('Hold + Arp: the chord waits for play and stops with stop', 'arpFollow'),
       chk('One quality per row (Dim/Min/Maj/Sus, and 6/7/M7/9)', 'excl'),
       sel('Keys look like', 'keys', {tiles: 'Tiles (colour per note)', ring: 'Ring (circle of fifths)', piano: 'Piano'}, () => { layoutKeys(); markKeys(); App.Synth?.draw?.() }),
       sel('Scroll wheel', 'wheel', WHEEL),
@@ -536,7 +551,7 @@
     /** iPad notes through the chord engine: the note picks the root and octave. */
     /** Remote play from the phone: press / lift a root, arm a quality (same rules as the screen, latch included). */
     press(r, on) {
-      if (on) { rootsDown.push(r); if (S.hold && cur && cur.root === r && (sounding.length || arpNotes)) { stopAll(); return } trigger(r) }
+      if (on) { rootsDown.push(r); pressKey(r) }
       else { const i = rootsDown.lastIndexOf(r); if (i >= 0) rootsDown.splice(i, 1); if (S.hold) return;
         if (rootsDown.length) { if (cur && cur.root === r) trigger(rootsDown[rootsDown.length - 1], true) } else stopAll() }
     },

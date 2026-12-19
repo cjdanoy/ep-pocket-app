@@ -99,8 +99,11 @@ public class MainActivity extends Activity {
   private final SpeakerCopy speakerCopy = new SpeakerCopy();
   private final SpeakerCopy usbCopy = new SpeakerCopy();     // sends EP Pocket's sound straight to the EP when Android won't
   private boolean usbAsked;
+  private volatile String lastLinkOut = "both";
+  private final Bridge bridge = new Bridge();
   /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
   private void checkUsbRoute() {
+    if (link != null) bridge.linkMonitorOut(lastLinkOut);       // the EP came or went: re-point Link Audio
     android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(this);
     if (usb == null) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); usbAsked = false; js("window.__route&&__route('ok')"); return; }
     if (!SpeakerCopy.usbMissed(this)) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); js("window.__route&&__route('ok')"); return; }
@@ -148,7 +151,7 @@ public class MainActivity extends Activity {
     setRequestedOrientation(ORIENT[prefs.getInt("rot", 0) & 3]);
     web = new WebView(this);
     setup(web);
-    web.addJavascriptInterface(new Bridge(), "EPNative");
+    web.addJavascriptInterface(bridge, "EPNative");
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
@@ -998,10 +1001,13 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String linkRecSlotStop(int slot) { String n = link.stopRec(slot); return n == null ? "" : n; }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
     @JavascriptInterface public void linkMonitorOut(String where) {
-      android.media.AudioDeviceInfo d = null;
-      if ("speaker".equals(where)) d = SpeakerCopy.speaker(MainActivity.this);
-      else if ("usb".equals(where)) d = SpeakerCopy.usbOut(MainActivity.this);
-      link.setOut(d);
+      lastLinkOut = where;
+      android.media.AudioDeviceInfo d = null, d2 = null, usb = SpeakerCopy.usbOut(MainActivity.this), spk = SpeakerCopy.speaker(MainActivity.this);
+      if ("speaker".equals(where)) d = spk;
+      else if ("usb".equals(where)) d = usb;
+      else if ("both".equals(where)) { d = usb != null ? usb : spk; d2 = usb != null ? spk : null; }
+      else d = usb;                      // auto: straight to the K.O. II when it's plugged in, whatever Android's routing says
+      link.setOut(d, d2);
     }
     @JavascriptInterface public boolean linkRecStart() { return link.startRec(clips.unique("link-" + Clips.stamp())); }
     @JavascriptInterface public String linkClock(double q) {

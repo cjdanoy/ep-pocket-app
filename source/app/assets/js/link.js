@@ -6,7 +6,7 @@
   const {$, h, store, on} = App;
   const N = App.native, Clock = App.Clock;
   const root = $('t-link');
-  const L = {on: false, mon: store.get('link.mon', true), out: store.get('link.out', 'auto'), slots: store.get('link.slots', [null, null, null, null]), names: ['', '', '', ''], cs: [], timer: 0};
+  const L = {on: false, mon: store.get('link.mon', true), out: (() => { if (!store.get('lkout218')) { store.set('lkout218', 1); store.set('link.out', 'both') } return store.get('link.out', 'both') })(), slots: store.get('link.slots', [null, null, null, null]), names: ['', '', '', ''], cs: [], timer: 0};
   const clockBox = h('div'), audioBox = h('div'), dawBox = h('div', {id: 'lkDaw'});
   root.append(h('h3', {}, 'Clock'), clockBox, h('h3', {}, 'Link Audio inputs'), audioBox, h('h3', {}, 'DAW'), dawBox);
 
@@ -30,7 +30,7 @@
   function drawAudio() {
     if (!N?.linkAvailable) return audioBox.replaceChildren(h('p', {class: 'lbl'}, 'Link Audio works in the R1 app.'));
     if (!N.linkAvailable()) return audioBox.replaceChildren(h('p', {class: 'lbl'}, 'This build doesn\'t include Link Audio.'));
-    const outSel = h('select', {'aria-label': 'Hear Link Audio on'}, ...[['auto', 'Hear: wherever sound goes'], ['speaker', 'Hear: R1 speaker'], ['usb', 'Hear: K.O. II (USB)']].map(([v, t]) => h('option', {value: v, selected: L.out === v}, t)));
+    const outSel = h('select', {'aria-label': 'Hear Link Audio on'}, ...[['both', 'Hear: K.O. II + R1 speaker'], ['usb', 'Hear: K.O. II only'], ['speaker', 'Hear: R1 speaker only'], ['auto', 'Hear: wherever Android sends it']].map(([v, t]) => h('option', {value: v, selected: L.out === v}, t)));
     outSel.onchange = () => { L.out = outSel.value; store.set('link.out', L.out); N.linkMonitorOut?.(L.out) };
     meters.length = 0;
     const rows = [0, 1, 2, 3].map(i => {
