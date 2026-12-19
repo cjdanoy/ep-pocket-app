@@ -51,6 +51,9 @@ public class LinkAudioBridge {
     if (AVAILABLE) nStop();
   }
   void setMonitor(boolean on) { monitor = on; }
+  private volatile android.media.AudioDeviceInfo outDev; private volatile boolean outChanged;
+  /** where monitoring plays: null = wherever Android sends media */
+  void setOut(android.media.AudioDeviceInfo d) { outDev = d; outChanged = true; }
 
   synchronized boolean startRec(File f) {
     if (rec != null) return false;
@@ -82,8 +85,9 @@ public class LinkAudioBridge {
             .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setBufferSizeInBytes(Math.max(min * 2, rate / 10 * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
-        track.play();
+        track.play(); outChanged = true;
       }
+      if (outChanged) { outChanged = false; try { track.setPreferredDevice(outDev); } catch (Exception ignored) {} }
       for (int i = 0; i < frames * 2; i++) { int a = Math.abs(buf[i]); if (a > peak) peak = a; }
       synchronized (this) {
         if (rec != null) {

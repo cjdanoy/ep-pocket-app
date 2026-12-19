@@ -993,6 +993,12 @@ public class MainActivity extends Activity {
     @JavascriptInterface public int linkPeers() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nPeers() : -1; }
     @JavascriptInterface public boolean linkListen(String id) { return LinkAudioBridge.AVAILABLE && LinkAudioBridge.nListen(id); }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
+    @JavascriptInterface public void linkMonitorOut(String where) {
+      android.media.AudioDeviceInfo d = null;
+      if ("speaker".equals(where)) d = SpeakerCopy.speaker(MainActivity.this);
+      else if ("usb".equals(where)) d = SpeakerCopy.usbOut(MainActivity.this);
+      link.setOut(d);
+    }
     @JavascriptInterface public boolean linkRecStart() { return link.startRec(clips.unique("link-" + Clips.stamp())); }
     @JavascriptInterface public String linkClock(double q) {
       if (!LinkAudioBridge.AVAILABLE) return "[]";

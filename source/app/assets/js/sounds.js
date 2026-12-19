@@ -161,6 +161,7 @@
   /* ▶ on each saved sound: tap to hear it, tap again (or another one) to stop */
   const prev = {id: null, src: null};
   function stopPrev() {
+    if (prev.src) App.Playhead.stop();
     try { prev.src?.stop() } catch {}
     const b = prev.id && document.querySelector('#snSaved .pl[data-id="' + prev.id + '"]'); if (b) { b.textContent = '▶'; b.classList.remove('on') }
     prev.id = null; prev.src = null;
@@ -170,6 +171,7 @@
     prev.id = id; btn.textContent = '■'; btn.classList.add('on');
     const src = await Lib.play(id); if (!src || prev.id !== id) { if (src) try { src.stop() } catch {} ; if (prev.id === id) stopPrev(); return }
     prev.src = src; src.onended = () => { if (prev.src === src) stopPrev() };
+    App.Playhead.follow(btn.parentNode, src, {tag: false});
   }
   async function importFile(e) {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -232,7 +234,7 @@
     E.info.textContent = `Start ${(a / Lib.RATE).toFixed(3)} s · end ${(b / Lib.RATE).toFixed(3)} s · ${((b - a) / Lib.RATE).toFixed(2)} s selected`
       + ((b - a) / Lib.RATE > 40 ? ' (KO II slots hold up to 40 s mono)' : '');
   }
-  async function playSel() { stopSel(); E.src = await Lib.play(E.id, 1, 0, E.a, E.b) }
+  async function playSel() { stopSel(); E.src = await Lib.play(E.id, 1, 0, E.a, E.b); const n = E.pcm.length || 1; App.Playhead.follow(E.cv, E.src, {x0: E.a / n, x1: E.b / n, dur: (E.b - E.a) / Lib.RATE}) }
   function stopSel() { try { E?.src?.stop() } catch {} }
   async function apply(op) {
     stopSel();
@@ -320,7 +322,7 @@
     const msg = h('div', {class: 'msg'});
     const preview = async () => {
       if (busy) return; busy = true; msg.textContent = 'Rendering…';
-      try { const p = await fxRender(base, FXS); try { src?.stop() } catch {} const ctx = App.ac(), b = ctx.createBuffer(1, p.length, Lib.RATE), d = b.getChannelData(0); for (let i = 0; i < p.length; i++) d[i] = p[i] / 32768; src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); msg.textContent = '' }
+      try { const p = await fxRender(base, FXS); try { src?.stop() } catch {} const ctx = App.ac(), b = ctx.createBuffer(1, p.length, Lib.RATE), d = b.getChannelData(0); for (let i = 0; i < p.length; i++) d[i] = p[i] / 32768; src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); msg.textContent = ''; App.Playhead.follow(msg, src) }
       catch (e) { msg.textContent = 'Failed: ' + (e.message || e) }
       busy = false;
     };

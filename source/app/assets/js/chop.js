@@ -108,6 +108,7 @@
       const a = cuts[i], b = i + 1 < cuts.length ? cuts[i + 1] : x.length;
       const ctx = App.ac(), buf = ctx.createBuffer(1, Math.max(1, b - a), rate); buf.getChannelData(0).set(x.subarray(a, b));
       src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
+      App.Playhead.follow(cv, src, {x0: a / x.length, x1: b / x.length});
     };
     function redo() { cuts = mode === 'hits' ? findHits(x, rate, count, sens) : equalCuts(x.length, count); draw() }
     function draw() {
@@ -142,6 +143,7 @@
       splice = out; try { src?.stop() } catch {}
       const c = App.ac(), b = c.createBuffer(1, out.length, rate); b.getChannelData(0).set(out);
       src = c.createBufferSource(); src.buffer = b; src.loop = true; src.connect(App.bus()); src.start();
+      App.Playhead.follow($('chSpSave').parentNode, src, {loop: true});
       App.toast('Splice playing (' + Math.round(bpm) + ' BPM, 4 bars). Splice again for another take.', 2500);
       $('chSpSave').hidden = false;
     }

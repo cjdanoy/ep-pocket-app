@@ -199,6 +199,7 @@
     stopSel(); const ctx = App.ac(), f = prepped(), s = ctx.createBufferSource();
     const b = ctx.createBuffer(1, Math.max(1, f.length), E.ab.sampleRate); b.getChannelData(0).set(f);
     s.buffer = b; s.loop = E.fx.loop; s.connect(ctx.destination); s.start(); E.src = s;
+    { const n = E.ab.length || 1, sr = E.ab.sampleRate; App.Playhead.follow(E.cv || document.querySelector('#snClips canvas.wave'), s, {x0: E.a / n, x1: E.b / n, dur: f.length / sr, loop: E.fx.loop}) }
   }
   /* ---------- prep for the EP: everything here is applied on the way out; the clip itself isn't changed ---------- */
   function prepped() {
@@ -440,19 +441,22 @@
   App.SP1 = {wav24x8};
 
   /* ---------- Ableton Link Audio ---------- */
-  const L = {on: false, ch: null, mon: store.get('link.mon', true), rec: false, timer: 0};
+  const L = {on: false, ch: null, mon: store.get('link.mon', true), out: store.get('link.out', 'auto'), rec: false, timer: 0};
   function drawLink() {
     if (!N?.linkAvailable) return linkBox.replaceChildren(h('p', {class: 'lbl'}, 'Link Audio works in the R1 app.'));
     if (!N.linkAvailable()) return linkBox.replaceChildren(h('p', {class: 'lbl'}, 'This download doesn\'t include Link Audio. Install EP-Pocket-Link.apk to get it (same app, adds the Link library).'));
     const meter = h('div', {class: 'meter'}, h('i', {id: 'lkM'}));
     const chans = h('div', {id: 'lkCh'});
-    const mon = h('input', {type: 'checkbox', checked: L.mon}); mon.onchange = () => { L.mon = mon.checked; store.set('link.mon', L.mon); N.linkMonitor(L.mon) };
+    const monBtn = h('button', {class: 'big' + (L.mon ? ' on' : ''), onclick: () => { L.mon = !L.mon; store.set('link.mon', L.mon); N.linkMonitor(L.mon); drawLink() }}, L.mon ? '🎧 Monitor ON' : '🎧 Monitor OFF');
+    const outSel = h('select', {'aria-label': 'Hear Link Audio on'}, ...[['auto', 'Hear it: wherever sound goes'], ['speaker', 'Hear it: R1 speaker'], ['usb', 'Hear it: K.O. II (USB)']].map(([v, t]) => h('option', {value: v, selected: L.out === v}, t)));
+    outSel.onchange = () => { L.out = outSel.value; store.set('link.out', L.out); N.linkMonitorOut?.(L.out) };
     linkBox.replaceChildren(
       h('div', {class: 'row'}, h('button', {class: L.on ? 'on' : '', onclick: () => { L.on ? stopLink() : startLink() }}, L.on ? 'Link Audio on' : 'Turn on Link Audio'),
         h('button', {disabled: !L.ch, class: L.rec ? 'on' : '', onclick: recLink}, L.rec ? '■ Stop rec' : '● Record to clip')),
       h('div', {class: 'lbl', id: 'lkSt'}, L.on ? 'Looking for Link Audio on this Wi-Fi…' : 'Off'),
       chans, meter,
-      h('label', {class: 'row'}, h('span', {}, 'Play it out loud (into the EP when it\'s plugged in)'), h('span', {class: 'nf'}, mon)),
+      h('div', {class: 'row'}, monBtn, outSel),
+      h('p', {class: 'lbl'}, L.mon ? 'You hear the channel live as soon as you pick it. Recording is optional.' : 'Monitoring is off: the channel only goes into recordings.'),
       h('details', {}, h('summary', {}, 'Sending audio from the iPad'),
         h('ul', {}, h('li', {}, 'The R1 and the iPad need to be on the same Wi-Fi.'),
           h('li', {}, 'On the iPad, send audio with Link Audio: Ableton\'s LinkEffekt plug-in (an AUv3 for AUM and similar hosts) or Live 12.4 on a computer.'),
@@ -475,13 +479,13 @@
   }
   function startLink() {
     if (!App.linkUse('audio', true)) return App.toast('Link Audio couldn\'t start');
-    L.on = true; N.linkMonitor(L.mon);
+    L.on = true; N.linkMonitor(L.mon); N.linkMonitorOut?.(L.out);
     if (App.Clock.src !== 'link' && store.get('link.follow', true)) {          // Link Audio on = follow Live's tempo and play/stop too, and pass them to the EP
       const b = document.querySelector('#t-more [data-s="link"]'); if (b) { b.click(); if (App.Clock.src === 'link') App.toast('Clock now follows Link: Live\'s play / stop starts the EP', 3000) }
     } clearInterval(L.timer); L.timer = setInterval(drawCh, 1000); drawLink();
   }
   function stopLink() { if (L.rec) recLink(); N.linkListen(''); App.linkUse('audio', false); L.on = false; L.ch = null; clearInterval(L.timer); drawLink() }
-  function listen(c) { if (N.linkListen(c.id)) { L.ch = c.id; App.toast('Listening to ' + (c.name || 'channel')); drawLink() } else App.toast('Couldn\'t subscribe to that channel') }
+  function listen(c) { if (N.linkListen(c.id)) { L.ch = c.id; N.linkMonitor(L.mon); N.linkMonitorOut?.(L.out); App.toast((L.mon ? '🎧 Hearing ' : 'Connected to ') + (c.name || 'channel')); drawLink() } else App.toast('Couldn\'t subscribe to that channel') }
   function recLink() {
     if (!L.rec) { if (N.linkRecStart()) { L.rec = true; App.toast('Recording the Link stream') } }
     else { L.rec = false; const n = N.linkRecStop(); App.toast(n ? 'Saved ' + n : 'Nothing came in'); drawList() }
