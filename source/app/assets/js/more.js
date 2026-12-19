@@ -87,6 +87,7 @@
     $('lkOffT').textContent = 'EP timing offset: ' + (Clock.link.offset > 0 ? '+' : '') + Clock.link.offset + ' ms' + (Clock.link.offset < 0 ? ' (earlier)' : Clock.link.offset > 0 ? ' (later)' : '');
     $('clkTip').textContent = Clock.src === 'link'
       ? (Clock.link.peers > 0 ? 'Linked with ' + Clock.link.peers + ' other app' + (Clock.link.peers > 1 ? 's' : '') + ' at ' + Clock.bpm + ' BPM.' : 'Looking for Link apps on this Wi-Fi…') + (Clock.sendOut ? ' The EP follows as MIDI clock.' : ' Turn on "Send clock to the EP" so the EP follows.')
+        + (Clock.link.peers > 0 ? (Clock.link.playing ? ' ▶ Link is playing.' : ' ■ Link is stopped. If pressing play on the iPhone doesn\'t change this, turn on Start/Stop sync in that app\'s Link settings, or press ▶ here (top right) to start everyone.') : '')
       : Clock.src === 'ext'
       ? 'Set the EP to send clock (SHIFT + ERASE, code 102). Press play on the EP and the sequencer and arp follow it.'
       : Clock.sendOut ? 'Set the EP to receive clock (SHIFT + ERASE, code 101). The sequencer\'s play button then starts the EP too.' : 'The sequencer and arp run at this tempo.';
@@ -104,7 +105,7 @@
   };
   lkOff.oninput = () => { Clock.link.offset = +lkOff.value; store.set('linkOffset', Clock.link.offset); drawClock() };
   on('linkpeers', () => { if (App.tab === 'more') drawClock() });
-  on('clocksrc', () => drawClock());                          // e.g. "The K.O. II is the master" switched the clock
+  on('clocksrc', () => drawClock()); on('linkplay', () => drawClock());                          // e.g. "The K.O. II is the master" switched the clock
   on('bpm', () => { if (App.tab === 'more' && Clock.src === 'link') { bpm.value = Clock.bpm; drawClock() } });
   sendOut.onchange = () => { Clock.sendOut = sendOut.checked; store.set('clockOut', Clock.sendOut); Clock.keep(); drawClock() };
   on('bpm', b => { if (document.activeElement !== bpm) bpm.value = b });

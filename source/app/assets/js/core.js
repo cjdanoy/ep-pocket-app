@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.15.1';
+  const VERSION = '2.15.2';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -274,6 +274,7 @@ window.App = (() => {
     linkOn() {
       if (!N?.linkStart || !linkUse('clock', true)) return false;
       const L = this.link; L.on = true; L.last = null; this.run = false;
+      if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) }            // following Link means passing it on to the EP
       clearInterval(L.timer); L.timer = setInterval(() => this.linkLoop(), 20); this.linkLoop();
       return true;
     },
@@ -287,6 +288,7 @@ window.App = (() => {
       if (!v.length || !(v[0] > 0)) return;
       const [tempo, beat, playing, startBeat, peers] = v, L = this.link;
       if (peers !== L.peers) { L.peers = peers; emit('linkpeers', peers) }
+      if (!!playing !== L.playing) { L.playing = !!playing; emit('linkplay', L.playing) }
       if (Math.abs(tempo - L.bpm) > 0.01) { L.bpm = tempo; this.bpm = Math.round(tempo * 10) / 10; emit('bpm', this.bpm) }
       const tickMs = 60000 / tempo / 24, nowT = beat * 24, off = L.offset, lead = -off / tickMs;
       if (L.last == null || L.last < nowT - 48) L.last = Math.ceil(nowT + lead) - 1;   // first run or the app was paused
@@ -440,6 +442,7 @@ window.App = (() => {
     if (!store.get('wheel214')) { store.set('wheelNav', 'volume'); store.set('holdWheel', 'scenes'); store.set('wheel214', 1); store.set('wheel211', 1) }   // 2.14: wheel = volume, hold side + wheel = scenes
     $('t-more').append(h('div', {class: 'exitrow'}, h('button', {class: 'exitb', onclick: () => { App.Seq?.playing && App.Seq.play(); App.DAW?.playing && App.DAW.stop(); N?.exitApp ? N.exitApp() : toast('Exit works in the R1 app') }}, '⏻ Exit EP Pocket')));
     on('clocksrc', () => Clock.keep()); setTimeout(() => Clock.keep(), 300);
+    if (!store.get('clk2152')) { if (Clock.src === 'link') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk2152', 1) }
     if (!store.get('clk214')) { if (Clock.src === 'int') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk214', 1) }   // 2.14: R1 play/stop and tempo drive the EP by default   // 2.11: the wheel switches screens by default
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
