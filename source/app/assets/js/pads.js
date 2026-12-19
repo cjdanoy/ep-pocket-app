@@ -16,8 +16,9 @@
         h('div', {class: 'grid', id: 'pGrid', style: 'grid-template-columns:repeat(3,1fr)'})),
       h('div', {},
         h('label', {}, 'Velocity ', h('output', {id: 'pVelV'}), h('input', {type: 'range', id: 'pVel', min: 1, max: 127})),
-        h('div', {class: 'row rollrow'}, h('button', {id: 'pRoll', class: 'nf'}, 'ROLL'), h('div', {class: 'seg', id: 'pRollRate'}),
+        h('div', {class: 'row rollrow'}, h('button', {id: 'pRoll', class: 'nf'}, 'ROLL'), h('span', {class: 'lbl', id: 'pRollSt'}),
           h('button', {id: 'pRollMore', class: 'nf', 'aria-label': 'Roll options'}, '⋯')),
+        h('div', {class: 'seg rollrates', id: 'pRollRate', role: 'group', 'aria-label': 'Roll speed'}),
         h('div', {class: 'lbl', id: 'pTip'}))),
     h('div', {id: 'pFx', hidden: true},
       h('div', {class: 'xy', id: 'xy'}, h('div', {class: 'dot', id: 'dot'})),
@@ -61,13 +62,12 @@
   const rolls = new Map();   // pointerId -> {n|o, rate, k, vel}
   function drawRoll() {
     $('pRoll').classList.toggle('on', S.roll);
-    $('pRollRate').replaceChildren(...RATES.map(([v, t]) => h('button', {'aria-pressed': String(S.rollRate === v), onclick: () => { S.rollRate = v; save(); drawRoll() }}, t)));
+    $('pRollSt').textContent = S.roll ? 'hold a pad' + (S.rollFinger ? ', slide ↕' : '') : 'off';
+    $('pRollRate').replaceChildren(...RATES.map(([v, t]) => h('button', {'aria-pressed': String(S.rollRate === v), onclick: () => { S.rollRate = v; save(); drawRoll(); App.toast('Roll speed ' + t, 900) }}, t)));
   }
-  function rateFrom(e, b) {
-    if (!S.rollFinger || !b) return S.rollRate;
-    const p = App.localPt(e, b), i = clamp(Math.floor((1 - p.y) * RATES.length), 0, RATES.length - 1);   // bottom = slow, top = fast
-    return RATES[i][0];
-  }
+  // The picked speed is where a roll starts; with "slide" on, moving the finger up/down from where it landed goes faster/slower.
+  function rateFrom() { return S.rollRate }
+  const baseIdx = () => Math.max(0, RATES.findIndex(([v]) => v === S.rollRate));
   on('clk', t => {
     if (!rolls.size) return;
     for (const r of rolls.values()) {
@@ -80,8 +80,8 @@
     }
   });
   const rollStart = (id, r) => { rolls.set(id, Object.assign({k: 0, first: true, at: performance.now()}, r)); App.Clock.wantTicks('roll', true) };
-  const rollEnd = id => { if (rolls.delete(id) && !rolls.size) App.Clock.wantTicks('roll', false) };
-  $('pGrid').addEventListener('pointermove', e => { const r = rolls.get(e.pointerId); if (r && S.rollFinger) { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pad'); if (b) r.rate = rateFrom(e, b) } });
+  const rollEnd = id => { if (rolls.delete(id) && !rolls.size) { App.Clock.wantTicks('roll', false); drawRoll() } };
+  $('pGrid').addEventListener('pointermove', e => { const r = rolls.get(e.pointerId); if (r && S.rollFinger) { if (r.y0 == null) { r.y0 = e.clientY; r.base = baseIdx() } const i = clamp(r.base + Math.round((r.y0 - e.clientY) / 22), 0, RATES.length - 1); if (RATES[i][0] !== r.rate) { r.rate = RATES[i][0]; $('pRollSt').textContent = RATES[i][1] } } });
 
   const ptr = new Map(); let longT = 0;
   $('pGrid').addEventListener('pointerdown', e => {
@@ -92,13 +92,13 @@
       clearTimeout(longT);
       longT = setTimeout(() => { if (rolls.has(e.pointerId)) return; ptr.delete(e.pointerId); pick(o) }, 550);
       ptr.set(e.pointerId, {local: o});
-      if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}); if (S.roll) rollStart(e.pointerId, {o, rate: rateFrom(e, b), vel: S.vel}) }
+      if (S.r1[o] != null) { playLocal(o, S.vel); emit('rec', {kind: 'pad', g: 4, o, vel: S.vel}); if (S.roll) rollStart(e.pointerId, {o, rate: rateFrom(), vel: S.vel, y0: e.clientY, base: baseIdx()}) }
       return;
     }
     if (S.roll) {                                             // roll: short hits on the grid instead of one held note
-      const n = +b.dataset.n, rate = rateFrom(e, b);
+      const n = +b.dataset.n, rate = rateFrom();
       App.hit(n, S.vel, S.ch, 0, App.Clock.tickMs() * rate * 0.6);
-      ptr.set(e.pointerId, {roll: true}); rollStart(e.pointerId, {n, rate, vel: S.vel});
+      ptr.set(e.pointerId, {roll: true}); rollStart(e.pointerId, {n, rate, vel: S.vel, y0: e.clientY, base: baseIdx()});
       emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
       return;
     }
@@ -130,7 +130,7 @@
   $('pVel').oninput = e => setVel(+e.target.value);
   $('pRoll').onclick = () => { S.roll = !S.roll; save(); drawRoll(); App.toast(S.roll ? 'ROLL on: hold a pad to stutter it on the beat' + (S.rollFinger ? ' (slide up = faster)' : '') : 'ROLL off', 1600) };
   $('pRollMore').onclick = () => App.sheet(b => b.append(h('h3', {}, 'Stutter roll'),
-    (() => { const c = h('input', {type: 'checkbox'}); c.checked = S.rollFinger; c.onchange = () => { S.rollFinger = c.checked; save() }; return h('label', {class: 'chk'}, c, ' Finger height sets the speed (bottom 1/8 → top 1/32)') })(),
+    (() => { const c = h('input', {type: 'checkbox'}); c.checked = S.rollFinger; c.onchange = () => { S.rollFinger = c.checked; save() }; return h('label', {class: 'chk'}, c, ' Slide while holding to change speed (up = faster, down = slower, starting from the speed you picked)') })(),
     h('label', {}, 'Velocity over the roll ', (() => { const s = h('select', {}, ...[['flat', 'Steady'], ['up', 'Build up'], ['down', 'Fade out']].map(([v, t]) => h('option', {value: v, selected: S.rollRamp === v}, t))); s.onchange = () => { S.rollRamp = s.value; save() }; return s })()),
     h('p', {class: 'lbl'}, 'Rolls lock to the clock (the R1, Link or the EP), so they always land on the beat.')));
   drawRoll();

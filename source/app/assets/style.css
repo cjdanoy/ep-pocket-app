@@ -485,4 +485,4 @@ nav button.blink{animation:navblink .45s steps(3)}
 
 .kfgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0}.kfpad{display:flex;gap:2px}.kfpad .kfplay{flex:1;display:flex;flex-direction:column;align-items:flex-start;padding:4px 6px;min-height:52px;text-align:left}
 .kfpad .kfplay b{font-size:10px;color:var(--dim)}.kfpad .kfplay span{font-size:12px}.kfpad .kfplay small{font-size:9px;color:var(--dim)}.kfpad .kfswap{width:26px;padding:0}.kfpad.empty .kfplay{opacity:.4}
-.rollrow{align-items:center;margin-top:6px}.rollrow .seg{flex:1}.rollrow .seg button{padding:4px 2px;font-size:10px;min-height:30px}#pRoll.on,#sRoll.on{background:var(--hot);color:#141414}
+.rollrow{align-items:center;margin-top:6px;gap:6px}.rollrow .lbl{flex:1;margin:0;text-align:center}.rollrates{display:flex;margin-top:4px}.rollrates button{flex:1;padding:6px 0;font-size:11px;min-height:36px;letter-spacing:0}#pRoll.on,#sRoll.on{background:var(--hot);color:#141414}
