@@ -304,6 +304,7 @@
   on('clocksrc', () => { if (playing) stop(); draw() });
   App.Seq = {lastChord: null, get playing() { return playing }, get startN() { return startN }, stop, play,
     get cur() { return D.cur }, set cur(v) { D.cur = clamp(v, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
-    get mode() { return D.mode }, set mode(v) { D.mode = v; save() }};
+    get mode() { return D.mode }, set mode(v) { D.mode = v; save() },
+    get rec() { return rec }, set rec(v) { rec = !!v; draw() }, get muted() { return muted }, mute: () => stopSeqOnly()};
   App.shows.seq = draw;
 })();

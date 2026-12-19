@@ -29,6 +29,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -49,6 +53,8 @@ public class ScreenActivity extends Activity {
   private NsdManager nsd; private NsdManager.DiscoveryListener disc;
   private final List<String[]> seen = new ArrayList<>();      // [name, host]
   private float dp;
+  private volatile String remoteState = "{}";
+  private WebView macros; private View bar; private Button tScreen, tMacros;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -62,6 +68,7 @@ public class ScreenActivity extends Activity {
         if (bm != null) ui.post(() -> mirror.show(bm));
       }
       public void note(String s) { ui.post(() -> mirror.note(s)); }
+      public void remote(String json) { remoteState = json; }
       public void state(String s, String why) { ui.post(() -> { if ("lost".equals(s)) { mirror.note("lost"); retry(1500); } }); }
     });
     FrameLayout root = new FrameLayout(this); root.setBackgroundColor(BG);
@@ -75,10 +82,14 @@ public class ScreenActivity extends Activity {
     LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
     LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(px(12), px(6), px(6), px(2));
     status = text("", 13, DIM); top.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+    tScreen = button("SCREEN", v -> mode(false)); tMacros = button("MACROS", v -> mode(true));
+    top.addView(tScreen, new LinearLayout.LayoutParams(px(86), px(40))); top.addView(tMacros, new LinearLayout.LayoutParams(px(86), px(40)));
     Button x = button("✕", v -> { wantLink = false; client.close(); showSetup("Disconnected."); }); top.addView(x, new LinearLayout.LayoutParams(px(48), px(40)));
     col.addView(top);
     mirror = new Mirror(this); col.addView(mirror, new LinearLayout.LayoutParams(-1, 0, 1));
-    LinearLayout bar = new LinearLayout(this); bar.setPadding(px(10), px(8), px(10), px(14));
+    FrameLayout mBox = new FrameLayout(this); mBox.setId(View.generateViewId()); macrosBox = mBox; mBox.setVisibility(View.GONE);
+    col.addView(mBox, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout bar = new LinearLayout(this); this.bar = bar; bar.setPadding(px(10), px(8), px(10), px(14));
     View side = new View(this) {
       final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); boolean down;
       @Override protected void onDraw(Canvas c) {
@@ -100,6 +111,40 @@ public class ScreenActivity extends Activity {
     col.addView(bar);
     col.setVisibility(View.GONE);
     return col;
+  }
+  private FrameLayout macrosBox;
+
+  /* ---------- Macros: the big-button remote (transport, tempo, clock, volume, record, looper, scenes, settings) ---------- */
+  private void mode(boolean mac) {
+    prefs.edit().putBoolean("macros", mac).apply();
+    if (mac && macros == null) {
+      macros = new WebView(this);
+      WebSettings ws = macros.getSettings(); ws.setJavaScriptEnabled(true); ws.setDomStorageEnabled(true);
+      macros.setBackgroundColor(BG);
+      macros.addJavascriptInterface(new Object() {
+        @JavascriptInterface public String state() { return remoteState; }
+        @JavascriptInterface public void cmd(String json) { if (json != null) client.command(json); }
+      }, "DD");
+      String html;
+      try (InputStream in = getAssets().open("phone.html")) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] k = new byte[8192]; int n; while ((n = in.read(k)) > 0) b.write(k, 0, n);
+        html = b.toString("UTF-8");
+      } catch (Exception e) { html = "<body style='background:#141414;color:#e8e4d8'>Macros didn't load</body>"; }
+      String shim = "<script>localStorage.ep_pin='deck';"
+          + "window.fetch=async(u,o)=>{u=String(u);"
+          + "if(u.startsWith('/state'))return new Response(DD.state(),{status:200,headers:{'Content-Type':'application/json'}});"
+          + "if(u.startsWith('/cmd')){DD.cmd((o&&o.body)||'{}');return new Response('ok')}"
+          + "if(u.startsWith('/list'))return new Response('{\"clips\":[],\"saved\":[]}');"
+          + "return new Response('',{status:404})};</script>"
+          + "<style>#login,nav button[data-p=files],h1{display:none!important}body{padding-top:4px}</style>";
+      html = html.replaceFirst("<head>", "<head>" + java.util.regex.Matcher.quoteReplacement(shim));
+      macros.loadDataWithBaseURL("https://dreamdeck.local/", html, "text/html", "UTF-8", null);
+      macrosBox.addView(macros, new FrameLayout.LayoutParams(-1, -1));
+    }
+    mirror.setVisibility(mac ? View.GONE : View.VISIBLE); bar.setVisibility(mac ? View.GONE : View.VISIBLE);
+    macrosBox.setVisibility(mac ? View.VISIBLE : View.GONE);
+    tScreen.setBackgroundColor(mac ? 0xFF2A2A2A : ACC); tScreen.setTextColor(mac ? FG : BG);
+    tMacros.setBackgroundColor(mac ? ACC : 0xFF2A2A2A); tMacros.setTextColor(mac ? BG : FG);
   }
 
   /** The R1's screen, drawn with sharp pixels, and where touches go back to the R1. */
@@ -197,7 +242,7 @@ public class ScreenActivity extends Activity {
   private LinearLayout foundList;
 
   private void showSetup(String m) { play.setVisibility(View.GONE); setup.setVisibility(View.VISIBLE); msg.setText(m == null ? "" : m); startDiscovery(); }
-  private void showPlay() { setup.setVisibility(View.GONE); play.setVisibility(View.VISIBLE); stopDiscovery(); }
+  private void showPlay() { setup.setVisibility(View.GONE); play.setVisibility(View.VISIBLE); stopDiscovery(); mode(prefs.getBoolean("macros", false)); }
 
   /** connect with a code (first time) or the saved key */
   private void link(String host, String cred) {
@@ -284,7 +329,7 @@ public class ScreenActivity extends Activity {
     foundList.addView(b, lp);
   }
 
-  @Override protected void onDestroy() { stopDiscovery(); client.close(); net.shutdownNow(); super.onDestroy(); }
+  @Override protected void onDestroy() { if (macros != null) macros.destroy(); stopDiscovery(); client.close(); net.shutdownNow(); super.onDestroy(); }
 
   /* ---------- tiny UI helpers ---------- */
   private int px(float v) { return Math.round(v * dp); }

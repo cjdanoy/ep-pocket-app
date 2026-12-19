@@ -48,6 +48,8 @@ class ScreenLink {
       void touch(int action, int id, float nx, float ny);
       void key(int action, int what);
       void viewer(String name);          // null = nobody watching
+      void command(String json);         // Macros: a remote command
+      String state();                    // Macros: the latest remote snapshot (JSON)
     }
     private final Activity act; private final Host host; private final SharedPreferences prefs;
     private volatile ServerSocket ss; private volatile Socket cur; private volatile boolean on;
@@ -145,7 +147,7 @@ class ScreenLink {
         viewerName = name; host.viewer(name);
         s.setSoTimeout(30000);
         Thread sender = new Thread(() -> sendLoop(s, out), "screen-send"); sender.setDaemon(true); sender.start();
-        byte[] buf = new byte[64];
+        byte[] buf = new byte[8192];
         while (on && cur == s) {
           int type = in.read(); if (type < 0) break;
           int len = (in.readUnsignedByte() << 16) | (in.readUnsignedByte() << 8) | in.readUnsignedByte();
@@ -153,6 +155,7 @@ class ScreenLink {
           in.readFully(buf, 0, len);
           if (type == 4 && len >= 6) host.touch(buf[0], buf[1], ((buf[2] & 255) << 8 | (buf[3] & 255)) / 65535f, ((buf[4] & 255) << 8 | (buf[5] & 255)) / 65535f);
           else if (type == 5 && len >= 2) host.key(buf[0], buf[1]);
+          else if (type == 8 && len > 0) host.command(new String(buf, 0, len, StandardCharsets.UTF_8));
         }
       } catch (IOException ignored) {
       } finally {
@@ -164,7 +167,7 @@ class ScreenLink {
     /** Copy Eepy Pal's window, send it as a JPEG when it changed (and at least every 2 s), up to ~30 fps. */
     private void sendLoop(Socket s, OutputStream out) {
       Bitmap bmp = null; int[] last = null; IntBuffer ib = null;
-      long lastSent = 0; String lastNote = "";
+      long lastSent = 0, lastState = 0; String lastNote = "", stateSent = "";
       ByteArrayOutputStream jpg = new ByteArrayOutputStream(64 << 10);
       android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
       try {
@@ -172,6 +175,11 @@ class ScreenLink {
           long t0 = SystemClock.uptimeMillis();
           View dv = act.getWindow().getDecorView();
           int w = dv.getWidth(), h = dv.getHeight();
+          if (SystemClock.uptimeMillis() - lastState > 450) {           // Macros snapshot, when it changed (and every 3 s)
+            String st = host.state(); long nw = SystemClock.uptimeMillis();
+            if (st != null && (!st.equals(stateSent) || nw - lastState > 3000)) { frame(out, 9, st.getBytes(StandardCharsets.UTF_8)); stateSent = st; }
+            lastState = nw;
+          }
           String note = !visible ? "asleep" : w <= 0 ? "starting" : "";
           if (!note.equals(lastNote) || (!note.isEmpty() && SystemClock.uptimeMillis() - lastSent > 2000)) { frame(out, 6, note.getBytes(StandardCharsets.UTF_8)); lastNote = note; if (!note.isEmpty()) lastSent = SystemClock.uptimeMillis(); }
           if (!note.isEmpty()) { Thread.sleep(250); continue; }
@@ -207,7 +215,7 @@ class ScreenLink {
 
   /* =================== phone side =================== */
   static class Client {
-    interface View2 { void frame(byte[] jpg, int len); void note(String s); void state(String s, String why); }
+    interface View2 { void frame(byte[] jpg, int len); void note(String s); void state(String s, String why); void remote(String json); }
     private final View2 v;
     private volatile Socket s; private volatile OutputStream out;
     int w, h; String token, rid;
@@ -236,6 +244,7 @@ class ScreenLink {
               in.readFully(buf, 0, len);
               if (type == 3) v.frame(buf, len);
               else if (type == 6) v.note(new String(buf, 0, len, StandardCharsets.UTF_8));
+              else if (type == 9) v.remote(new String(buf, 0, len, StandardCharsets.UTF_8));
             }
           } catch (IOException e) { why = e.getMessage(); }
           if (s == so) { close(); v.state("lost", why); }
@@ -252,10 +261,11 @@ class ScreenLink {
       send(4, new byte[] {(byte) action, (byte) id, (byte) (x >> 8), (byte) x, (byte) (y >> 8), (byte) y});
     }
     void key(int action, int what) { send(5, new byte[] {(byte) action, (byte) what}); }
+    void command(String json) { byte[] b = json.getBytes(StandardCharsets.UTF_8); if (b.length < 8000) send(8, b); }
     private final java.util.concurrent.ExecutorService tx = java.util.concurrent.Executors.newSingleThreadExecutor();
     private void send(int type, byte[] b) {
       final OutputStream o = out; final Socket so = s; if (o == null || so == null) return;
-      try { tx.execute(() -> { try { synchronized (o) { o.write(new byte[] {(byte) type, 0, 0, (byte) b.length}); o.write(b); o.flush(); } } catch (IOException e) { if (s == so) { close(); v.state("lost", e.getMessage()); } } }); } catch (Exception ignored) { }
+      try { tx.execute(() -> { try { synchronized (o) { o.write(new byte[] {(byte) type, (byte) (b.length >> 16), (byte) (b.length >> 8), (byte) b.length}); o.write(b); o.flush(); } } catch (IOException e) { if (s == so) { close(); v.state("lost", e.getMessage()); } } }); } catch (Exception ignored) { }
     }
   }
 }

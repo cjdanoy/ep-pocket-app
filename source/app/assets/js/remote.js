@@ -16,6 +16,10 @@
     {id: 'clock', sec: 'Master', label: 'Clock', type: 'select', opts: [['int', 'R1 sets the tempo'], ['ext', 'Follow the EP'], ['link', 'Ableton Link']], get: () => App.Clock.src, set: v => { const b = document.querySelector('#t-more [data-s="' + v + '"]'); if (b) b.click(); else { App.Clock.src = v; store.set('clockSrc', v) } }},
     {id: 'epmaster', sec: 'Master', label: 'The K.O. II is the master', type: 'toggle', get: () => !!App.EPMaster?.on, set: v => App.EPMaster?.set(!!v)},
     {id: 'vol', sec: 'Master', label: 'R1 volume', type: 'buttons', opts: [['-1', 'Vol −'], ['1', 'Vol +']], set: v => App.volWheel(+v)},
+    {id: 'srec', sec: 'Master', label: '● Sequencer record', type: 'toggle', get: () => !!App.Seq?.rec, set: v => { if (App.Seq) App.Seq.rec = !!v }},
+    {id: 'smute', sec: 'Master', label: '🔇 Mute sequencer (keeps time)', type: 'toggle', get: () => !!App.Seq?.muted, set: v => { if (App.Seq && !!App.Seq.muted !== !!v && App.Seq.playing) App.Seq.mute() }},
+    {id: 'loop', sec: 'Master', label: 'Looper', type: 'buttons', opts: [['rec', '⏺ Rec / overdub'], ['undo', '↶ Undo'], ['clear', 'Clear']], set: v => v === 'rec' ? App.Looper?.rec() : v === 'undo' ? App.Looper?.undo() : App.Looper?.clear()},
+    {id: 'everyone', sec: 'Master', label: 'Everyone (EP, Link, DAW)', type: 'buttons', opts: [['1', '▶ Start all'], ['0', '■ Stop all']], set: v => App.everyone(v === '1')},
     {id: 'panic', sec: 'Master', label: 'All notes off', type: 'button', set: () => App.panic()},
     // chords
     {id: 'key', sec: 'Chords', label: 'Key', type: 'select', opts: NN.map((n, i) => [String(i), n]), get: () => String(C().key), set: v => App.Chord.setKey(+v, null)},
@@ -40,8 +44,6 @@
     // fx
     {id: 'glitch', sec: 'FX', label: 'Glitch', type: 'toggle', get: () => !!App.Glitch?.active, set: v => App.Glitch?.engage(!!v)},
     {id: 'gint', sec: 'FX', label: 'Glitch amount', type: 'buttons', opts: [['-2', 'Less'], ['2', 'More']], set: v => App.Glitch?.wheel(+v)},
-    // looper
-    {id: 'loop', sec: 'Looper', label: 'Looper', type: 'buttons', opts: [['rec', '⏺ Rec / overdub'], ['undo', '↶ Undo'], ['clear', 'Clear']], set: v => v === 'rec' ? App.Looper?.rec() : v === 'undo' ? App.Looper?.undo() : App.Looper?.clear()},
     // r1
     {id: 'wheel', sec: 'R1', label: 'Scroll wheel', type: 'select', opts: [['true', 'Switches screens'], ['volume', 'R1 volume'], ['false', 'Controls this screen'], ['mod', 'Mod wheel']], get: () => String(store.get('wheelNav', 'volume')), set: v => { store.set('wheelNav', v === 'true' ? true : v === 'false' ? false : v); App.syncWheel() }},
     {id: 'holdwheel', sec: 'R1', label: 'Hold + wheel', type: 'select', opts: [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], get: () => store.get('holdWheel', 'scenes'), set: v => store.set('holdWheel', v)},
@@ -65,7 +67,9 @@
     };
   }
   let timer = 0, phoneState = '';
-  function pushLoop(on) { clearInterval(timer); if (on) { const p = () => { try { N.remotePush(JSON.stringify(snapshot())) } catch {} }; p(); timer = setInterval(p, 500) } }
+  const users = new Set();                                     // Sounds → Share and/or a Dream Deck phone
+  const use = (who, on) => { if (on) users.add(who); else users.delete(who); pushLoop(users.size > 0) };
+  function pushLoop(on) { if (on && timer) return; clearInterval(timer); timer = 0; if (on) { const p = () => { try { N.remotePush(JSON.stringify(snapshot())) } catch {} }; p(); timer = setInterval(p, 500) } }
 
   window.__remote = json => {
     let c; try { c = JSON.parse(json) } catch { return }
@@ -87,7 +91,7 @@
     }
     setTimeout(() => { try { N.remotePush(JSON.stringify(snapshot())) } catch {} }, 60);
   };
-  window.__shareStopped = () => pushLoop(false);
+  window.__shareStopped = () => use('share', false);
   window.__phoneLink = st => { phoneState = st; App.toast(st === 'connected' ? '📱 Phone linked: its MIDI and sound come in here' : '📱 Phone link closed', 1800) };
-  App.Remote = {start: () => pushLoop(true), stop: () => pushLoop(false), snapshot};
+  App.Remote = {start: () => use('share', true), stop: () => use('share', false), use, snapshot};
 })();

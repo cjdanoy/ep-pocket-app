@@ -322,6 +322,8 @@ public class MainActivity extends Activity {
     screen = new ScreenLink.Server(this, new ScreenLink.Server.Host() {
       @Override public void touch(int a, int id, float nx, float ny) { ui.post(() -> remoteTouch(a, id, nx, ny)); }
       @Override public void key(int a, int what) { ui.post(() -> remoteKey(a, what)); }
+      @Override public void command(String json) { js("window.__remote&&__remote(" + JSONObject.quote(json) + ")"); }
+      @Override public String state() { return share.state; }
       @Override public void viewer(String name) {
         ui.post(() -> {
           if (name != null) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
