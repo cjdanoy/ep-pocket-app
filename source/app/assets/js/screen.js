@@ -1,15 +1,15 @@
-/* R1 Screen (CONF): let a phone show and drive this Eepy Pal over Wi-Fi.
+/* Dream Deck (CONF): let a phone show and drive this Eepy Pal over Wi-Fi.
    Broadcast to Link (LINK tab): send what other apps on this device play as a Link Audio channel. */
 (() => {
   const {$, h, store} = App;
   const N = App.native;
   if (!N) return;
 
-  /* ---------- R1 Screen ---------- */
+  /* ---------- Dream Deck ---------- */
   const box = h('div', {id: 'scrBox'});
   const more = $('t-more');
   const anchor = [...more.children].find(e => e.tagName === 'H3' && /R1 buttons/.test(e.textContent));
-  const head = h('h3', {}, '📱 R1 Screen (on your phone)');
+  const head = h('h3', {}, '🌙 Dream Deck (on your phone)');
   if (anchor) { more.insertBefore(head, anchor); more.insertBefore(box, anchor) } else more.append(head, box);
   let S = {};
   const info = () => { try { S = JSON.parse(N.screenInfo?.() || '{}') } catch { S = {} } };
@@ -17,17 +17,17 @@
     if (!N.screenInfo) return box.replaceChildren(h('p', {class: 'lbl'}, 'Needs the newest Eepy Pal.'));
     info();
     box.replaceChildren(
-      h('button', {class: 'loopbig' + (S.on ? ' on' : ''), onclick: () => { S = JSON.parse(N.screenSet(!S.on) || '{}'); draw() }}, S.on ? '📱 R1 Screen is ON' : '📱 Turn on R1 Screen'),
+      h('button', {class: 'loopbig' + (S.on ? ' on' : ''), onclick: () => { S = JSON.parse(N.screenSet(!S.on) || '{}'); draw() }}, S.on ? '🌙 Dream Deck is ON' : '🌙 Turn on Dream Deck'),
       S.on ? h('div', {},
         S.viewer ? h('p', {class: 'lbl'}, '👀 ' + S.viewer + ' is watching and can play this screen.') : '',
         h('div', {class: 'lbl'}, 'Code for a new phone'), h('div', {class: 'sharepin'}, S.pin || '----'),
         h('p', {class: 'lbl'}, 'Address: ' + (S.ip || 'not on Wi-Fi') + ' · R1 ' + (S.id || '')),
-        h('p', {class: 'lbl'}, 'On the phone: install this same Eepy Pal, open the orange R1 Screen icon, tap this R1 and enter the code. After that it connects by itself.'),
+        h('p', {class: 'lbl'}, 'On the phone: install this same Eepy Pal, open the orange Dream Deck icon, tap this R1 and enter the code. After that it connects by itself.'),
         S.paired ? h('button', {onclick: () => { N.screenForget(); App.toast('Phones unpaired: they need the code again'); draw() }}, 'Unpair ' + S.paired + ' phone' + (S.paired > 1 ? 's' : '')) : '')
         : h('p', {class: 'lbl'}, 'Shows this screen on a phone, live, and lets the phone tap, slide, turn the wheel and press the side button. Same Wi-Fi only; a phone needs the code once.'));
   }
   window.__screen = name => { draw(); App.toast(name ? '📱 ' + name + ' connected' : '📱 Phone disconnected', 1800) };
-  setInterval(() => { if (App.tab === 'more' && S.on) { const v = S.viewer; info(); if (S.viewer !== v) draw() } }, 3000);
+  setInterval(() => { if (App.tab === 'more' && S.on) { const v = S.viewer, p = S.pin; info(); if (S.viewer !== v || S.pin !== p) draw() } }, 3000);
   draw();
 
   /* ---------- Broadcast to Link ---------- */

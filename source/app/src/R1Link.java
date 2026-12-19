@@ -67,6 +67,7 @@ class R1Link {
           synchronized (this) { if (++fails >= 25) stop(); }                      // no guessing all 10,000 codes
           return;
         }
+        synchronized (this) { fails = 0; }
         Socket old = cur; cur = s; if (old != null) try { old.close(); } catch (IOException ignored) { }
         out.write("OK\n".getBytes(StandardCharsets.UTF_8)); out.flush();
         sink.state("connected");

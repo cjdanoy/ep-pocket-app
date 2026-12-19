@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.22.1';
+  const VERSION = '2.22.3';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -232,7 +232,7 @@ window.App = (() => {
         if (st < 0x80) { i++; continue }
         let n = st >= 0xF8 ? 1 : st === 0xF0 ? (m.indexOf(0xF7, i) + 1 || m.length) - i : (st & 0xE0) === 0xC0 || st === 0xF1 || st === 0xF3 ? 2 : st === 0xF6 ? 1 : 3;
         const msg = m.slice(i, i + n); i += n;
-        if (st === 0xF8 || st === 0xFE) continue;
+        if (st >= 0xF8) continue;                        // clock/start/stop: the R1 runs the transport
         send(msg);
         if (msg.length === 3) emit('in', [msg[0], msg[1], msg[2]], 'phone');
       }

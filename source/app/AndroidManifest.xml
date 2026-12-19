@@ -57,8 +57,8 @@
       </intent-filter>
       <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/ep_usb"/>
     </activity>
-    <!-- "R1 Screen": a second icon on phones that shows and controls Eepy Pal on an R1 over Wi-Fi. -->
-    <activity android:name=".ScreenActivity" android:exported="true" android:label="R1 Screen" android:icon="@drawable/icon_screen"
+    <!-- "Dream Deck": a second icon on phones that shows and controls Eepy Pal on an R1 over Wi-Fi. -->
+    <activity android:name=".ScreenActivity" android:exported="true" android:label="Dream Deck" android:icon="@drawable/icon_screen"
         android:taskAffinity="com.danoy.eppocket.screen" android:launchMode="singleTask" android:screenOrientation="portrait"
         android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize"
         android:configChanges="screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">

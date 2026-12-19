@@ -30,7 +30,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-/** R1 Screen: a phone shows Eepy Pal's screen from the R1, live, and its touches, wheel and side
+/** Dream Deck: a phone shows Eepy Pal's screen from the R1, live, and its touches, wheel and side
  *  button act on the R1. Only Eepy Pal's own window is copied (PixelCopy), so the R1 asks for no permission.
  *  Port 8135, same Wi-Fi only. First connection needs the 4-digit code shown on the R1; after that the
  *  phone keeps a pairing key and connects by itself.
@@ -90,7 +90,7 @@ class ScreenLink {
     synchronized void stop() {
       on = false;
       try { if (ss != null) ss.close(); } catch (IOException ignored) { } ss = null;
-      Socket c = cur; cur = null; if (c != null) try { c.close(); } catch (IOException ignored) { }
+      Socket c = cur; cur = null; if (c != null) { try { c.close(); } catch (IOException ignored) { } viewerName = null; host.viewer(null); }
       unadvertise();
     }
     private void advertise() {
@@ -166,13 +166,14 @@ class ScreenLink {
       Bitmap bmp = null; int[] last = null; IntBuffer ib = null;
       long lastSent = 0; String lastNote = "";
       ByteArrayOutputStream jpg = new ByteArrayOutputStream(64 << 10);
+      android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
       try {
         while (on && cur == s) {
           long t0 = SystemClock.uptimeMillis();
           View dv = act.getWindow().getDecorView();
           int w = dv.getWidth(), h = dv.getHeight();
           String note = !visible ? "asleep" : w <= 0 ? "starting" : "";
-          if (!note.equals(lastNote)) { frame(out, 6, note.getBytes(StandardCharsets.UTF_8)); lastNote = note; }
+          if (!note.equals(lastNote) || (!note.isEmpty() && SystemClock.uptimeMillis() - lastSent > 2000)) { frame(out, 6, note.getBytes(StandardCharsets.UTF_8)); lastNote = note; if (!note.isEmpty()) lastSent = SystemClock.uptimeMillis(); }
           if (!note.isEmpty()) { Thread.sleep(250); continue; }
           float sc = Math.min(1f, 720f / Math.max(w, h));           // a big phone running as the host: keep frames small
           int bw = Math.max(1, Math.round(w * sc)), bh = Math.max(1, Math.round(h * sc));
@@ -193,7 +194,7 @@ class ScreenLink {
             lastSent = now;
             if (changed) { if (last == null || last.length != px.length) last = new int[px.length]; System.arraycopy(px, 0, last, 0, px.length); }
           }
-          long wait = 33 - (SystemClock.uptimeMillis() - t0);
+          long wait = 50 - (SystemClock.uptimeMillis() - t0);
           if (wait > 0) Thread.sleep(wait);
         }
       } catch (Exception ignored) {
@@ -240,6 +241,8 @@ class ScreenLink {
           if (s == so) { close(); v.state("lost", why); }
         }, "screen-read");
         rd.setDaemon(true); rd.start();
+        Thread pg = new Thread(() -> { while (s == so) { send(7, new byte[0]); try { Thread.sleep(5000); } catch (InterruptedException e) { return; } } }, "screen-ping");
+        pg.setDaemon(true); pg.start();
         return "ok";
       } catch (Exception e) { return "Couldn't reach the R1 (" + e.getMessage() + ")"; }
     }
@@ -251,8 +254,8 @@ class ScreenLink {
     void key(int action, int what) { send(5, new byte[] {(byte) action, (byte) what}); }
     private final java.util.concurrent.ExecutorService tx = java.util.concurrent.Executors.newSingleThreadExecutor();
     private void send(int type, byte[] b) {
-      final OutputStream o = out; if (o == null) return;
-      tx.execute(() -> { try { synchronized (o) { o.write(new byte[] {(byte) type, 0, 0, (byte) b.length}); o.write(b); o.flush(); } } catch (IOException e) { close(); v.state("lost", e.getMessage()); } });
+      final OutputStream o = out; final Socket so = s; if (o == null || so == null) return;
+      try { tx.execute(() -> { try { synchronized (o) { o.write(new byte[] {(byte) type, 0, 0, (byte) b.length}); o.write(b); o.flush(); } } catch (IOException e) { if (s == so) { close(); v.state("lost", e.getMessage()); } } }); } catch (Exception ignored) { }
     }
   }
 }

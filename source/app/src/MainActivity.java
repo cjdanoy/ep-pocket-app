@@ -318,7 +318,7 @@ public class MainActivity extends Activity {
       }
     });
 
-    // R1 Screen: a phone mirrors and drives this window
+    // Dream Deck: a phone mirrors and drives this window
     screen = new ScreenLink.Server(this, new ScreenLink.Server.Host() {
       @Override public void touch(int a, int id, float nx, float ny) { ui.post(() -> remoteTouch(a, id, nx, ny)); }
       @Override public void key(int a, int what) { ui.post(() -> remoteKey(a, what)); }
@@ -331,7 +331,7 @@ public class MainActivity extends Activity {
       }
     });
     if (prefs.getBoolean("screenOn", false)) screen.start();
-    // the R1 Screen icon only makes sense on phones, not on the R1 itself
+    // the Dream Deck icon only makes sense on phones, not on the R1 itself
     try {
       boolean small = getResources().getConfiguration().smallestScreenWidthDp < 330;
       getPackageManager().setComponentEnabledSetting(new android.content.ComponentName(this, ScreenActivity.class),
@@ -454,7 +454,7 @@ public class MainActivity extends Activity {
   @Override protected void onStart() { super.onStart(); museSide(true); if (screen != null) screen.setVisible(true); }
   @Override protected void onStop() { museSide(false); if (screen != null) screen.setVisible(false); super.onStop(); }
 
-  /* ---- R1 Screen: touches and buttons from the phone act like real ones ---- */
+  /* ---- Dream Deck: touches and buttons from the phone act like real ones ---- */
   private void remoteTouch(int a, int id, float nx, float ny) {
     View dv = getWindow().getDecorView();
     float x = Math.max(0, Math.min(1, nx)) * dv.getWidth(), y = Math.max(0, Math.min(1, ny)) * dv.getHeight();
@@ -983,7 +983,7 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public String shareInfo() { return share.info(); }
 
-    /* R1 Screen (this R1 → a phone) */
+    /* Dream Deck (this R1 → a phone) */
     @JavascriptInterface public String screenSet(boolean on) {
       prefs.edit().putBoolean("screenOn", on).apply();
       if (on) screen.start(); else screen.stop();

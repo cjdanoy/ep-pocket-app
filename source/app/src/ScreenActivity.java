@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** "R1 Screen": the phone's window into Eepy Pal on the R1. Same app, its own icon. */
+/** "Dream Deck": the phone's window into Eepy Pal on the R1. Same app, its own icon. */
 public class ScreenActivity extends Activity {
   static final int BG = 0xFF141414, FG = 0xFFE8E4D8, DIM = 0xFF8A8678, ACC = 0xFFFF6A1F;
   private SharedPreferences prefs;
@@ -175,9 +175,9 @@ public class ScreenActivity extends Activity {
   private View buildSetup() {
     ScrollView sc = new ScrollView(this);
     LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(px(22), px(28), px(22), px(22));
-    TextView t = text("R1 Screen", 26, FG); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
+    TextView t = text("Dream Deck", 26, FG); t.setTypeface(Typeface.DEFAULT_BOLD); col.addView(t);
     col.addView(text("Your R1's Eepy Pal on this phone, live. Tap, slide and hold here and it happens on the R1.", 14, DIM));
-    col.addView(text("\nOn the R1: CONF → 📱 R1 Screen → turn it on. It shows a 4-digit code.", 14, FG));
+    col.addView(text("\nOn the R1: CONF → 🌙 Dream Deck → turn it on. It shows a 4-digit code.", 14, FG));
     found = text("Looking for R1s on this Wi-Fi…", 14, DIM); col.addView(found);
     LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setId(View.generateViewId()); col.addView(list); foundList = list;
     col.addView(text("\nR1 address", 13, DIM));
@@ -190,7 +190,7 @@ public class ScreenActivity extends Activity {
       if (h.isEmpty() || c.isEmpty()) { msg.setText("Pick an R1 (or type its address) and enter the code."); return; } link(h, c); });
     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, px(56)); lp.topMargin = px(12); col.addView(go, lp);
     msg = text("", 14, ACC); col.addView(msg);
-    col.addView(text("\nOnce connected, this phone stays paired: next time just open R1 Screen. The R1 can unpair phones in CONF.", 13, DIM));
+    col.addView(text("\nOnce connected, this phone stays paired: next time just open Dream Deck. The R1 can unpair phones in CONF.", 13, DIM));
     sc.addView(col);
     return sc;
   }
@@ -272,7 +272,7 @@ public class ScreenActivity extends Activity {
 
   private void addFound(String name, String host) {
     String rid = prefs.getString("rid", "");
-    if (!rid.isEmpty() && name.endsWith(" " + rid) && !host.equals(prefs.getString("host", ""))) {
+    if (!rid.isEmpty() && (name.endsWith(" " + rid) || name.contains(" " + rid + " (")) && !host.equals(prefs.getString("host", ""))) {
       prefs.edit().putString("host", host).apply();          // our R1 got a new address: follow it
       if (wantLink && !client.connected()) retry(100);
     }

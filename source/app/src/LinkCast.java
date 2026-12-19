@@ -35,7 +35,7 @@ class LinkCast {
       int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
       ar = new AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(Math.max(min * 2, BLOCK * 4 * 8))
           .setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(proj)
-              .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build())
+              .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).excludeUid(android.os.Process.myUid()).build())
           .build();
       if (ar.getState() != AudioRecord.STATE_INITIALIZED) { ar.release(); return "The phone wouldn't start capturing"; }
     } catch (Exception e) { return "Couldn't capture (" + e.getMessage() + ")"; }
