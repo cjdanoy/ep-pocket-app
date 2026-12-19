@@ -29,11 +29,16 @@ class SpeakerCopy {
     return null;
   }
   /** "usb" when a USB audio device (the EP) is plugged in, else "speaker"/"headphones"/"bluetooth". */
-  static AudioDeviceInfo usbOut(Context c) {
-    AudioManager am = c.getSystemService(AudioManager.class);
-    for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) { int t = d.getType(); if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) return d; }
-    return null;
+  /** The K.O. II among USB audio devices. Behind a hub there can be others (the hub's own audio chip, an SP-1…), so the
+   *  EP is picked by name; only if no name matches is the first USB device used. */
+  static boolean isEp(AudioDeviceInfo d) { CharSequence n = d.getProductName(); return n != null && n.toString().matches("(?i).*(EP-?133|K\\.?O\\.? ?II|KO ?II|teenage).*"); }
+  static boolean isUsb(AudioDeviceInfo d) { int t = d.getType(); return t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET; }
+  static AudioDeviceInfo epDevice(Context c, int flag) {
+    AudioManager am = c.getSystemService(AudioManager.class); AudioDeviceInfo first = null;
+    for (AudioDeviceInfo d : am.getDevices(flag)) { if (!isUsb(d)) continue; if (isEp(d)) return d; if (first == null) first = d; }
+    return first;
   }
+  static AudioDeviceInfo usbOut(Context c) { return epDevice(c, AudioManager.GET_DEVICES_OUTPUTS); }
   /** Where Android really sends media right now (Android 13+), as device types; null if it can't tell. */
   static int[] mediaRoute(Context c) {
     try {
@@ -45,9 +50,22 @@ class SpeakerCopy {
       return r;
     } catch (Throwable t) { return null; }
   }
+  /** Addresses (e.g. "card=2;device=0") of the devices media goes to; null if Android can't say. */
+  static String[] mediaAddrs(Context c) {
+    try {
+      AudioManager am = c.getSystemService(AudioManager.class);
+      AudioAttributes a = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
+      java.util.List<?> l = (java.util.List<?>) AudioManager.class.getMethod("getAudioDevicesForAttributes", AudioAttributes.class).invoke(am, a);
+      String[] r = new String[l.size()];
+      for (int i = 0; i < r.length; i++) r[i] = String.valueOf(l.get(i).getClass().getMethod("getAddress").invoke(l.get(i)));
+      return r;
+    } catch (Throwable t) { return null; }
+  }
   /** True when the EP is plugged in but Android isn't sending media to it. */
   static boolean usbMissed(Context c) {
-    if (usbOut(c) == null) return false;
+    AudioDeviceInfo ep = usbOut(c); if (ep == null) return false;
+    String[] ad = mediaAddrs(c);
+    if (ad != null && ep.getAddress() != null && !ep.getAddress().isEmpty()) { for (String a : ad) if (ep.getAddress().equals(a)) return false; return true; }   // must be the EP itself, not just any USB device
     int[] r = mediaRoute(c); if (r == null) return false;
     for (int t : r) if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) return false;
     return true;

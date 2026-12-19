@@ -105,14 +105,14 @@ public class MainActivity extends Activity {
   private final EpInput epIn = new EpInput();
   /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
   private void checkUsbRoute() {
-    if (SpeakerCopy.usbOut(this) != null && prefs.getBoolean("epKeepIn", true) && has(Manifest.permission.RECORD_AUDIO)) epIn.keep(this);   // EP input held open while plugged in
-    else if (SpeakerCopy.usbOut(this) == null) epIn.stop();
+    if (SpeakerCopy.usbOut(this) != null && prefs.getBoolean("epKeepIn", true) && has(Manifest.permission.RECORD_AUDIO)) epIn.refresh(this);   // EP input held open while plugged in (follows it through hubs / re-plugs)
+    else epIn.stop();
     if (usbCopy.running()) js("window.__route&&__route('info'," + JSONObject.quote(usbCopy.route) + ")");
     if (link != null) bridge.linkMonitorOut(lastLinkOut);       // the EP came or went: re-point Link Audio
     android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(this);
     if (usb == null) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); usbAsked = false; js("window.__route&&__route('ok')"); return; }
     if (!SpeakerCopy.usbMissed(this)) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); js("window.__route&&__route('ok')"); return; }
-    if (usbCopy.running()) return;
+    if (usbCopy.running()) { if (usbCopy.target != null && usbCopy.target.getId() == usb.getId()) return; usbCopy.stop(); }   // the EP came back as a new device (hub): re-pin
     if (ClipService.projection == null) { if (!usbAsked) { usbAsked = true; js("window.__route&&__route('askusb')"); ui.post(() -> setArm(true)); } return; }
     linkGain();
     String r = usbCopy.start(this, ClipService.projection, usb);

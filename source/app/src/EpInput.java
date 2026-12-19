@@ -18,10 +18,14 @@ final class EpInput {
   private volatile boolean on; private Thread th;
   volatile int level;               // last input peak 0..32767
 
-  static AudioDeviceInfo usbIn(Context c) {
-    AudioManager am = c.getSystemService(AudioManager.class);
-    for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) { int t = d.getType(); if (t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_HEADSET) return d; }
-    return null;
+  static AudioDeviceInfo usbIn(Context c) { return SpeakerCopy.epDevice(c, AudioManager.GET_DEVICES_INPUTS); }
+  private volatile int devId = -1;
+  /** Keep the EP's input open; if the EP came back as a different device (re-plugged, or through a hub) re-open on it. */
+  synchronized String refresh(Context c) {
+    AudioDeviceInfo in = usbIn(c);
+    if (in == null) { stop(); return "no EP input"; }
+    if (on && in.getId() == devId) return "ok";
+    stop(); return keep(c);
   }
   @SuppressLint("MissingPermission")
   private static AudioRecord open(AudioDeviceInfo in) {
@@ -43,7 +47,7 @@ final class EpInput {
     if (on) return "ok";
     AudioDeviceInfo in = usbIn(c); if (in == null) return "no EP input";
     AudioRecord r = open(in); if (r == null) return "couldn't open the EP input";
-    on = true;
+    on = true; devId = in.getId();
     th = new Thread(() -> {
       short[] b = new short[960];
       try { r.startRecording(); while (on) { int n = r.read(b, 0, b.length); int pk = 0; for (int i = 0; i < n; i++) { int a = Math.abs(b[i]); if (a > pk) pk = a; } level = pk; } }
