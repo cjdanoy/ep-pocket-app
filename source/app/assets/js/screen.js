@@ -32,7 +32,34 @@
         S.paired ? h('button', {onclick: () => { N.screenForget(); App.toast('Phones unpaired: they need the code again'); draw() }}, 'Unpair ' + S.paired + ' phone' + (S.paired > 1 ? 's' : '')) : '')
         : h('p', {class: 'lbl'}, 'Shows this screen on a phone, live, and lets the phone tap, slide, turn the wheel and press the side button. Same Wi-Fi only; a phone needs the code once.'));
   }
-  window.__screen = name => { App.Remote?.use('deck', !!name); draw(); App.toast(name ? '📱 ' + name + ' connected' : '📱 Phone disconnected', 1800) };
+  /* While a phone watches, dropdowns open as an in-app picker: Android's own picker is a separate window
+     that Dream Deck can't see or tap. */
+  function pickFor(sel) {
+    $('ddPick')?.remove();
+    const lab = sel.getAttribute('aria-label') || sel.closest('label')?.childNodes[0]?.textContent?.trim() || 'Pick one';
+    const close = () => ov.remove();
+    const ov = h('div', {id: 'ddPick'}, h('div', {class: 'ddp'}, h('b', {}, lab),
+      h('div', {class: 'ddl'}, ...[...sel.options].filter(o => !o.hidden).map(o => h('button', {'aria-pressed': String(o.selected), disabled: o.disabled || null,
+        onclick: e => { e.stopPropagation(); close(); if (sel.value !== o.value) { sel.value = o.value; sel.dispatchEvent(new Event('input', {bubbles: true})); sel.dispatchEvent(new Event('change', {bubbles: true})) } }}, o.textContent))),
+      h('button', {class: 'ddx', onclick: e => { e.stopPropagation(); close() }}, 'Cancel')));
+    ov.onclick = e => { if (e.target === ov) close() };
+    document.body.append(ov);
+    ov.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: 'center'});
+  }
+  document.addEventListener('click', e => {
+    if (!document.body.classList.contains('deck') || e.target.closest?.('#ddPick')) return;
+    const at = document.elementFromPoint(e.clientX, e.clientY);
+    const sel = [...document.querySelectorAll('select')].reverse().find(s => {
+      if (s.disabled || !s.offsetParent) return false;
+      const r = s.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom && (!at || s.parentElement?.contains(at));
+    });
+    if (!sel) return;
+    e.preventDefault(); e.stopPropagation(); pickFor(sel);
+  }, true);
+  { const ob = window.__back; window.__back = (...a) => { const p = $('ddPick'); if (p) { p.remove(); return } return ob?.(...a) } }
+  const deckMode = on => { document.body.classList.toggle('deck', on); if (!on) $('ddPick')?.remove() };
+  window.__screen = name => { App.Remote?.use('deck', !!name); deckMode(!!name); draw(); App.toast(name ? '📱 ' + name + ' connected' : '📱 Phone disconnected', 1800) };
   setInterval(() => { if (App.tab === 'more' && S.on) { const v = S.viewer, p = S.pin; info(); if (S.viewer !== v || S.pin !== p) draw() } }, 3000);
   draw();
 
@@ -43,6 +70,7 @@
   const bHead = h('h3', {}, '📡 Broadcast this device');
   if (dawHead) { lk.insertBefore(bHead, dawHead); lk.insertBefore(bc, dawHead) } else lk.append(bHead, bc);
   const C = {on: false, st: '', lvl: 0, msg: ''};
+  try { if (JSON.parse(N.screenInfo?.() || '{}').viewer) deckMode(true) } catch {}
   try { const i = JSON.parse(N.linkCastInfo?.() || '{}'); C.on = !!i.on; C.name = i.name; if (C.on) App.linkUse('cast', true) } catch {}
   let meter;
   function drawCast() {

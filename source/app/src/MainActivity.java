@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
   // Link Audio
   private LinkAudioBridge link;
   private ScreenLink.Server screen;
+  private FrameLayout rootView;
   private final java.util.concurrent.ExecutorService r1Tx = java.util.concurrent.Executors.newSingleThreadExecutor();
   private android.media.AudioDeviceCallback audCb;
   private MidiManager.DeviceCallback midiCb;
@@ -203,6 +204,10 @@ public class MainActivity extends Activity {
       }
     });
     web.setWebChromeClient(new WebChromeClient() {
+      // While a Dream Deck phone is watching, "are you sure?" boxes are drawn inside the app's own window
+      // (Android's normal dialog is a separate window the phone can't see or tap).
+      @Override public boolean onJsConfirm(WebView v, String url, String msg, android.webkit.JsResult r) { return deckDialog(msg, r, true); }
+      @Override public boolean onJsAlert(WebView v, String url, String msg, android.webkit.JsResult r) { return deckDialog(msg, r, false); }
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (picker != null) picker.onReceiveValue(null);
         picker = cb;
@@ -251,7 +256,7 @@ public class MainActivity extends Activity {
     ytBox.addView(yt, new LinearLayout.LayoutParams(-1, 0, 1));
     ytBox.setVisibility(View.GONE);
 
-    FrameLayout root = new FrameLayout(this);
+    FrameLayout root = new FrameLayout(this); rootView = root;
     root.addView(web);
     root.addView(ytBox);
     recView = new TextView(this);
@@ -455,6 +460,31 @@ public class MainActivity extends Activity {
   }
   @Override protected void onStart() { super.onStart(); museSide(true); if (screen != null) screen.setVisible(true); }
   @Override protected void onStop() { museSide(false); if (screen != null) screen.setVisible(false); super.onStop(); }
+
+  private boolean deckDialog(String msg, android.webkit.JsResult r, boolean ask) {
+    if (screen == null || screen.viewer() == null || rootView == null) return false;     // nobody watching: Android's own dialog
+    float d = getResources().getDisplayMetrics().density;
+    android.widget.LinearLayout box = new android.widget.LinearLayout(this); box.setOrientation(android.widget.LinearLayout.VERTICAL);
+    box.setBackgroundColor(0xFF1D1C1A); int pd = Math.round(12 * d); box.setPadding(pd, pd, pd, pd);
+    android.widget.TextView t = new android.widget.TextView(this); t.setText(msg); t.setTextColor(0xFFE8E4D8); t.setTextSize(14); box.addView(t);
+    android.widget.LinearLayout row = new android.widget.LinearLayout(this); row.setPadding(0, Math.round(10 * d), 0, 0);
+    final FrameLayout scrim = new FrameLayout(this); scrim.setBackgroundColor(0xCC000000); scrim.setClickable(true);
+    final boolean[] done = {false};
+    String[] labels = ask ? new String[] {"Cancel", "OK"} : new String[] {"OK"};
+    for (String label : labels) {
+      final boolean yes = "OK".equals(label);
+      android.widget.Button b = new android.widget.Button(this); b.setText(label); b.setAllCaps(false); b.setTextColor(yes ? 0xFF141414 : 0xFFE8E4D8);
+      b.setBackgroundColor(yes ? 0xFFFF5A1F : 0xFF34322E);
+      b.setOnClickListener(x -> { if (done[0]) return; done[0] = true; rootView.removeView(scrim); if (yes) r.confirm(); else r.cancel(); });
+      android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, Math.round(40 * d), 1); lp.setMargins(Math.round(3 * d), 0, Math.round(3 * d), 0);
+      row.addView(b, lp);
+    }
+    box.addView(row);
+    FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER); bp.setMargins(Math.round(10 * d), 0, Math.round(10 * d), 0);
+    scrim.addView(box, bp);
+    rootView.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+    return true;
+  }
 
   /* ---- Dream Deck: touches and buttons from the phone act like real ones ---- */
   private void remoteTouch(int a, int id, float nx, float ny) {
