@@ -102,8 +102,11 @@ public class MainActivity extends Activity {
   private volatile String lastLinkOut = "auto";   // same default as the LINK tab
   private final Bridge bridge = new Bridge();
   private final Po32 po32 = new Po32();
+  private final EpInput epIn = new EpInput();
   /** Plugged-in check: if the K.O. II is attached but Android keeps EP Pocket's sound off it, send it there directly. */
   private void checkUsbRoute() {
+    if (SpeakerCopy.usbOut(this) != null && prefs.getBoolean("epKeepIn", true) && has(Manifest.permission.RECORD_AUDIO)) epIn.keep(this);   // EP input held open while plugged in
+    else if (SpeakerCopy.usbOut(this) == null) epIn.stop();
     if (usbCopy.running()) js("window.__route&&__route('info'," + JSONObject.quote(usbCopy.route) + ")");
     if (link != null) bridge.linkMonitorOut(lastLinkOut);       // the EP came or went: re-point Link Audio
     android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(this);
@@ -868,8 +871,11 @@ public class MainActivity extends Activity {
           t.stop(); t.release();
         } catch (Throwable e) { r.append("  usage ").append(w[0]).append(" failed: ").append(e.getMessage()).append('\n'); }
       }
+      r.append("EP input held open: ").append(epIn.running()).append(" (peak ").append(epIn.level).append(") · mic permission ").append(has(Manifest.permission.RECORD_AUDIO)).append('\n');
+      r.append(EpInput.loopTest(MainActivity.this, epIn)).append('\n');
       return r.toString();
     }
+    @JavascriptInterface public void epKeepIn(boolean on) { prefs.edit().putBoolean("epKeepIn", on).apply(); if (on) checkUsbRoute(); else epIn.stop(); }
     @JavascriptInterface public boolean speakerCopyOn() { return speakerCopy.running(); }
     @JavascriptInterface public String speakerCopy(boolean on) {
       if (!on) { new Thread(speakerCopy::stop).start(); prefs.edit().putBoolean("spkCopy", false).apply(); return "off"; }
@@ -1342,6 +1348,7 @@ public class MainActivity extends Activity {
     linkClient.close();
     speakerCopy.stop();
     usbCopy.stop();
+    epIn.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();

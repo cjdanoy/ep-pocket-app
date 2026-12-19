@@ -165,12 +165,13 @@
         : r === 'bluetooth' ? 'Right now EP Pocket\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now EP Pocket\'s sound goes to headphones.' : 'Right now EP Pocket\'s sound comes out of the R1 speaker.'),
       h('p', {class: 'lbl', id: 'routeInfo'}),
       h('button', {onclick: () => report()}, '🔎 Audio report (where sound goes)'),
+      h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = store.get('epKeepIn', true); c.onchange = () => { store.set('epKeepIn', c.checked); N?.epKeepIn?.(c.checked) }; return c })(), ' Keep the K.O. II\'s USB input open while it\'s plugged in (some USB gear needs this to accept audio)'),
       h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = copy || store.get('spkCopyWanted', false); c.onchange = () => App.Route.speaker(c.checked); return c })(), ' Also play it on the R1 speaker'),
       h('p', {class: 'lbl'}, 'To sample it on the EP: pick the USB input when you sample (usb mono or usb stereo). The copy on the R1 speaker needs the one-time capture permission (the same one Clip grab uses).'));
   }
   async function report() {
     if (!N?.audioReport) return App.toast('Works in the R1 app');
-    App.toast('Checking where sound goes… (2 s)', 1800);
+    App.toast('Checking where sound goes and playing a short test tone into the EP… (4 s)', 3500);
     await new Promise(r => setTimeout(r, 50));
     const txt = 'EP Pocket v' + App.VERSION + '\n' + N.audioReport();
     App.sheet(b => b.append(h('h3', {}, 'Audio report'), h('p', {class: 'lbl'}, 'Copy this and paste it to Claude.'),
