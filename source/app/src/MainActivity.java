@@ -1156,10 +1156,14 @@ public class MainActivity extends Activity {
       boolean vol = k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN;
       boolean down = e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_MULTIPLE;
       if (down) seen(KeyEvent.keyCodeToString(k).replace("KEYCODE_", ""), sourceName(e.getSource()));
-      if (vol && wheelVolume && !held()) return super.dispatchKeyEvent(e);     // wheel = R1 volume
+      if (vol && wheelVolume && !held()) {                                   // wheel = R1 volume, done here so CipherOS's volume panel never pops over the app
+        if (down) js("window.__volKey&&__volKey(" + wd + ")");
+        return true;
+      }
       if (held()) wheelUsed = true;
       if (down) {
         if (inYt && !vol) yt.scrollBy(0, -wd * 160);
+        else if (inYt && vol) js("window.__volKey&&__volKey(" + wd + ")");
         else if (!inYt) js("window.__wheel&&__wheel(" + wd + ")");
         else return super.dispatchKeyEvent(e);
       }

@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.15.2';
+  const VERSION = '2.15.3';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -114,6 +114,7 @@ window.App = (() => {
   let swallow = false;
   // R1 volume from inside the app (the wheel is busy switching screens): a small pill instead of Android's panel.
   let volT = 0;
+  window.__volKey = d => volWheel(d);          // R1 volume keys: our own quiet volume, never the system panel
   function volWheel(d) {
     const r = N?.volume?.(d > 0 ? 1 : -1); if (!r) return;
     const [now, max] = r.split('/').map(Number), p = $('volPill') || document.body.appendChild(h('div', {id: 'volPill'}));
