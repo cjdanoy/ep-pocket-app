@@ -475,7 +475,10 @@
   }
   function startLink() {
     if (!App.linkUse('audio', true)) return App.toast('Link Audio couldn\'t start');
-    L.on = true; N.linkMonitor(L.mon); clearInterval(L.timer); L.timer = setInterval(drawCh, 1000); drawLink();
+    L.on = true; N.linkMonitor(L.mon);
+    if (App.Clock.src !== 'link' && store.get('link.follow', true)) {          // Link Audio on = follow Live's tempo and play/stop too, and pass them to the EP
+      const b = document.querySelector('#t-more [data-s="link"]'); if (b) { b.click(); if (App.Clock.src === 'link') App.toast('Clock now follows Link: Live\'s play / stop starts the EP', 3000) }
+    } clearInterval(L.timer); L.timer = setInterval(drawCh, 1000); drawLink();
   }
   function stopLink() { if (L.rec) recLink(); N.linkListen(''); App.linkUse('audio', false); L.on = false; L.ch = null; clearInterval(L.timer); drawLink() }
   function listen(c) { if (N.linkListen(c.id)) { L.ch = c.id; App.toast('Listening to ' + (c.name || 'channel')); drawLink() } else App.toast('Couldn\'t subscribe to that channel') }

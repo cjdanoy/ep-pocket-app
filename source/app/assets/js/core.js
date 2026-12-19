@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.15.0';
+  const VERSION = '2.15.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -328,8 +328,8 @@ window.App = (() => {
     restart() { if (this.src === 'int' && this.run) { const t = this.next; this.n = 0; if (this.sendOut) send([0xFA], Math.max(0, t - performance.now() - 1)) } },
     halt() { this.run = false; if (this.sendOut) send([0xFC]); if (!this.free) this.tickOff() },
     /* the EP's own transport, from CONF (Start EP / Stop EP) */
-    epStart() { if (this.src !== 'int') return false; if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.tickOn(); send([0xFA], Math.max(0, this.next - performance.now() - 1)); return true },
-    epStop() { send([0xFC]) },
+    epStart() { if (this.src === 'link') { if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.play(true); return true } if (this.src !== 'int') return false; if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.tickOn(); send([0xFA], Math.max(0, this.next - performance.now() - 1)); return true },
+    epStop() { if (this.src === 'link') this.play(false); else send([0xFC]) },
     loop() {
       if (this.src !== 'int') { this.tickOff(); return }
       const now = performance.now(), tick = 60000 / this.bpm / 24;
