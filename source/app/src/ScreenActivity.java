@@ -82,6 +82,7 @@ public class ScreenActivity extends Activity {
     LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
     LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL); top.setPadding(px(12), px(6), px(6), px(2));
     status = text("", 13, DIM); top.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+    Button fs = button("⤢", v -> full(true)); top.addView(fs, new LinearLayout.LayoutParams(px(44), px(40)));
     tScreen = button("SCREEN", v -> mode(false)); tMacros = button("MACROS", v -> mode(true));
     top.addView(tScreen, new LinearLayout.LayoutParams(px(86), px(40))); top.addView(tMacros, new LinearLayout.LayoutParams(px(86), px(40)));
     Button x = button("✕", v -> { wantLink = false; client.close(); showSetup("Disconnected."); }); top.addView(x, new LinearLayout.LayoutParams(px(48), px(40)));
@@ -89,7 +90,7 @@ public class ScreenActivity extends Activity {
     mirror = new Mirror(this); col.addView(mirror, new LinearLayout.LayoutParams(-1, 0, 1));
     FrameLayout mBox = new FrameLayout(this); mBox.setId(View.generateViewId()); macrosBox = mBox; mBox.setVisibility(View.GONE);
     col.addView(mBox, new LinearLayout.LayoutParams(-1, 0, 1));
-    LinearLayout bar = new LinearLayout(this); this.bar = bar; bar.setPadding(px(10), px(8), px(10), px(14));
+    LinearLayout bar = new LinearLayout(this); this.bar = bar; bar.setPadding(px(8), px(6), px(8), px(8));
     View side = new View(this) {
       final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); boolean down;
       @Override protected void onDraw(Canvas c) {
@@ -105,12 +106,29 @@ public class ScreenActivity extends Activity {
         return true;
       }
     };
-    bar.addView(side, new LinearLayout.LayoutParams(0, px(110), 0.38f));
+    bar.addView(side, new LinearLayout.LayoutParams(0, px(84), 0.38f));
     View gap = new View(this); bar.addView(gap, new LinearLayout.LayoutParams(px(10), 1));
-    bar.addView(new Wheel(this), new LinearLayout.LayoutParams(0, px(110), 0.62f));
+    bar.addView(new Wheel(this), new LinearLayout.LayoutParams(0, px(84), 0.62f));
     col.addView(bar);
-    col.setVisibility(View.GONE);
-    return col;
+    topBar = top;
+    FrameLayout wrap = new FrameLayout(this); wrap.addView(col, new FrameLayout.LayoutParams(-1, -1));
+    exitFull = button("⤡", v -> full(false)); exitFull.setAlpha(0.55f); exitFull.setVisibility(View.GONE);
+    wrap.addView(exitFull, new FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP | Gravity.END));
+    playCol = col;
+    wrap.setVisibility(View.GONE);
+    return wrap;
+  }
+  private View topBar, playCol; private Button exitFull;
+  /** Full screen: hide the bars and Android's status/nav bars; the mirror gets every pixel. */
+  @SuppressWarnings("deprecation")
+  private void full(boolean on) {
+    prefs.edit().putBoolean("full", on).apply();
+    topBar.setVisibility(on ? View.GONE : View.VISIBLE);
+    if (bar != null && macrosBox.getVisibility() != View.VISIBLE) bar.setVisibility(on ? View.GONE : View.VISIBLE);
+    exitFull.setVisibility(on ? View.VISIBLE : View.GONE);
+    getWindow().getDecorView().setSystemUiVisibility(on
+        ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        : View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
   }
   private FrameLayout macrosBox;
 
@@ -141,7 +159,7 @@ public class ScreenActivity extends Activity {
       macros.loadDataWithBaseURL("https://dreamdeck.local/", html, "text/html", "UTF-8", null);
       macrosBox.addView(macros, new FrameLayout.LayoutParams(-1, -1));
     }
-    mirror.setVisibility(mac ? View.GONE : View.VISIBLE); bar.setVisibility(mac ? View.GONE : View.VISIBLE);
+    mirror.setVisibility(mac ? View.GONE : View.VISIBLE); bar.setVisibility(mac || prefs.getBoolean("full", false) ? View.GONE : View.VISIBLE);
     macrosBox.setVisibility(mac ? View.VISIBLE : View.GONE);
     tScreen.setBackgroundColor(mac ? 0xFF2A2A2A : ACC); tScreen.setTextColor(mac ? FG : BG);
     tMacros.setBackgroundColor(mac ? ACC : 0xFF2A2A2A); tMacros.setTextColor(mac ? BG : FG);
@@ -158,10 +176,9 @@ public class ScreenActivity extends Activity {
       int W = getWidth(), H = getHeight();
       if (bm != null) {
         float sw = client.w > 0 ? client.w : bm.getWidth(), sh = client.h > 0 ? client.h : bm.getHeight();
-        float s = Math.min(W / sw, H / sh);
-        if (s >= 2) s = (float) Math.floor(s);            // whole-number zoom keeps the pixel font crisp
+        float s = Math.min(W / sw, H / sh);                // as big as the space allows (the phone's width is usually the limit)
         float dw = sw * s, dh = sh * s;
-        dst.set((W - dw) / 2, (H - dh) / 2, (W + dw) / 2, (H + dh) / 2);
+        dst.set((W - dw) / 2, 0, (W + dw) / 2, dh);
         c.drawBitmap(bm, null, dst, p);
       }
       String t = "asleep".equals(note) ? "The R1's screen is off or Eepy Pal isn't in front." : "lost".equals(note) ? "Reconnecting…" : "starting".equals(note) ? "Starting…" : bm == null ? "Waiting for the R1…" : "";
@@ -241,8 +258,8 @@ public class ScreenActivity extends Activity {
   }
   private LinearLayout foundList;
 
-  private void showSetup(String m) { play.setVisibility(View.GONE); setup.setVisibility(View.VISIBLE); msg.setText(m == null ? "" : m); startDiscovery(); }
-  private void showPlay() { setup.setVisibility(View.GONE); play.setVisibility(View.VISIBLE); stopDiscovery(); mode(prefs.getBoolean("macros", false)); }
+  private void showSetup(String m) { if (exitFull != null && exitFull.getVisibility() == View.VISIBLE) full(false); play.setVisibility(View.GONE); setup.setVisibility(View.VISIBLE); msg.setText(m == null ? "" : m); startDiscovery(); }
+  private void showPlay() { setup.setVisibility(View.GONE); play.setVisibility(View.VISIBLE); stopDiscovery(); mode(prefs.getBoolean("macros", false)); full(prefs.getBoolean("full", false) && !prefs.getBoolean("macros", false)); }
 
   /** connect with a code (first time) or the saved key */
   private void link(String host, String cred) {
@@ -276,7 +293,7 @@ public class ScreenActivity extends Activity {
 
   @Override protected void onResume() {
     super.onResume(); resumed = true;
-    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    if (!prefs.getBoolean("full", false)) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     String tok = prefs.getString("token", null), h = prefs.getString("host", null);
     if (tok != null && h != null) { wantLink = true; showPlay(); status.setText("○ connecting…"); status.setTextColor(DIM); startDiscovery(); link(h, tok); }
     else showSetup(null);
