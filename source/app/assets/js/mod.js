@@ -11,7 +11,7 @@
     epfx1: 'EP FX knob 1 (CC12)', epfx2: 'EP FX knob 2 (CC13)', epcc: 'EP: any CC', glitch: 'Glitch intensity', density: 'Euclid density', swing: 'Euclid swing'};
   const BASE = {cutoff: 1, res: 0, hp: 0, drive: 0, vol: 1, pan: 0.5, epfx1: 0.5, epfx2: 0.5, epcc: 0, glitch: 1, density: 0, swing: 0};
   const D = Object.assign({rows: Array.from({length: 6}, () => ({src: 'off', dst: 'cutoff', amt: 0.5})),
-    lfo: [{rate: 1, shape: 'sine', sync: true}, {rate: 0.25, shape: 'tri', sync: true}], cc: [null, null, null, null], epcc: 74, learn: [], thru: true, bridgeAuto: false}, store.get('mod', {}));
+    lfo: [{rate: 1, shape: 'sine', sync: true}, {rate: 0.25, shape: 'tri', sync: true}], cc: [null, null, null, null], epcc: 74, learn: [], thru: true, epToBt: true, bridgeAuto: false}, store.get('mod', {}));
   const save = () => store.set('mod', D);
   const val = {wheel: 0.5, tiltX: 0.5, tiltY: 0.5, turn: 0.5, lfo1: 0, lfo2: 0, rand: 0.5, cc1: 0, cc2: 0, cc3: 0, cc4: 0, glitch: 0};
 
@@ -147,7 +147,7 @@
     const bt = App.devices.filter(d => String(d.id).startsWith('bt:'));
     const ck = (txt, v, f) => { const c = h('input', {type: 'checkbox'}); c.checked = v; c.onchange = () => f(c.checked); return h('label', {class: 'chk'}, c, txt) };
     cbox.replaceChildren(
-      h('p', {class: 'lbl'}, 'Pair a Bluetooth MIDI keyboard or knob box. Its notes play the EP, and anything you MIDI-learn above works from it.'),
+      h('p', {class: 'lbl'}, 'Connect Bluetooth MIDI gear here: keyboards and knob boxes play the EP, and synths or drum machines get played by the EP. MIDI goes both ways.'),
       h('div', {class: 'row'}, h('button', {class: 'nf' + (scanning ? ' on' : ''), onclick: () => {
         if (!N?.btScan) return App.toast('Bluetooth controllers work in the R1 app');
         if (scanning) { N.btScan(false); scanning = false; return cdraw() }
@@ -156,11 +156,12 @@
       ...found.filter(f => !bt.some(d => d.id === 'bt:' + f.addr)).map(f => h('div', {class: 'row'}, h('span', {class: 'lbl'}, f.name), h('button', {class: 'nf', onclick: () => { note = N.btConnect(f.addr) === 'connecting' ? 'Connecting to ' + f.name + '…' : 'Couldn\'t start connecting'; cdraw() }}, 'Connect'))),
       ...bt.map(d => h('div', {class: 'row'}, h('span', {class: 'lbl'}, '● ' + d.name), h('button', {class: 'nf', onclick: () => N.btDisconnect(d.id)}, 'Disconnect'))),
       ck(' Controllers play the EP (MIDI thru)', D.thru, v => { D.thru = v; save() }),
+      ck(' The EP plays connected Bluetooth devices (notes, CC, clock, start/stop)', D.epToBt, v => { D.epToBt = v; save(); N?.epToBt?.(v) }),
       h('div', {class: 'row'}, h('button', {class: 'nf' + (on ? ' on' : ''), onclick: () => bridge(!on)}, on ? 'Bridge mode: ON' : 'Bridge mode: off')),
       h('p', {class: 'lbl'}, 'Bridge mode turns the R1 into a WIDI-style dongle: it advertises Bluetooth MIDI for the iPad, keeps passing MIDI both ways with the screen off, and keeps the clock and generators running. Uses more battery.'),
       ck(' Start bridge mode when EP Pocket opens', D.bridgeAuto, v => { D.bridgeAuto = v; save() }));
   }
-  cdraw();
+  cdraw(); N?.epToBt?.(D.epToBt);
   if (D.bridgeAuto) setTimeout(() => bridge(true), 1500);
   App.Mod = {val, D};
 })();

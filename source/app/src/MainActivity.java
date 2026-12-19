@@ -645,6 +645,14 @@ public class MainActivity extends Activity {
     return a.toString();
   }
 
+  /** EP → Bluetooth: what the K.O. II sends (notes, CC, clock, start/stop) also goes to every Bluetooth MIDI device the R1 is connected to. */
+  private volatile boolean epToBt = true;
+  private void toBt(String from, byte[] m, int off, int n) {
+    if (!epToBt || from.startsWith("bt:") || "phone".equals(from)) return;
+    java.util.List<MidiInputPort> ps = new java.util.ArrayList<>();
+    synchronized (devs) { for (Map.Entry<String, Dev> e : devs.entrySet()) if (e.getKey().startsWith("bt:") && e.getValue().in != null) ps.add(e.getValue().in); }
+    for (MidiInputPort p : ps) try { p.send(m, off, n); } catch (Exception ignored) {}
+  }
   private MidiInputPort port(String id) {
     synchronized (devs) { Dev x = devs.get(id); return x == null ? null : x.in; }
   }
@@ -677,6 +685,7 @@ public class MainActivity extends Activity {
         if (v >= 0xF8) {                                   // clock and transport
           js("window.__midiRT&&__midiRT(" + v + ")");
           ble.send(new byte[] {(byte) v}, 0, 1);
+          toBt(id, new byte[] {(byte) v}, 0, 1);
           continue;
         }
         if (inSx) {
@@ -703,6 +712,7 @@ public class MainActivity extends Activity {
           js("window.__midiIn&&__midiIn(" + (msg[0] & 0xff) + "," + (msg[1] & 0xff) + "," + (need > 1 ? (msg[2] & 0xff) : 0) + "," + JSONObject.quote(id) + ")");
         }
         ble.send(msg, 0, 1 + need);
+        toBt(id, msg, 0, 1 + need);
         have = 0;
         if (status >= 0xF0) status = 0;                   // no running status for system messages
       }
@@ -1000,6 +1010,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean linkRecSlot(int slot) { return LinkAudioBridge.AVAILABLE && link.startRec(slot, clips.unique("link" + (slot + 1) + "-" + Clips.stamp())); }
     @JavascriptInterface public String linkRecSlotStop(int slot) { String n = link.stopRec(slot); return n == null ? "" : n; }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
+    @JavascriptInterface public void epToBt(boolean on) { epToBt = on; }
     @JavascriptInterface public void linkMonitorOut(String where) {
       lastLinkOut = where;
       android.media.AudioDeviceInfo d = null, d2 = null, usb = SpeakerCopy.usbOut(MainActivity.this), spk = SpeakerCopy.speaker(MainActivity.this);
