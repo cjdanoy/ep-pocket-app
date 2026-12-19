@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.14.2';
+  const VERSION = '2.15.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -30,8 +30,17 @@ window.App = (() => {
   }
   function closeSheet() { if ($('sheet').hidden) return false; $('sheet').hidden = true; $('shBody').replaceChildren(); const f = sheetClose; sheetClose = null; f && f(); return true }
   const backs = [];
+  /* one play/pause for everything: the sequencer (and the EP with it), or the DAW when it's open */
+  function transport() {
+    const daw = App.DAW, dawOpen = $('snDaw') && !$('snDaw').hidden && tab === 'sounds';
+    if (App.Seq?.playing || daw?.playing) { if (App.Seq?.playing) App.Seq.play(); if (daw?.playing) daw.stop() }
+    else if (dawOpen) daw.play(); else App.Seq?.play();
+    setTimeout(drawPP, 60);
+  }
+  function drawPP() { const b = $('rot'); if (!b) return; const on = !!(App.Seq?.playing || App.DAW?.playing); b.textContent = on ? '❚❚' : '▶'; b.classList.toggle('on', on); b.setAttribute('aria-label', on ? 'Pause' : 'Play') }
   window.__back = () => {
     if (closeSheet()) return;
+    if (store.get('sideTap', 'back') === 'play') return transport();          // CONF: side button = play / pause
     while (backs.length) { const f = backs.pop(); if (f()) return }
     if (tab !== 'chords') return show('chords');
     N?.minimize?.();
@@ -123,7 +132,7 @@ window.App = (() => {
     if (b) { b.classList.remove('blink'); void b.offsetWidth; b.classList.add('blink') }
   }
   /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
-  const SIDE = {seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
+  const SIDE = {play: 'Play / pause', seq: 'Start / stop the sequencer', link: 'Start / stop everyone (Link)', rec: 'Clip grab: record / stop', monrec: 'Monitor: record the K.O. II',
     next: 'Next screen', prev: 'Previous screen', wheelmode: 'Flip the wheel: screen control ↔ change screens', hold: 'Chord hold on / off', arp: 'Arp on / off',
     tap: 'Tap tempo', glitch: 'Glitch (while held)', resample: 'Resample: record the next bars', scenenext: 'Next scene', sceneprev: 'Previous scene', groove: 'Euclid: new random groove', mutate: 'Euclid: mutate every lane', panic: 'All notes off', none: 'Nothing'};
   const side = {down: 0, usedWheel: false, fired: false, longT: 0};
@@ -141,6 +150,7 @@ window.App = (() => {
   function doSide(a) {
     const say = t => toast(t, 900);
     switch (a) {
+      case 'play': transport(); break;
       case 'seq': App.Seq?.play(); setTimeout(() => say(App.Seq?.playing ? '▶ Playing' : '■ Stopped'), 80); break;
       case 'link': if (Clock.src === 'link') { Clock.play(!Clock.run); say(Clock.run ? '■ Stop everyone' : '▶ Start everyone') } else say('Clock isn\'t on Ableton Link'); break;
       case 'rec': if (!N?.clipState) return say('Works in the R1 app'); { const st = N.clipState(); if (st === 'armed' || st === 'rec') N.clipToggle(); else N.clipArm(true) } break;
@@ -304,21 +314,31 @@ window.App = (() => {
       if (this.src !== 'int') return;
       if (this.users.size && !this.run) this.start(); else if (!this.users.size && this.run) this.halt();
     },
+    /* The R1 keeps sending clock to the EP whenever it's the tempo master (so the EP always shows the R1's tempo and
+       its own play button works); start/stop only go out when something actually starts or stops. */
+    get free() { return this.src === 'int' && this.sendOut },
+    tickOn() { if (this.ticking) return; this.ticking = true; this.next = performance.now() + 40; clearInterval(this.timer); this.timer = setInterval(() => this.loop(), 20); this.loop() },
+    tickOff() { this.ticking = false; clearInterval(this.timer) },
+    keep() { if (this.free) this.tickOn(); else if (!this.run) this.tickOff() },
     start() {
-      this.n = 0; this.run = true; this.next = performance.now() + 40;
-      if (this.sendOut) send([0xFA], 30);
-      clearInterval(this.timer); this.timer = setInterval(() => this.loop(), 20); this.loop();
+      this.n = 0; this.run = true;
+      if (!this.ticking) this.tickOn();
+      if (this.sendOut) send([0xFA], Math.max(0, this.next - performance.now() - 1));
     },
     restart() { if (this.src === 'int' && this.run) { const t = this.next; this.n = 0; if (this.sendOut) send([0xFA], Math.max(0, t - performance.now() - 1)) } },
-    halt() { this.run = false; clearInterval(this.timer); if (this.sendOut) send([0xFC]) },
+    halt() { this.run = false; if (this.sendOut) send([0xFC]); if (!this.free) this.tickOff() },
+    /* the EP's own transport, from CONF (Start EP / Stop EP) */
+    epStart() { if (this.src !== 'int') return false; if (!this.sendOut) { this.sendOut = true; store.set('clockOut', true) } this.tickOn(); send([0xFA], Math.max(0, this.next - performance.now() - 1)); return true },
+    epStop() { send([0xFC]) },
     loop() {
+      if (this.src !== 'int') { this.tickOff(); return }
       const now = performance.now(), tick = 60000 / this.bpm / 24;
       if (this.next < now - 200) this.next = now;                        // the app was paused: don't burst
       while (this.next < now + 110) {
         const delay = Math.max(0, this.next - now);
         if (this.sendOut) send([0xF8], delay);
-        emitTick({n: this.n, delay, ms: tick});
-        this.n++; this.next += tick;
+        if (this.run) { emitTick({n: this.n, delay, ms: tick}); this.n++ }
+        this.next += tick;
       }
     },
     tickMs() { return 60000 / (this.src === 'ext' && this.extBpm ? this.extBpm : this.src === 'link' && this.link.bpm ? this.link.bpm : this.bpm) / 24 }
@@ -418,6 +438,8 @@ window.App = (() => {
 
   function boot() {
     if (!store.get('wheel214')) { store.set('wheelNav', 'volume'); store.set('holdWheel', 'scenes'); store.set('wheel214', 1); store.set('wheel211', 1) }   // 2.14: wheel = volume, hold side + wheel = scenes
+    $('t-more').append(h('div', {class: 'exitrow'}, h('button', {class: 'exitb', onclick: () => { App.Seq?.playing && App.Seq.play(); App.DAW?.playing && App.DAW.stop(); N?.exitApp ? N.exitApp() : toast('Exit works in the R1 app') }}, '⏻ Exit EP Pocket')));
+    on('clocksrc', () => Clock.keep()); setTimeout(() => Clock.keep(), 300);
     if (!store.get('clk214')) { if (Clock.src === 'int') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk214', 1) }   // 2.14: R1 play/stop and tempo drive the EP by default   // 2.11: the wheel switches screens by default
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
@@ -426,10 +448,10 @@ window.App = (() => {
     $('conn').onclick = connect;
     $('out').onchange = e => { allOff(); out = access?.outputs.get(e.target.value) || null; refresh() };
     $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet() };
-    $('rot').onclick = rotate;
+    $('rot').onclick = transport; on('transport', () => setTimeout(drawPP, 0)); drawPP();
     applySoft();
     addEventListener('resize', () => applySoft());
-    if (!N?.rotate) $('rot').hidden = true;
+
     for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => emit('up', e.pointerId));
     addEventListener('blur', allOff);
     document.addEventListener('visibilitychange', () => { if (document.hidden) allOff() });
@@ -441,5 +463,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport};
 })();

@@ -776,6 +776,9 @@ public class MainActivity extends Activity {
       return "{\"pct\":" + (lvl < 0 ? -1 : Math.round(lvl * 100f / sc)) + ",\"charging\":" + chg + "}";
     }
     @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
+    @JavascriptInterface public void exitApp() {
+      ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; finishAndRemoveTask(); });
+    }
     @JavascriptInterface public void minimize() {
       // As the home screen there's nothing behind EP Pocket, so leaving means opening Muse (if it's installed).
       ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; moveTaskToBack(true); });

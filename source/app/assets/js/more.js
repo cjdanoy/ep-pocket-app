@@ -30,7 +30,7 @@
           h('li', {}, 'Set the EP to receive clock (SHIFT + ERASE, code 101). EP Pocket sends it the Link tempo as MIDI clock over USB.'),
           h('li', {}, 'Press play on the iPad, or Start everyone here: the EP starts on the next bar, locked to the iPad.'),
           h('li', {}, 'If the EP sounds late or early compared with the iPad, slide the offset until they line up.')))),
-    h('div', {class: 'row'}, h('button', {onclick: () => App.send([0xFA])}, 'Start EP'), h('button', {onclick: () => App.send([0xFC])}, 'Stop EP'), h('button', {onclick: () => { App.panic(); App.toast('Stuck notes cleared') }}, 'Stop stuck notes')),
+    h('div', {class: 'row'}, h('button', {onclick: () => { if (!Clock.epStart()) App.toast('The EP follows ' + (Clock.src === 'link' ? 'Link' : 'its own clock') + ' right now: use that to start it'); else App.toast('▶ EP started at ' + Math.round(Clock.bpm) + ' BPM (EP clock set to receive, code 101)', 2000) }}, 'Start EP'), h('button', {onclick: () => Clock.epStop()}, 'Stop EP'), h('button', {onclick: () => { App.panic(); App.toast('Stuck notes cleared') }}, 'Stop stuck notes')),
     h('h3', {}, 'MIDI channels'),
     h('div', {class: 'row'}, h('label', {}, 'Pads and sequencer', padCh), h('label', {}, 'Chords', chordCh)),
     h('h3', {}, 'iPad → R1 → EP (Bluetooth MIDI)'),
@@ -46,6 +46,7 @@
     h('h3', {}, 'R1 buttons'),
     h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens'], ['volume', 'R1 volume'], [false, 'Controls this screen'], ['mod', 'Mod wheel (mod matrix)']], 'volume')),
     h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['scenes', 'Scenes'], ['volume', 'R1 volume'], ['screens', 'Switch screens']], 'scenes')),
+    h('label', {}, 'Tap the side button', selStore('sideTap', [['back', 'Back'], ['play', 'Play / pause']], 'back')),
     h('div', {id: 'museBox'}),
     h('h3', {}, 'Sound out'), h('div', {id: 'routeBox'}),
     h('h3', {}, 'EP as master'), h('div', {id: 'epMasterBox'}),
@@ -105,7 +106,7 @@
   on('linkpeers', () => { if (App.tab === 'more') drawClock() });
   on('clocksrc', () => drawClock());                          // e.g. "The K.O. II is the master" switched the clock
   on('bpm', () => { if (App.tab === 'more' && Clock.src === 'link') { bpm.value = Clock.bpm; drawClock() } });
-  sendOut.onchange = () => { Clock.sendOut = sendOut.checked; store.set('clockOut', Clock.sendOut); drawClock() };
+  sendOut.onchange = () => { Clock.sendOut = sendOut.checked; store.set('clockOut', Clock.sendOut); Clock.keep(); drawClock() };
   on('bpm', b => { if (document.activeElement !== bpm) bpm.value = b });
 
   padCh.onchange = () => { App.Pads.settings.ch = +padCh.value; store.set('pads', App.Pads.settings) };

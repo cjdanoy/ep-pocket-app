@@ -464,7 +464,14 @@
     let cs = []; try { cs = JSON.parse(N.linkChannels()) } catch {}
     const peers = N.linkPeers();
     $('lkSt').textContent = (peers > 0 ? peers + ' Link peer' + (peers > 1 ? 's' : '') : 'No Link peers yet') + (cs.length ? '' : ' · no audio channels shared');
-    el.replaceChildren(...cs.map(c => h('button', {class: 'hit' + (L.ch === c.id ? ' on' : ''), onclick: () => listen(c)}, c.name || 'Channel', h('small', {}, c.peer))));
+    const key = JSON.stringify(cs.map(c => c.id + c.name)) + L.ch;
+    if (el.dataset.k === key) return; el.dataset.k = key;
+    const sel = h('select', {'aria-label': 'Link Audio input channel'},
+      h('option', {value: ''}, cs.length ? '— pick an input channel —' : (peers > 0 ? 'No channels shared yet' : 'Waiting for Link peers…')),
+      ...cs.map(c => h('option', {value: c.id, selected: L.ch === c.id}, (c.peer ? c.peer + ' · ' : '') + (c.name || 'Channel'))));
+    sel.onchange = () => { const c = cs.find(x => x.id === sel.value); if (c) listen(c); else { N.linkListen(''); L.ch = null; drawLink() } };
+    el.replaceChildren(h('label', {class: 'lbl'}, 'Input channel'), sel,
+      !cs.length && peers > 0 ? h('p', {class: 'lbl'}, 'Peers are here but nothing is shared yet. In Live: Settings → Link → turn Link Audio on (Live 12.4+). Every track and the Main output then show up here. On iPad, add the LinkEffekt plug-in to a track in AUM.') : '');
   }
   function startLink() {
     if (!App.linkUse('audio', true)) return App.toast('Link Audio couldn\'t start');
@@ -477,6 +484,7 @@
     else { L.rec = false; const n = N.linkRecStop(); App.toast(n ? 'Saved ' + n : 'Nothing came in'); drawList() }
     drawLink();
   }
+  App.LinkIn = {get listening() { return L.on && !!L.ch }};
   window.__link = (ev, a, b, c) => {
     if (ev === 'lvl') { const m = $('lkM'); if (m) m.style.width = Math.min(100, Math.sqrt(a / 32768) * 100) + '%'; const s = $('lkSt'); if (s && b) s.dataset.r = b }
     else if (ev === 'rec') { L.rec = false; App.toast(b || ('Saved ' + a)); drawList(); drawLink() }
