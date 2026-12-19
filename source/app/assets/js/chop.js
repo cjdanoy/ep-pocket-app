@@ -124,7 +124,7 @@
     }
     async function toLib() {
       const ids = [], sl = slicesFrom(x, cuts);
-      for (let i = 0; i < sl.length; i++) ids.push(await Lib.add({name: (nm.value || 'chop') + ' ' + String(i + 1).padStart(2, '0'), pcm: await Lib.fromFloat(sl[i], rate), src: 'chop'}));
+      for (let i = 0; i < sl.length; i++) ids.push(await Lib.add({name: (nm.value || 'chop') + ' ' + String(i + 1).padStart(2, '0'), pcm: await Lib.fromFloat(sl[i], rate), src: 'chop', folder: name || nm.value || 'chop'}));
       return ids;
     }
     /* Auto-splice: stitch the slices into a new 4-bar loop. Each eighth note takes the matching eighth of a slice,
@@ -156,7 +156,7 @@
       grid,
       h('h3', {}, 'Splice'),
       h('div', {class: 'row'}, h('button', {class: 'rsbtn', onclick: makeSplice}, '✨ Auto-splice a loop'),
-        h('button', {id: 'chSpSave', hidden: true, onclick: async () => { if (!splice) return; try { src?.stop() } catch {} await Lib.add({name: (nm.value || 'chop') + ' splice', pcm: await Lib.fromFloat(splice, rate), src: 'chop'}); App.toast('Splice saved to Sounds → Saved') }}, 'Keep it')),
+        h('button', {id: 'chSpSave', hidden: true, onclick: async () => { if (!splice) return; try { src?.stop() } catch {} await Lib.add({name: (nm.value || 'chop') + ' splice', pcm: await Lib.fromFloat(splice, rate), src: 'chop', folder: name || nm.value || 'chop'}); App.toast('Splice saved to Sounds → Saved') }}, 'Keep it')),
       h('p', {class: 'lbl'}, 'Or splice by hand: send the slices to the R1 pads or the KO II and play them.'),
       h('h3', {}, 'Send the slices'),
       h('div', {class: 'row'}, h('label', {}, 'Names', nm), h('label', {}, 'KO II bank', bank)),

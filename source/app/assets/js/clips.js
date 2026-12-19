@@ -199,6 +199,7 @@
     stopSel(); const ctx = App.ac(), f = prepped(), s = ctx.createBufferSource();
     const b = ctx.createBuffer(1, Math.max(1, f.length), E.ab.sampleRate); b.getChannelData(0).set(f);
     s.buffer = b; s.loop = E.fx.loop; s.connect(ctx.destination); s.start(); E.src = s;
+    App.NowPlaying?.set('clip', '🎬 ' + (E.name || 'clip').replace(/\.wav$/i, ''), () => stopSel()); s.addEventListener('ended', () => { if (E.src === s) App.NowPlaying?.clear('clip') });
     { const n = E.ab.length || 1, sr = E.ab.sampleRate; App.Playhead.follow(E.cv || document.querySelector('#snClips canvas.wave'), s, {x0: E.a / n, x1: E.b / n, dur: f.length / sr, loop: E.fx.loop}) }
   }
   /* ---------- prep for the EP: everything here is applied on the way out; the clip itself isn't changed ---------- */
@@ -246,7 +247,7 @@
       h('div', {class: 'lbl'}, 'Make the selection a loop at the current tempo:'),
       h('div', {class: 'row'}, ...[1, 2, 4, 8, 16].map(n => h('button', {onclick: () => beats(n)}, n + (n === 1 ? ' beat' : ''))), h('button', {onclick: zero}, '0-cross')));
   }
-  function stopSel() { try { E?.src?.stop() } catch {} }
+  function stopSel() { App.NowPlaying?.clear('clip'); try { E?.src?.stop() } catch {} }
   function saveCut() {
     const f = r => Math.round(r * RATE / E.ab.sampleRate);
     const out = N.clipTrim(E.name, f(E.a), f(E.b), '');

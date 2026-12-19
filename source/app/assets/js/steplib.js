@@ -176,6 +176,8 @@
   let hearT = [];
   function hear(arr, cat, o) {
     hearT.forEach(clearTimeout); hearT = [];
+    App.NowPlaying?.set('phrase', '🎵 preview', () => stopHear());
+    hearT.push(setTimeout(() => App.NowPlaying?.clear('phrase'), arr.length * 60000 / App.Clock.bpm / 4 + 200));
     const stepMs = 60000 / App.Clock.bpm / 4;
     arr.forEach((t, i) => {
       if (!t || t.tie) return;
@@ -236,5 +238,6 @@
     }
     App.Seq.save(); App.Seq.redraw();
   }
-  App.StepLib = {open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack};
+  const stopHear = () => { hearT.forEach(clearTimeout); hearT = []; App.NowPlaying?.clear('phrase'); App.allOff?.() };
+  App.StepLib = {open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear};
 })();

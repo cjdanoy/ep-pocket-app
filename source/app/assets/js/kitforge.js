@@ -177,7 +177,7 @@
     const ids = [];
     for (let i = 0; i < 12; i++) { const c = K.pick[i]; if (!c) { ids.push(null); continue }
       const pcm = await Lib.fromFloat(c.x, K.rate);
-      ids.push(await Lib.add({name: (K.name + ' ' + PLAN[i][1]).slice(0, 20), pcm, src: 'forge'})) }
+      ids.push(await Lib.add({name: (K.name + ' ' + PLAN[i][1]).slice(0, 20), pcm, src: 'forge', folder: 'Kit ' + K.name})) }
     return ids;
   }
   async function saveOnly() { App.closeSheet(); const ids = await toLib(); App.toast('Saved ' + ids.filter(Boolean).length + ' sounds to Saved') }

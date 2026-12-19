@@ -6,9 +6,18 @@
   const N = App.native;
   const via = u => N ? '/proxy?u=' + encodeURIComponent(u) : u;
   const R = Object.assign({band: 'jazz', idx: 0, grab: 8, vol: 0.9}, store.get('radio', {}));
-  const save = () => store.set('radio', {band: R.band, idx: R.idx, grab: R.grab, vol: R.vol});
+  if (!Array.isArray(R.favs)) R.favs = [];
+  const save = () => store.set('radio', {band: R.band, idx: R.idx, grab: R.grab, vol: R.vol, favs: R.favs});
+  /* ★ favorite stations: a band of their own, so tuning back in is one tap */
+  const isFav = s => !!s && R.favs.some(f => (f.uuid && f.uuid === s.uuid) || f.url === s.url);
+  function toggleFav(s) {
+    if (!s) return;
+    if (isFav(s)) R.favs = R.favs.filter(f => !((f.uuid && f.uuid === s.uuid) || f.url === s.url)); else R.favs.unshift({name: s.name, url: s.url, uuid: s.uuid, where: s.where, tags: s.tags});
+    save(); if (R.band === '★') { stations = R.favs.slice(); R.idx = clamp(R.idx, 0, Math.max(0, stations.length - 1)) }
+    App.toast(isFav(s) ? '★ ' + s.name + ' saved' : 'Removed from favorite stations', 1100); draw();
+  }
   const BANDS = [['jazz', 'Jazz'], ['soul', 'Soul / funk'], ['disco', 'Disco'], ['hip hop', 'Hip hop'], ['reggae', 'Reggae / dub'], ['oldies', 'Oldies'],
-    ['library music', 'Library'], ['ambient', 'Ambient'], ['classical', 'Classical'], ['latin', 'Latin'], ['world', 'World'], ['news', 'Talk / news'], ['', 'Anything']];
+    ['★', '★ Favorites'], ['library music', 'Library'], ['ambient', 'Ambient'], ['classical', 'Classical'], ['latin', 'Latin'], ['world', 'World'], ['news', 'Talk / news'], ['', 'Anything']];
 
   const pane = h('div', {id: 'snRadio', hidden: true});
   $('t-sounds').append(pane);
@@ -85,6 +94,7 @@
   }
 
   async function loadBand() {
+    if (R.band === '★') { stations = R.favs.slice(); loading = false; status(stations.length ? stations.length + ' favorite stations.' : 'No favorites yet: tune a station and tap ☆.'); R.idx = clamp(R.idx, 0, Math.max(0, stations.length - 1)); return draw() }
     loading = true; status('Scanning the band…'); draw();
     const q = new URLSearchParams({hidebroken: 'true', order: 'clickcount', reverse: 'true', limit: '100'});
     if (R.band) q.set('tag', R.band);
@@ -103,6 +113,7 @@
     const ctx = chain(); ctx.resume?.();
     audio.pause(); direct.pause(); startNoise(); 
     cur = stations[R.idx]; filled = 0; how = 'trying'; status('Tuning ' + cur.name + '…'); draw();
+    App.NowPlaying?.set('radio', '📻 ' + cur.name, () => stop());
     const me = cur;
     streamIn(cur.url).catch(() => {                        // stream through the app (recordable); if that can't work, let the player try
       if (cur !== me || how !== 'trying') return;
@@ -111,7 +122,7 @@
     clearTimeout(dog); dog = setTimeout(() => { if (how === 'trying') fallback() }, 9000);
     if (cur.uuid) fetch(via('https://all.api.radio-browser.info/json/url/' + cur.uuid)).catch(() => {});   // counts the listen, as the directory asks
   }
-  function stop() { clearTimeout(dog); killStream(); stopNoise(); for (const a of [audio, direct]) if (a) { a.pause(); a.removeAttribute('src'); a.load() } cur = null; how = ''; status('Off'); draw() }
+  function stop() { App.NowPlaying?.clear('radio'); clearTimeout(dog); killStream(); stopNoise(); for (const a of [audio, direct]) if (a) { a.pause(); a.removeAttribute('src'); a.load() } cur = null; how = ''; status('Off'); draw() }
 
   async function grab() {
     if (!cur) return App.toast('Turn a station on first');
@@ -158,7 +169,7 @@
     const grabSel = h('select', {'aria-label': 'Grab length'}, ...[4, 8, 15, 30].map(v => h('option', {value: v}, v + ' s'))); grabSel.value = R.grab; grabSel.onchange = () => { R.grab = +grabSel.value; save() };
     pane.replaceChildren(
       h('label', {}, 'Band ', bandSel),
-      h('div', {class: 'rdname', id: 'rdName'}, s ? freq(R.idx) + '  ' + s.name : loading ? '…' : '—'),
+      h('div', {class: 'row'}, h('div', {class: 'rdname', id: 'rdName', style: 'flex:1'}, s ? freq(R.idx) + '  ' + s.name : loading ? '…' : '—'), s ? h('button', {class: 'nf fav' + (isFav(s) ? ' on' : ''), 'aria-label': 'Favorite station', onclick: () => toggleFav(s)}, isFav(s) ? '★' : '☆') : ''),
       h('div', {class: 'lbl'}, s ? [s.where, s.tags].filter(Boolean).join(' · ') : ''),
       dial(),
       h('div', {class: 'row'},
@@ -170,7 +181,7 @@
       h('label', {}, 'Volume', vol),
       h('p', {class: 'lbl', id: 'rdSt'}),
       N?.audioRoute?.() === 'usb' ? h('p', {class: 'lbl'}, '🔌 The sound is going into the K.O. II over USB, not the R1 speaker. Sample it on the EP from the USB input, or turn on CONF → Sound out → Also play on the R1 speaker.') : '',
-      h('div', {class: 'stlist'}, ...stations.map((st, i) => h('button', {class: 'strow' + (i === R.idx && cur ? ' on' : ''), onclick: () => tune(i)}, h('span', {}, freq(i) + '  ' + st.name), h('small', {}, st.tags || st.where)))),
+      h('div', {class: 'stlist'}, ...stations.map((st, i) => h('button', {class: 'strow' + (i === R.idx && cur ? ' on' : ''), onclick: () => tune(i)}, h('span', {}, (isFav(st) ? '★ ' : '') + freq(i) + '  ' + st.name), h('small', {}, st.tags || st.where)))),
       h('p', {class: 'lbl'}, 'Internet radio laid out like an FM dial (the R1 has no FM tuner apps can use). Stations from radio-browser.info.'));
   }
   const show = () => { if (!stations.length && !loading) loadBand(); draw(); status(msg) };

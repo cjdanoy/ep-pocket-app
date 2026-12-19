@@ -3,7 +3,7 @@
 (() => {
   const {emit} = App;
   const RATE = 46875, MAX_SEC = 60;
-  let db = null, items = [];
+  let db = null, items = [], lastId = 0;
   const ready = new Promise(res => {
     let req;
     try { req = indexedDB.open('eppocket', 1) } catch { return res(false) }
@@ -11,7 +11,18 @@
     req.onsuccess = () => {
       db = req.result;
       const all = db.transaction('meta').objectStore('meta').getAll();
-      all.onsuccess = () => { items = all.result || []; res(true); emit('libchange') };
+      all.onsuccess = () => {
+        items = all.result || [];
+        // one-time tidy-up: older chops / Kit Forge sounds had no folder: file chops under their clip name, kits by when they were made
+        const moved = [];
+        for (const m of items) {
+          if (m.folder) continue;
+          if (m.src === 'chop') { m.folder = m.name.replace(/ (\d{1,3}|splice)$/, '') || 'chop'; moved.push(m) }
+          else if (m.src === 'forge') { const d = new Date(m.created); m.folder = 'Kit ' + d.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) + ' ' + d.toTimeString().slice(0, 5); moved.push(m) }
+        }
+        if (moved.length) try { const t = db.transaction('meta', 'readwrite'); for (const m of moved) t.objectStore('meta').put(m) } catch {}
+        res(true); emit('libchange');
+      };
       all.onerror = () => res(false);
     };
     req.onerror = () => res(false);
@@ -36,10 +47,13 @@
     const buf = await tx('pcm', 'readonly', t => reqP(t.objectStore('pcm').get(id)));
     return meta ? Object.assign({}, meta, {pcm: new Int16Array(buf || new ArrayBuffer(0))}) : null;
   }
-  async function add({name, pcm, src}) {
+  async function add({name, pcm, src, folder}) {
     await ready;
-    const id = Date.now() * 10 + Math.floor(Math.random() * 10);
+    // unique even when many sounds are saved in the same millisecond (chops, kit forging): the old random digit could collide and overwrite
+    if (!lastId) for (const x of items) if (x.id > lastId) lastId = x.id;
+    const id = lastId = Math.max(Date.now() * 10 + Math.floor(Math.random() * 10), lastId + 1);
     const meta = {id, name: (name || 'Sound').slice(0, 40), created: Date.now(), dur: pcm.length / RATE, src: src || ''};
+    if (folder) meta.folder = String(folder).slice(0, 40);              // chops / kit sounds live in a folder named after where they came from
     await tx(['meta', 'pcm'], 'readwrite', t => { t.objectStore('meta').put(meta); t.objectStore('pcm').put(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength), id) });
     items.push(meta); emit('libchange'); return id;
   }
@@ -47,6 +61,8 @@
     await ready;
     const meta = items.find(x => x.id === id); if (!meta) return;
     if (patch.name != null) meta.name = patch.name.slice(0, 40);
+    if (patch.fav != null) meta.fav = !!patch.fav;
+    if (patch.folder !== undefined) { if (patch.folder) meta.folder = String(patch.folder).slice(0, 40); else delete meta.folder }
     if (patch.pcm) { meta.dur = patch.pcm.length / RATE; cache.delete(id) }
     await tx(['meta', 'pcm'], 'readwrite', t => {
       t.objectStore('meta').put(meta);

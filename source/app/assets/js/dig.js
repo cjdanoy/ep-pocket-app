@@ -15,6 +15,21 @@
     'Netlabel: electronic': ['netlabels', 'electronic'], 'Netlabel: hip hop': ['netlabels', 'hip hop'], 'Netlabel: ambient': ['netlabels', 'ambient'],
     'Netlabel: experimental': ['netlabels', 'experimental'], 'Netlabel: dub': ['netlabels', 'dub']};
   const save = () => store.set('digs', D);
+  /* ★ favorite records (both sources), to dig back into later */
+  if (!Array.isArray(D.favs)) D.favs = [];
+  const favKey = f => f.src + ':' + f.id, isFav = f => D.favs.some(x => favKey(x) === favKey(f));
+  const toggleFav = f => { if (isFav(f)) D.favs = D.favs.filter(x => favKey(x) !== favKey(f)); else D.favs.unshift(Object.assign({at: Date.now()}, f)); save(); draw(); App.toast(isFav(f) ? '★ Saved to favorite records' : 'Removed from favorites', 1000) };
+  const favBtn = f => h('button', {class: 'nf fav' + (isFav(f) ? ' on' : ''), 'aria-label': 'Favorite record', onclick: e => { e.stopPropagation(); toggleFav(f) }}, isFav(f) ? '★' : '☆');
+  function favBox() {
+    if (!D.favs.length) return '';
+    const d = h('details', {class: 'ssec favsec', open: !!D.favOpen}, h('summary', {}, '★ Favorite records', h('span', {class: 'lbl'}, ' · ' + D.favs.length)),
+      ...D.favs.map(f => h('div', {class: 'srow'},
+        h('button', {class: 'digrow', onclick: () => { if (f.src === 'ia') { D.src = 'ia'; save(); iaOpen({id: f.id, title: f.title, who: f.who, year: f.year}) } else { D.src = 'discogs'; save(); openRel(f.id) } }},
+          h('span', {}, f.title), h('small', {}, [f.who, f.year, f.src === 'ia' ? 'Archive' : 'Discogs'].filter(Boolean).join(' · '))),
+        favBtn(f))));
+    d.ontoggle = () => { D.favOpen = d.open; save() };
+    return d;
+  }
   const STYLES = ['Soul', 'Funk', 'Jazz-Funk', 'Soul-Jazz', 'Library', 'Psychedelic Rock', 'Disco', 'Boogie', 'Bossa Nova', 'Samba', 'Afrobeat', 'Highlife', 'Dub', 'Roots Reggae', 'Gospel', 'Easy Listening', 'Score', 'Exotica', 'Breaks', 'Electro', 'Fusion', 'Hard Bop', 'Modal', 'Cumbia', 'City Pop'];
 
   const pbox = h('div'), lbox = h('div');
@@ -160,9 +175,10 @@
     if (!IA.buf) return; iaStop(true);
     const ctx = App.ac(); ctx.resume?.();
     const n = ctx.createBufferSource(); n.buffer = IA.buf; n.connect(App.bus()); n.start(0, IA.off); IA.node = n; IA.t0 = ctx.currentTime - IA.off; IA.playing = true;
-    n.onended = () => { if (IA.node === n) { IA.playing = false; IA.off = 0 } };
+    n.onended = () => { if (IA.node === n) { IA.playing = false; IA.off = 0; App.NowPlaying?.clear('dig') } };
+    App.NowPlaying?.set('dig', '💿 ' + (IA.name || 'record'), () => { iaStop(); draw() });
   }
-  function iaStop(keep) { if (IA.node) { IA.off = iaNow(); try { IA.node.stop() } catch {} IA.node = null } IA.playing = false; if (!keep) {} }
+  function iaStop(keep) { if (!keep) App.NowPlaying?.clear('dig'); if (IA.node) { IA.off = iaNow(); try { IA.node.stop() } catch {} IA.node = null } IA.playing = false; if (!keep) {} }
   function iaSlice(from, sec) {
     const b = IA.buf, sr = b.sampleRate, a = Math.floor(from * sr), n = Math.min(b.length - a, Math.round(sec * sr));
     const out = App.ac().createBuffer(b.numberOfChannels, Math.max(1, n), sr);
@@ -253,7 +269,7 @@
       h('div', {class: 'row'}, h('button', {onclick: () => iaDig(false)}, 'Search'), h('button', {onclick: () => iaDig(true)}, '🎲 Random crate')),
       h('p', {class: 'lbl'}, IA.loading ? zz() : '', msg),
       ...(IA.item ? [
-        h('div', {class: 'digrel'}, h('b', {}, IA.item.title), h('div', {class: 'lbl'}, [IA.item.who, IA.item.year].filter(Boolean).join(' · '))),
+        h('div', {class: 'digrel row'}, h('div', {style: 'flex:1'}, h('b', {}, IA.item.title), h('div', {class: 'lbl'}, [IA.item.who, IA.item.year].filter(Boolean).join(' · '))), favBtn({src: 'ia', id: IA.item.id, title: IA.item.title, who: IA.item.who, year: IA.item.year})),
         ...IA.tracks.map(t => h('button', {class: 'digrow', onclick: () => iaLoad(t)}, h('span', {}, '▶ ' + t.title), h('small', {}, t.len ? fmt(t.len) : ''))),
         h('button', {onclick: () => { IA.item = null; draw() }}, '← Back to the crate')]
         : IA.items.map(it => h('button', {class: 'digrow', onclick: () => iaOpen(it)}, h('span', {}, it.title), h('small', {}, [it.who, it.year].filter(Boolean).join(' · '))))),
@@ -266,7 +282,7 @@
     if (D.src === 'ia') {
       if (vid) { try { player?.destroy() } catch {} player = null; vid = null; pbox.replaceChildren(); delete pbox.dataset.v }
       pbox.replaceChildren(iaPlayer());
-      lbox.replaceChildren(srcSel, ...iaUI());
+      lbox.replaceChildren(favBox(), srcSel, ...iaUI());
       return;
     }
     if (IA.buf) { iaStop(); IA.buf = null; pbox.replaceChildren() }
@@ -293,13 +309,13 @@
     if (!vid) { pbox.replaceChildren(); delete pbox.dataset.v }
     for (const b of pbox.querySelectorAll('.cap')) b.disabled = !!busy;
     const hint = $('digHint'); if (hint) hint.textContent = busy ? 'Recording… keep Eepy Pal open.' : 'Samples land in Clips (trim, prep, split stems). Auto 9 picks nine one-bar sections and opens them in the chopper.';
-    lbox.replaceChildren(srcSel,
+    lbox.replaceChildren(favBox(), srcSel,
       h('div', {class: 'row'}, sty, num('from'), '–', num('to')),
       qq,
       h('div', {class: 'row'}, h('button', {onclick: () => dig(false)}, 'Search'), h('button', {onclick: () => dig(true)}, '🎲 Random crate')),
       h('p', {class: 'lbl'}, msg),
       ...(rel ? [
-        h('div', {class: 'digrel'}, h('b', {}, (rel.artists_sort || '') + ' – ' + (rel.title || '')), h('div', {class: 'lbl'}, [rel.year, rel.labels?.[0]?.name, rel.country, (rel.styles || []).join(', ')].filter(Boolean).join(' · '))),
+        h('div', {class: 'digrel row'}, h('div', {style: 'flex:1'}, h('b', {}, (rel.artists_sort || '') + ' – ' + (rel.title || '')), h('div', {class: 'lbl'}, [rel.year, rel.labels?.[0]?.name, rel.country, (rel.styles || []).join(', ')].filter(Boolean).join(' · '))), favBtn({src: 'discogs', id: rel.id, title: (rel.artists_sort || '') + ' – ' + (rel.title || ''), year: rel.year})),
         ...(rel.videos?.length ? rel.videos.slice(0, 12).map(v => h('button', {class: 'digrow', onclick: () => play(v)}, h('span', {}, '▶ ' + v.title), h('small', {}, fmt(v.duration || 0))))
           : [h('p', {class: 'lbl'}, 'No audio linked to this record on Discogs. Try another.')]),
         h('button', {onclick: () => { rel = null; draw() }}, '← Back to the crate')]

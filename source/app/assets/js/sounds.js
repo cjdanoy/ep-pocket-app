@@ -147,19 +147,48 @@
   window.__open = s => { App.show('sounds'); setView('find'); $('q').value = s; go(s) };
 
   /* ================= SAVED (library + editor) ================= */
+  /* Saved: sections by where a sound came from (EP-133 first), folders inside (chops under their original clip,
+     Kit Forge kits), every sound its own row with its date, and ★ favorites on top. */
+  const SECT = [
+    ['ko', '📥 From the EP-133', ['ko', 'vault']], ['rec', '🎙 Recordings', ['rec', 'loop']], ['chop', '✂ Chops', ['chop']],
+    ['forge', '🔨 Kit Forge', ['forge']], ['clip', '🎬 Clips', ['clip']], ['dig', '💿 Dig', ['dig']], ['radio', '📻 Radio', ['radio']],
+    ['link', '🔗 Link + DAW', ['link', 'daw']], ['synth', '🎹 Synth', ['synth']], ['other', '📁 Files + other', null]];
+  const SV = Object.assign({open: {ko: true}, favOnly: false, fopen: {}}, App.store.get('savedView', {}));
+  const saveSV = () => App.store.set('savedView', SV);
+  const when = t => { const d = new Date(t); return d.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}) + ' ' + d.toTimeString().slice(0, 5) };
+  function srow(s) {
+    return h('div', {class: 'srow scard'},
+      h('button', {class: 'pl' + (prev.id === s.id ? ' on' : ''), 'data-id': s.id, 'aria-label': 'Play ' + s.name, onclick: e => preview(s.id, e.currentTarget)}, prev.id === s.id ? '■' : '▶'),
+      h('button', {class: 'hit', onclick: () => { stopPrev(); edit(s.id) }}, s.name, h('small', {}, s.dur.toFixed(2) + ' s · ' + when(s.created) + (s.src === 'ko' ? ' · taken from the EP' : s.src === 'vault' ? ' · from a backup' : ''))),
+      h('button', {class: 'fav' + (s.fav ? ' on' : ''), 'aria-label': s.fav ? 'Unfavorite' : 'Favorite', onclick: () => Lib.update(s.id, {fav: !s.fav})}, s.fav ? '★' : '☆'));
+  }
   function drawSaved() {
-    const L = Lib.list();
+    const L = Lib.list().filter(s => !SV.favOnly || s.fav);
+    const known = new Set(SECT.flatMap(x => x[2] || []));
+    const section = ([key, title, srcs]) => {
+      const items = L.filter(s => srcs ? srcs.includes(s.src) : !known.has(s.src)); if (!items.length) return '';
+      const loose = items.filter(s => !s.folder), folders = new Map();
+      for (const s of items) if (s.folder) { if (!folders.has(s.folder)) folders.set(s.folder, []); folders.get(s.folder).push(s) }
+      const d = h('details', {class: 'ssec', open: !!SV.open[key]},
+        h('summary', {}, title, h('span', {class: 'lbl'}, ' · ' + items.length)),
+        ...[...folders].map(([f, arr]) => { const fd = h('details', {class: 'sfold', open: !!SV.fopen[f]}, h('summary', {}, '📂 ' + f, h('span', {class: 'lbl'}, ' · ' + arr.length + ' · ' + when(arr[arr.length - 1].created))), ...arr.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})).map(srow));
+          fd.ontoggle = () => { if (fd.open) SV.fopen[f] = 1; else delete SV.fopen[f]; saveSV() }; return fd }),
+        ...loose.map(srow));
+      d.ontoggle = () => { SV.open[key] = d.open; saveSV() };
+      return d;
+    };
+    const favs = Lib.list().filter(s => s.fav);
     $('snSaved').replaceChildren(
-      h('div', {class: 'row'}, h('button', {onclick: () => $('pick2').click()}, 'Add a sound file'), h('input', {id: 'pick2', type: 'file', accept: 'audio/*,video/*', hidden: true, onchange: importFile})),
-      L.length ? '' : h('p', {class: 'dim'}, 'Nothing saved yet. Record something, or save a sound from Find.'),
-      ...L.map(s => h('div', {class: 'srow'},
-        h('button', {class: 'pl' + (prev.id === s.id ? ' on' : ''), 'data-id': s.id, 'aria-label': 'Play ' + s.name, onclick: e => preview(s.id, e.currentTarget)}, prev.id === s.id ? '■' : '▶'),
-        h('button', {class: 'hit', onclick: () => { stopPrev(); edit(s.id) }}, s.name, h('small', {}, s.dur.toFixed(2) + ' s' + (s.src === 'ko' ? ' · from KO II' : s.src === 'rec' ? ' · recording' : '')))))
-    );
+      h('div', {class: 'row'}, h('button', {onclick: () => $('pick2').click()}, 'Add a sound file'), h('input', {id: 'pick2', type: 'file', accept: 'audio/*,video/*', hidden: true, onchange: importFile}),
+        h('button', {class: 'nf' + (SV.favOnly ? ' on' : ''), onclick: () => { SV.favOnly = !SV.favOnly; saveSV(); drawSaved() }}, SV.favOnly ? '★ only' : '☆ all')),
+      L.length ? '' : h('p', {class: 'dim'}, SV.favOnly ? 'No favorites yet: tap ☆ on a sound.' : 'Nothing saved yet. Record something, or save a sound from Find.'),
+      !SV.favOnly && favs.length ? (() => { const d = h('details', {class: 'ssec favsec', open: SV.open.fav !== false}, h('summary', {}, '★ Favorites', h('span', {class: 'lbl'}, ' · ' + favs.length)), ...favs.map(srow)); d.ontoggle = () => { SV.open.fav = d.open; saveSV() }; return d })() : '',
+      ...SECT.map(section));
   }
   /* ▶ on each saved sound: tap to hear it, tap again (or another one) to stop */
   const prev = {id: null, src: null};
   function stopPrev() {
+    App.NowPlaying?.clear('saved');
     if (prev.src) App.Playhead.stop();
     try { prev.src?.stop() } catch {}
     const b = prev.id && document.querySelector('#snSaved .pl[data-id="' + prev.id + '"]'); if (b) { b.textContent = '▶'; b.classList.remove('on') }
@@ -170,6 +199,7 @@
     prev.id = id; btn.textContent = '■'; btn.classList.add('on');
     const src = await Lib.play(id); if (!src || prev.id !== id) { if (src) try { src.stop() } catch {} ; if (prev.id === id) stopPrev(); return }
     prev.src = src; src.onended = () => { if (prev.src === src) stopPrev() };
+    App.NowPlaying?.set('saved', '▶ ' + (Lib.list().find(x => x.id === id)?.name || 'sound'), () => stopPrev());
     App.Playhead.follow(btn.parentNode, src, {tag: false});
   }
   async function importFile(e) {

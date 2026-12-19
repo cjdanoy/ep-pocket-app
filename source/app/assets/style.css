@@ -513,3 +513,25 @@ body.deck select{pointer-events:none}
 
 .syseq{border:1px solid #34322e;border-radius:8px;padding:4px 8px;margin:8px 4px}
 .syseq>summary{font-weight:700;padding:4px 0}
+
+/* Saved: sections, folders, ★ */
+.ssec{border:1px solid #34322e;border-radius:8px;margin:6px 0;padding:2px 6px}
+.ssec>summary{font-weight:700;padding:6px 0}
+.favsec{border-color:#e8c46a}
+.sfold{margin:4px 0 4px 4px;border-left:2px solid #34322e;padding-left:6px}
+.sfold>summary{padding:4px 0;font-size:12px}
+.scard{border-bottom:1px solid #262421;padding:2px 0}
+.srow .fav{flex:0 0 34px;min-width:34px;padding:0;font-size:16px;background:none;border:0;color:#8c8a84}
+.srow .fav.on{color:#e8c46a}
+.fav{min-width:38px;font-size:17px}.fav.on{color:#e8c46a}
+
+/* Gen */
+.genbig{flex:1;font-size:16px;letter-spacing:2px}
+.genroll{width:100%;height:60px;display:block;margin:4px 0;border-radius:6px;image-rendering:pixelated}
+.gencap{min-height:1.2em}
+.genhist button{padding:2px 0;font-size:10px}
+#gBox .seg button{padding-left:2px;padding-right:2px}
+
+.npchip{max-width:84px;min-height:24px;padding:1px 6px;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:12px;background:var(--hot,#ff5a1f);color:#141414;border:0;animation:nppulse 1.6s ease-in-out infinite}
+@keyframes nppulse{50%{opacity:.7}}
+header:has(#npChip:not([hidden])) #bat{display:none}

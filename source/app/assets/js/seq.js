@@ -62,7 +62,12 @@
     const pages = Math.ceil(p.len / 16);
     if (V.page >= pages) V.page = 0;
     $('sPages').hidden = pages < 2;
-    $('sPages').replaceChildren(...Array.from({length: pages}, (_, i) => h('button', {'data-p': i, 'aria-pressed': i === V.page}, 'Steps ' + (i * 16 + 1) + '–' + (i * 16 + 16))));
+    if (pages <= 4) $('sPages').replaceChildren(...Array.from({length: pages}, (_, i) => h('button', {'data-p': i, 'aria-pressed': i === V.page}, 'Steps ' + (i * 16 + 1) + '–' + (i * 16 + 16))));
+    else $('sPages').replaceChildren(                                  // long patterns (Gen makes up to 32 bars): page through bar by bar
+      h('button', {'data-p': Math.max(0, V.page - 1)}, '◀'),
+      h('button', {'data-p': V.page, 'aria-pressed': 'true'}, 'Bar ' + (V.page + 1) + ' / ' + pages),
+      h('button', {'data-p': Math.min(pages - 1, V.page + 1)}, '▶'),
+      h('button', {'data-follow': 1, 'aria-pressed': String(!!V.follow)}, 'Follow'));
     const steps = trackSteps();
     $('sSteps').replaceChildren(...Array.from({length: 16}, (_, j) => {
       const i = V.page * 16 + j, s = steps[i];
@@ -100,7 +105,7 @@
   $('sSteps').addEventListener('contextmenu', e => e.preventDefault());
   $('sTracks').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.lib) return App.StepLib?.open(); V.track = +b.dataset.t; V.sel = -1; draw() };
   $('sPads').onclick = e => { const b = e.target.closest('button'); if (b) { V.pad = +b.dataset.o; V.sel = -1; draw() } };
-  $('sPages').onclick = e => { const b = e.target.closest('button'); if (b) { V.page = +b.dataset.p; draw() } };
+  $('sPages').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.follow) V.follow = !V.follow; else { V.page = +b.dataset.p; V.follow = false } draw() };
 
   function editStep(i) {
     const steps = trackSteps(), isC = V.track === 5, isM = V.track === 6;
@@ -249,7 +254,7 @@
     if (!roll && !muted) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps; muted = count only
     const when = performance.now() + delay;
     recent.push([i, when, playPat]); if (recent.length > 8) recent.shift();
-    if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (App.tab === 'seq') markNow(i) } }, delay);
+    if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (V.follow && Math.floor(i / 16) !== V.page && App.tab === 'seq') { V.page = Math.floor(i / 16); draw() } if (App.tab === 'seq') markNow(i) } }, delay);
   });
   {
     const b = $('sRoll');
@@ -297,7 +302,7 @@
     const p = P();
     const pat = h('select', {}, D.pats.map((x, i) => h('option', {value: i}, 'Pattern ' + (i + 1) + (Object.keys(x.tracks).some(k => Object.keys(x.tracks[k]).length) || Object.keys(x.chords).length || Object.keys(x.mel || {}).length ? ' •' : ''))));
     pat.value = D.cur; pat.onchange = () => { App.Seq.cur = +pat.value; V.sel = -1; save(); App.closeSheet(); settings() };
-    const len = h('select', {}, [8, 16, 24, 32, 48, 64].map(n => h('option', {value: n}, n + ' steps'))); len.value = p.len;
+    const len = h('select', {}, [8, 16, 24, 32, 48, 64, 128, 256, 512].map(n => h('option', {value: n}, n + ' steps' + (n >= 64 ? ' (' + n / 16 + ' bars)' : '')))); if (![8, 16, 24, 32, 48, 64, 128, 256, 512].includes(p.len)) len.append(h('option', {value: p.len}, p.len + ' steps')); len.value = p.len;
     len.onchange = () => { p.len = +len.value; save() };
     const sw = h('input', {type: 'range', min: 0, max: 60, value: p.swing}), swo = h('output', {}, p.swing + '%');
     sw.oninput = () => { p.swing = +sw.value; swo.textContent = p.swing + '%'; save() };

@@ -98,16 +98,17 @@
   const chOf = l => l.ch != null ? l.ch : App.Pads.settings.ch;
 
   /* ---------- UI ---------- */
-  const seg = h('div', {class: 'seg', id: 'eView'}, h('button', {'data-v': 'steps'}, 'Steps'), h('button', {'data-v': 'euclid'}, 'Euclid'));
+  const seg = h('div', {class: 'seg', id: 'eView'}, h('button', {'data-v': 'steps'}, 'Steps'), h('button', {'data-v': 'euclid'}, 'Euclid'), h('button', {'data-v': 'gen'}, 'Gen'));
   const box = h('div', {id: 'eBox', hidden: true});
   root.prepend(seg);
   root.append(box);
   seg.onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); setView() } };
   function setView() {
     for (const b of seg.children) b.setAttribute('aria-pressed', b.dataset.v === S.view);
-    for (const c of root.children) if (c !== seg && c !== box && !c.classList.contains('scenes') && !c.classList.contains('rsrow')) c.hidden = S.view === 'euclid';
+    for (const c of root.children) if (c !== seg && c !== box && c.id !== 'gBox' && !c.classList.contains('scenes') && !c.classList.contains('rsrow')) c.hidden = S.view !== 'steps';
     box.hidden = S.view !== 'euclid';
-    if (S.view === 'euclid') draw(); else App.shows.seqSteps?.();
+    const gb = $('gBox'); if (gb) gb.hidden = S.view !== 'gen';
+    if (S.view === 'euclid') draw(); else if (S.view === 'gen') App.Gen?.show(); else App.shows.seqSteps?.();
   }
 
   const PARAMS = [
