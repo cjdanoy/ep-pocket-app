@@ -55,4 +55,12 @@ for ABI in arm64-v8a:aarch64-linux-android26 armeabi-v7a:armv7a-linux-androideab
 done
 (cd out && zip -qr base.apk lib)
 sign out/base.apk "out/EP-Pocket-$V.apk"
-echo "BUILD OK $V"
+# ---- Eepy Pal 3: the same app as its own install (package com.danoy.eepypal3) with the big-screen layout for phones ----
+sed -e 's/<application android:label="Eepy Pal"/<application android:label="Eepy Pal 3"/' app/AndroidManifest.xml > out/Manifest3.xml
+grep -q 'android:label="Eepy Pal 3"' out/Manifest3.xml
+"$BT/aapt2" link -I "$JAR" --manifest out/Manifest3.xml -A app/assets --rename-manifest-package com.danoy.eepypal3 \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code "$CODE" --version-name "$V" \
+  -o out/v3.apk out/res.zip
+(cd out && zip -q v3.apk classes.dex && zip -qr v3.apk lib)
+sign out/v3.apk "out/EP-Pocket-3-$V.apk"
+echo "BUILD OK $V (+ Eepy Pal 3)"

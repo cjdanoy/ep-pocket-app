@@ -269,7 +269,9 @@
     'Glitch': {1: ['Punch kick', 3], 2: ['Techno kick', 0], 3: ['Zap', 0], 4: ['Glitch perc', 0], 5: ['Clap', 5], 6: ['Rim', 7], 7: ['Closed hat', 4], 8: ['Shaker', 5], 9: ['Glitch perc', 7], '.': ['Zap', 12], 0: ['Cowbell', 7], ENT: ['Glitch perc', -5]},
     'Latin perc': {1: ['808 kick', 0], 2: ['Conga', -7], 3: ['Conga', 0], 4: ['Rim', 0], 5: ['Clap', 0], 6: ['Cowbell', 0], 7: ['Shaker', 0], 8: ['Closed hat', 0], 9: ['Conga', 5], '.': ['Tom', 5], 0: ['Tom', -2], ENT: ['Cowbell', 5]}
   };
-  if (!KITS[S.kit]) S.kit = '808 classic';
+  if (!S.userKits) S.userKits = {};
+  const allKits = () => Object.assign({}, KITS, S.userKits);
+  if (!allKits()[S.kit]) S.kit = '808 classic';
   const fix = p => { try { return merge(p && p.kind === 'drum' ? DRUM : SYN, p || {}) } catch { return SYN() } };
   S.patch = S.patch ? fix(S.patch) : JSON.parse(JSON.stringify(PRESETS[0]));
   S.user = (S.user || []).map(fix);
@@ -302,12 +304,13 @@
     names: () => [...PRESETS, ...S.user].map(p => ({name: p.name, kind: p.kind})),
     get patch() { return S.patch },
     /* the sequencer asks these: play its Mel/Chd tracks on this synth, its pad tracks on a built-in kit, and also send to the EP? */
-    get seqSynth() { return !!S.seqSynth }, get seqDrums() { return !!S.seqDrums }, get seqEP() { return !!S.seqEP }, KITS,
+    get seqSynth() { return !!S.seqSynth }, set seqSynth(v) { S.seqSynth = !!v; save() }, get seqDrums() { return !!S.seqDrums }, set seqDrums(v) { S.seqDrums = !!v; save() }, get seqEP() { return !!S.seqEP }, set seqEP(v) { S.seqEP = !!v; save() }, KITS, allKits, get kit() { return S.kit }, set kit(v) { if (allKits()[v]) { S.kit = v; save() } }, kitEditor,
     drumPad(off, vel, delay, lenMs) {
-      const lab = App.Pads.LAY.find(x => x[1] === off)?.[0], d = KITS[S.kit][lab]; if (!d) return;
-      const i = instFor(d[0]); if (i) i.play(48 + d[1], vel, when(delay), Math.max(0.05, (lenMs || 200) / 1000));
+      const lab = App.Pads.LAY.find(x => x[1] === off)?.[0], d = (allKits()[S.kit] || KITS['808 classic'])[lab]; if (!d || !d[0]) return;
+      const i = instFor(d[0]); if (i) i.play(48 + (d[1] || 0), clamp(Math.round(vel * (d[2] ?? 1)), 1, 127), when(delay), Math.max(0.05, (lenMs || 200) / 1000));
     },
-    setPatch(p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() }
+    setPatch(p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() },
+    usePreset(name) { const p = [...PRESETS, ...S.user].find(x => x.name === name); if (p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() } },
   };
   App.Synth = Synth;
   on('alloff', () => { for (const id of [...held.keys()]) Synth.noteOff(id) });
@@ -454,15 +457,39 @@
   /* the built-in sounds with the sequencer (toggles) */
   function seqBox() {
     const chk = (k, label, after) => { const c = h('input', {type: 'checkbox'}); c.checked = !!S[k]; c.onchange = () => { S[k] = c.checked; save(); after?.() }; return h('label', {class: 'chk'}, c, ' ' + label) };
-    const kit = h('select', {'aria-label': 'Drum kit'}, ...Object.keys(KITS).map(k => h('option', {value: k, selected: S.kit === k}, k)));
+    const kit = h('select', {'aria-label': 'Drum kit'}, ...Object.keys(allKits()).map(k => h('option', {value: k, selected: S.kit === k}, (S.userKits[k] ? '★ ' : '') + k)));
     kit.onchange = () => { S.kit = kit.value; save(); [3, 7, 9, 4].forEach((o, n) => setTimeout(() => Synth.drumPad(o, 110, 0, 200), n * 160)) };
     return h('details', {class: 'syseq', open: S.seqSynth || S.seqDrums},
       h('summary', {}, '🔁 Play along with SEQ'),
       chk('seqSynth', 'Mel + Chd tracks play this synth sound'),
       chk('seqDrums', 'Pad tracks A–D play a built-in drum kit'),
-      h('label', {}, 'Kit ', kit),
+      h('div', {class: 'row'}, h('label', {style: 'flex:1'}, 'Kit ', kit), h('button', {onclick: kitEditor}, '✎ Build a kit')),
       chk('seqEP', 'Also send those tracks to the K.O. II'),
       h('p', {class: 'lbl'}, 'Kits: 1-2 kicks · 3 tom/perc · 4-6 snare, clap, rim · 7-9 hats, shaker · . 0 ENT extras. The kit plays through the R1 like this synth.'));
+  }
+  /* Kit builder: pick a synth drum sound, tune and level for each of the 12 pads; save it as your own kit */
+  const DRUMNAMES = () => PRESETS.filter(p => p.kind === 'drum').map(p => p.name);
+  function kitEditor() {
+    const base = allKits()[S.kit] || KITS['808 classic'];
+    const draft = {}; for (const [lab] of App.Pads.LAY) { const d = base[lab] || ['', 0, 1]; draft[lab] = [d[0], d[1] || 0, d[2] ?? 1] }
+    const test = lab => { const d = draft[lab]; if (!d[0]) return; const i = instFor(d[0]); if (i) i.play(48 + d[1], clamp(Math.round(110 * d[2]), 1, 127), when(0), 0.25) };
+    const order = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'ENT'];
+    const nm = h('input', {value: S.userKits[S.kit] ? S.kit : 'My kit', maxLength: 18, 'aria-label': 'Kit name'});
+    App.sheet(b => b.append(h('h3', {}, '✎ Build a kit'),
+      h('p', {class: 'lbl'}, 'One synth drum sound per pad, laid out like the EP. Starts from "' + S.kit + '". Tap ▶ to hear a pad.'),
+      ...order.map(lab => {
+        const d = draft[lab];
+        const sel = h('select', {'aria-label': 'Pad ' + lab + ' sound'}, h('option', {value: ''}, '— empty —'), ...DRUMNAMES().map(n => h('option', {value: n, selected: d[0] === n}, n)));
+        sel.onchange = () => { d[0] = sel.value; test(lab) };
+        const tu = h('input', {type: 'range', min: -12, max: 12, step: 1, value: d[1], 'aria-label': 'Pad ' + lab + ' tune'}); tu.onchange = () => { d[1] = +tu.value; test(lab) };
+        const lv = h('input', {type: 'range', min: 0.2, max: 1.4, step: 0.05, value: d[2], 'aria-label': 'Pad ' + lab + ' level'}); lv.onchange = () => { d[2] = +lv.value; test(lab) };
+        return h('div', {class: 'kitrow'}, h('b', {}, lab), sel, h('button', {class: 'nf', onclick: () => test(lab)}, '▶'), h('div', {class: 'kitsl'}, h('span', {class: 'lbl'}, 'tune'), tu, h('span', {class: 'lbl'}, 'lvl'), lv));
+      }),
+      h('div', {class: 'row'}, nm, h('button', {class: 'on', onclick: () => {
+        const n = (nm.value || 'My kit').trim().slice(0, 18); if (KITS[n]) return App.toast('That name is a built-in kit: pick another');
+        S.userKits[n] = draft; S.kit = n; S.seqDrums = true; save(); App.closeSheet(); draw(); App.toast('★ Kit "' + n + '" saved · pad tracks + Euclid play it');
+      }}, 'Save kit')),
+      S.userKits[S.kit] ? h('button', {onclick: () => { delete S.userKits[S.kit]; S.kit = '808 classic'; save(); App.closeSheet(); draw() }}, 'Delete "' + S.kit + '"') : ''));
   }
   function octave(d) {
     S.oct = clamp(S.oct + d, 0, 8); save();

@@ -255,6 +255,11 @@
       h('div', {class: 'row'}, h('button', {class: 'rsbtn', onclick: () => iaSample(D.len)}, '⏺ Sample from here'), lenSel),
       h('div', {class: 'row'}, h('button', {onclick: () => iaAuto(D.autoLen)}, '✨ Auto 9 from here'), autoSel),
       h('div', {class: 'row'}, h('button', {onclick: iaWhole}, 'Whole track → split stems')),
+      h('div', {class: 'row'}, h('button', {class: 'on', onclick: () => {
+        // up to 3 minutes from the playhead → drum stem → kicks, snares, hats sampled onto 12 pads (Kit Forge)
+        const from = Math.max(0, Math.min(iaNow(), IA.buf.duration - 5)), ab = iaSlice(from, Math.min(180, IA.buf.duration - from));
+        App.KitForge?.fromBuffer(ab, IA.name, {mode: 'drums'});
+      }}, '🔨 Drum kit from this record')),
       h('p', {class: 'lbl'}, 'Sampling is instant: it cuts straight from the record, no recording needed.'));
   }
   function iaUI() {

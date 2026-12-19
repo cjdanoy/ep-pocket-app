@@ -183,8 +183,9 @@
       if (!t || t.tie) return;
       let l = 1; while (arr[i + l]?.tie) l++;
       hearT.push(setTimeout(() => {
-        if (cat === 'Stabs') App.Chord.play({root: (App.Chord.settings.key + semis(t.deg, t.acc)) % 12, quals: [...(t.type ? [t.type] : []), ...(t.ext || [])].filter(q => QT.includes(q) || EX.includes(q)), oct: clamp(App.Chord.settings.oct + o.oct + t.oct, 1, 7), vel: 100}, 0, l * stepMs * 0.9, {notes: null});
-        else App.Chord.note(midiOf(t, cat, o.oct), t.acc2 ? 118 : 96, 0, l * stepMs * 0.9);
+        const snd = App.Synth?.seqSynth ? (App.Synth.seqEP ? 'both' : 'synth') : undefined;
+        if (cat === 'Stabs') App.Chord.play({root: (App.Chord.settings.key + semis(t.deg, t.acc)) % 12, quals: [...(t.type ? [t.type] : []), ...(t.ext || [])].filter(q => QT.includes(q) || EX.includes(q)), oct: clamp(App.Chord.settings.oct + o.oct + t.oct, 1, 7), vel: 100}, 0, l * stepMs * 0.9, {notes: null}, snd);
+        else App.Chord.note(midiOf(t, cat, o.oct), t.acc2 ? 118 : 96, 0, l * stepMs * 0.9, snd);
       }, i * stepMs));
     });
   }
@@ -211,6 +212,7 @@
           h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reNotes(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new notes'; hear(cur, O.cat, O); showSel() }}, '🎲 Notes'),
           h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reRhythm(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new rhythm'; hear(cur, O.cat, O); showSel() }}, '🎲 Rhythm'),
           h('button', {onclick: () => cur && hear(cur, O.cat, O)}, '▶')),
+        soundRow(),
         h('div', {class: 'lbl'}, 'Octave'), seg([[-2, '−2'], [-1, '−1'], [0, '0'], [1, '+1'], [2, '+2']], () => O.oct, v => { O.oct = v }),
         h('div', {class: 'lbl'}, 'Where it goes'),
         seg([['free', 'Free (any note)'], ['pads', '9 pads (chops)']], () => O.target, v => { O.target = v }),
@@ -238,6 +240,17 @@
     }
     App.Seq.save(); App.Seq.redraw();
   }
+  /** EP / Synth / Both for the sequencer's notes (Mel + Chd), plus the synth patch: used by the library, Gen */
+  function soundRow() {
+    const Sy = App.Synth; if (!Sy) return '';
+    const v = !Sy.seqSynth ? 'ep' : Sy.seqEP ? 'both' : 'synth';
+    const seg = h('div', {class: 'seg'}, ...[['ep', 'K.O. II'], ['synth', '🎹 Synth'], ['both', 'Both']].map(([k, t]) => h('button', {'aria-pressed': String(v === k), onclick: e => {
+      Sy.seqSynth = k !== 'ep'; if (k !== 'ep') Sy.seqEP = k === 'both';
+      for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)); pat.hidden = k === 'ep' }}, t)));
+    const pat = h('select', {'aria-label': 'Synth sound', hidden: v === 'ep'}, ...Sy.names().filter(p => p.kind !== 'drum').map(p => h('option', {value: p.name, selected: Sy.patch?.name === p.name}, '🎹 ' + p.name)));
+    pat.onchange = () => Sy.usePreset(pat.value);
+    return h('div', {}, h('div', {class: 'lbl'}, 'Notes play on'), seg, pat);
+  }
   const stopHear = () => { hearT.forEach(clearTimeout); hearT = []; App.NowPlaying?.clear('phrase'); App.allOff?.() };
-  App.StepLib = {open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear};
+  App.StepLib = {soundRow, open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear};
 })();

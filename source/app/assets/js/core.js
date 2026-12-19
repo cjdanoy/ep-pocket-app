@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.25.0';
+  const VERSION = '2.26.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -59,6 +59,9 @@ window.App = (() => {
   };
 
   /* ---------- tabs ---------- */
+  /* Eepy Pal 3: the same app built for big phone screens (its own install); the R1 build answers 'r1' */
+  const BIG = (() => { try { return window.EPNative?.variant?.() === 'big' } catch { return false } })();
+  if (BIG) document.documentElement.classList.add('big');
   const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', link: 'Link', ko: 'KO II', more: 'CONF'};
   const NAV = {play: 'Play', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', link: 'Link', ko: 'KO II', more: 'CONF'};   // Chords + Pads share one Play tab
   const navKey = t => t === 'chords' || t === 'pads' ? 'play' : t;
@@ -66,10 +69,13 @@ window.App = (() => {
   const wheels = {}, shows = {};
   function show(t) {
     if (t === 'play') t = store.get('playView', 'chords');
+    // Eepy Pal 3 (big screens): "Both" shows Chords and Pads together on the Play tab
+    const both = t === 'both' && BIG; if (t === 'both') t = BIG ? 'chords' : 'chords';
     if (!TABS[t]) return;
-    if (t === 'chords' || t === 'pads') { store.set('playView', t); for (const b of document.querySelectorAll('.playsw button')) b.setAttribute('aria-pressed', b.dataset.p === t) }
+    if (t === 'chords' || t === 'pads') { const v = both ? 'both' : t; store.set('playView', v); for (const b of document.querySelectorAll('.playsw button')) b.setAttribute('aria-pressed', b.dataset.p === v) }
     allOff(); tab = t; store.set('tab', t);
-    for (const k in TABS) $('t-' + k).hidden = k !== t;
+    for (const k in TABS) $('t-' + k).hidden = k !== t && !(both && k === 'pads');
+    document.body.classList.toggle('both', both);
     for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === navKey(t));
     shows[t]?.();
   }
@@ -481,7 +487,7 @@ window.App = (() => {
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
     $('nav').innerHTML = Object.entries(NAV).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
-    for (const id of ['t-chords', 't-pads']) $(id).prepend(h('div', {class: 'seg playsw'}, h('button', {'data-p': 'chords', onclick: () => show('chords')}, 'Chords'), h('button', {'data-p': 'pads', onclick: () => show('pads')}, 'Pads')));
+    for (const id of ['t-chords', 't-pads']) $(id).prepend(h('div', {class: 'seg playsw'}, h('button', {'data-p': 'chords', onclick: () => show('chords')}, 'Chords'), h('button', {'data-p': 'pads', onclick: () => show('pads')}, 'Pads'), BIG ? h('button', {'data-p': 'both', onclick: () => show('both')}, 'Both') : ''));
     $('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.t) };
     $('conn').onclick = connect;
     $('out').onchange = e => { allOff(); out = access?.outputs.get(e.target.value) || null; refresh() };

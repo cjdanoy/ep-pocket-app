@@ -16,7 +16,7 @@
   const S = Object.assign({
     key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
-    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, holdSame: 'replay', arpFollow: true, wheel: 'inv',
+    arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, arpTilt: 'off', arpTiltAxis: 'fb', arpTiltAmt: 0.6, holdSame: 'replay', arpFollow: true, wheel: 'inv',
     mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
   }, store.get('chords', {}));
   const save = () => store.set('chords', S);
@@ -182,6 +182,11 @@
     oct: (tk.match(/\^/g) || []).length - (tk.match(/v/g) || []).length, acc: tk.includes('!')
   }));
   let arpNotes = null, arpBase = null, arpVel = 100, arpUser = '';
+  /* tilt → arp: live offsets on top of the arp settings (never saved), limited by "how far" */
+  const AT = {rate: 0, gate: 0, swing: 0, oct: 0, vel: 0, pat: null};
+  const ARATES = [24, 12, 8, 6, 4, 3], ARN = {24: '1/4', 12: '1/8', 8: '1/8T', 6: '1/16', 4: '1/16T', 3: '1/32'};
+  const effRate = () => { if (!AT.rate) return S.arpRate; const i = ARATES.indexOf(+S.arpRate); return ARATES[clamp((i < 0 ? 3 : i) + AT.rate, 0, ARATES.length - 1)] };
+  const effPat = () => AT.pat || S.arpPat;
   function startArp(notes, vel) {
     const n = [];
     for (let o = 0; o < S.arpOct; o++) for (const x of notes) n.push(x + 12 * o);
@@ -191,22 +196,25 @@
   function stopArp() { arpNotes = null; Clock.wantTicks('arp', false) }
   const patOf = () => { const p = ARPS[S.arpPat]; return p && p[1] ? parse(p[1]) : S.arpPat === 'user' && arpUser ? parse(arpUser) : null };
   on('clk', t => {
-    if (!arpNotes || t.n % S.arpRate) return;
-    const step = Math.floor(t.n / S.arpRate), L = arpNotes, k = L.length, len = t.ms * S.arpRate;
-    const swing = step % 2 ? S.arpSwing * len * 0.5 : 0, at = t.delay + swing;
-    const pat = patOf();
+    const R = effRate();
+    if (!arpNotes || t.n % R) return;
+    const step = Math.floor(t.n / R), len = t.ms * R;
+    let L = arpNotes; if (AT.oct > 0) { L = L.slice(); for (let o = 1; o <= AT.oct; o++) for (const x of arpBase) { const y = x + 12 * (S.arpOct - 1 + o); if (y <= 127) L.push(y) } }
+    const k = L.length, gate = clamp(S.arpGate + AT.gate, 0.05, 1), vv = clamp(arpVel + AT.vel, 1, 127);
+    const swing = step % 2 ? clamp(S.arpSwing + AT.swing, 0, 0.6) * len * 0.5 : 0, at = t.delay + swing;
+    const P = effPat(), pat = AT.pat ? (ARPS[P]?.[1] ? parse(ARPS[P][1]) : null) : patOf();
     if (!pat) {                                               // classic modes, also locked to the grid
       let i;
-      if (S.arpPat === 'down') i = k - 1 - (step % k);
-      else if (S.arpPat === 'random') i = Math.floor(Math.random() * k);
-      else if (S.arpPat === 'updown' && k > 1) { const p = step % (2 * k - 2); i = p < k ? p : 2 * k - 2 - p }
+      if (P === 'down') i = k - 1 - (step % k);
+      else if (P === 'random') i = Math.floor(Math.random() * k);
+      else if (P === 'updown' && k > 1) { const p = step % (2 * k - 2); i = p < k ? p : 2 * k - 2 - p }
       else i = step % k;
-      out.hit(L[i], arpVel, at, len * S.arpGate); return;
+      out.hit(L[i], vv, at, len * gate); return;
     }
     const pos = step % pat.length, s = pat[pos];
     if (s.rest || s.tie) return;
     let hold = 1; for (let j = 1; j < pat.length && pat[(pos + j) % pat.length].tie; j++) hold++;
-    const vel = Math.min(127, s.acc ? arpVel + 25 : arpVel), dur = len * (hold - 1 + S.arpGate);
+    const vel = Math.min(127, s.acc ? vv + 25 : vv), dur = len * (hold - 1 + gate);
     if (s.chord) { for (const n of arpBase) out.hit(n, vel, at, dur); return }
     const note = L[((s.i % k) + k) % k] + 12 * (Math.floor(s.i / k) + s.oct);
     if (note >= 0 && note <= 127) out.hit(note, vel, at, dur);
@@ -365,7 +373,7 @@
   /* ---------- motion: tilt, compass, shake ---------- */
   let rest = store.get('chords.rest', null), lastO = null, lastSig = '';
   // The next reading becomes "level" (lastO can be minutes old if the gyro was off, and a stored rest is from another session).
-  function calibrate() { rest = null; lastSig = ''; App.toast(oriSrc ? 'Level set. Tilt away from here.' : 'Hold it level: the first tilt reading sets level', 1500) }
+  function calibrate() { rest = null; lastSig = ''; motion.shown = ''; App.toast(oriSrc ? 'Level set. Tilt away from here.' : 'Hold it level: the first tilt reading sets level', 1500) }
   function motion(o) {
     lastO = o;
     if (!rest) { rest = {...o}; store.set('chords.rest', rest) }
@@ -391,24 +399,42 @@
       motionQ.delete('6'); motionQ.delete('7'); motionQ.delete('M7'); motionQ.delete('9');
       if (yaw > 50) motionQ.add('9'); else if (yaw > 20) motionQ.add('7'); else if (yaw < -50) motionQ.add('6'); else if (yaw < -20) motionQ.add('M7');
     }
+    if (S.arpTilt !== 'off') {
+      const v = clamp((S.arpTiltAxis === 'lr' ? dg : -db) / 35, -1, 1) * S.arpTiltAmt;      // −1..1, scaled by "how far"
+      AT.rate = AT.gate = AT.swing = AT.oct = AT.vel = 0; AT.pat = null;
+      const T = S.arpTilt;
+      if (T === 'rate') AT.rate = Math.round(v * 3);
+      else if (T === 'gate') AT.gate = v * 0.55;
+      else if (T === 'swing') AT.swing = Math.max(0, v) * 0.6;
+      else if (T === 'oct') AT.oct = Math.max(0, Math.round(v * 2));
+      else if (T === 'vel') AT.vel = Math.round(v * 50);
+      else if (T === 'pat') { const L = ['down', 'updown', 'up', 'random']; AT.pat = L[clamp(Math.floor((v + 1) / 2 * L.length), 0, L.length - 1)] }
+      else if (T === 'filter' && App.out) { const c = clamp(Math.round(64 + v * 63), 0, 127); if (c !== motion.afx) { motion.afx = c; App.cc(12, c, S.ch) } }
+      const lab = T === 'rate' ? ARN[effRate()] : T === 'gate' ? 'gate ' + Math.round(clamp(S.arpGate + AT.gate, 0.05, 1) * 100) + '%' : T === 'swing' ? 'swing ' + Math.round(clamp(S.arpSwing + AT.swing, 0, 0.6) * 100) + '%'
+        : T === 'oct' ? '+' + AT.oct + ' oct' : T === 'vel' ? 'vel ' + (AT.vel > 0 ? '+' : '') + AT.vel : T === 'pat' ? AT.pat : 'filter ' + (motion.afx ?? 64);
+      tags.push('arp ' + lab);
+    }
     if (twistQ.ext) tags.push('twist ' + twistQ.ext);
     if (motionQ.size) tags.push([...motionQ].join('+'));
     if (motionX.inv) tags.push('inv ' + motionX.inv);
     if (motionX.spread) tags.push('spread ' + motionX.spread);
     if (motionX.vel) tags.push('vel ' + (motionX.vel > 0 ? '+' : '') + motionX.vel);
     if (tr) tags.push('key +' + tr);
-    const sig = tags.join(' · ') + '|' + tr;
-    if (sig === lastSig) return;
+    const shown = tags.join(' · ') + '|' + tr, sig = tags.filter(t => !t.startsWith('arp ')).join(' · ') + '|' + tr;
+    if (shown === motion.shown) return;
+    motion.shown = shown;
+    $('cMotion').textContent = tags.length ? '↻ ' + tags.join(' · ') : (anyMotion() ? 'Motion on: level' : '');
+    if (sig === lastSig) return;                       // only the arp changed: it follows live, the chord isn't re-struck
     lastSig = sig;
     const trChanged = tr !== transpose; transpose = tr;
     $('cMotion').textContent = tags.length ? '↻ ' + tags.join(' · ') : (anyMotion() ? 'Motion on: level' : '');
     markKeys();
     if (S.trigger === 'auto' && (!trChanged || cur)) retrigger();
   }
-  const anyMotion = () => S.mLR !== 'off' || S.mFB !== 'off' || S.mCompass !== 'off' || S.shake !== 'off' || S.mTwist !== 'off';
+  const anyMotion = () => S.mLR !== 'off' || S.mFB !== 'off' || S.mCompass !== 'off' || S.shake !== 'off' || S.mTwist !== 'off' || S.arpTilt !== 'off';
   let lastMo = 0;
   function onOri(e) {
-    if (!anyMotion() || App.tab !== 'chords') return;
+    if (!anyMotion() || (App.tab !== 'chords' && !(S.arpTilt !== 'off' && arpNotes))) return;     // tilt → arp keeps working on other screens while the arp runs
     const t = performance.now(); if (t - lastMo < 30) return; lastMo = t;
     motion({b: e.beta || 0, g: e.gamma || 0, a: e.alpha});
   }
@@ -519,6 +545,11 @@
       sel('Pattern', 'arpPat', Object.fromEntries(Object.entries(ARPS).map(([k, v]) => [k, v[0]])), drawSteps),
       h('div', {id: 'arpSteps', class: 'arpsteps'}),
       h('div', {class: 'row'}, arpRng('Gate', 'arpGate', 0.1, 1, 0.05, v => Math.round(v * 100) + '%'), arpRng('Swing', 'arpSwing', 0, 0.6, 0.02, v => Math.round(v * 100) + '%')),
+      h('h3', {}, 'Tilt → arp'),
+      sel('Tilting changes', 'arpTilt', {off: 'Nothing', rate: 'Speed (1/4 … 1/32)', gate: 'Gate (short ↔ long)', swing: 'Swing', oct: 'Octave range (+1, +2)', pat: 'Direction (down · up-down · up · random)', vel: 'Velocity', filter: 'EP filter (CC 12)'}, () => { calibrate(); if (S.arpTilt === 'off') { Object.assign(AT, {rate: 0, gate: 0, swing: 0, oct: 0, vel: 0, pat: null}) } }),
+      h('div', {class: 'row'}, sel('Tilt', 'arpTiltAxis', {fb: 'Forward / back', lr: 'Left / right'}, calibrate), arpRng('How far', 'arpTiltAmt', 0.1, 1, 0.05, v => Math.round(v * 100) + '%')),
+      h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here')),
+      h('p', {class: 'lbl'}, 'Hold the R1 level and tap "Set level here"; tilting away from that changes the arp live, inside the range you set. The saved arp settings above don\'t change.'),
       h('p', {class: 'lbl'}, 'The arp is locked to the clock: it lines up with the bar the EP or Link is playing, and holding a chord never starts or stops the EP.'),
       h('h3', {}, 'Motion (more options)'),
       sel('Tilt left / right', 'mLR', {off: 'Off', ext: 'Extensions (7, 9 · M7, 6)', quality: 'Chord quality', inv: 'Inversion', spread: 'Spread'}, calibrate),

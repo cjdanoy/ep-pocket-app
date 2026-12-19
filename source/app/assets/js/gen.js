@@ -276,6 +276,7 @@
       h('div', {class: 'lbl gencap'}, cur ? cur.style + ' · ' + cur.bars + ' bars · ' + cur.key + ' ' + cur.scale + ' · ' + cur.notes.filter(x => x.s != null).length + ' notes' : 'Learned from ' + Object.values(C).reduce((a, x) => a + x.length, 0) + ' real melodies and licks.'),
       h('div', {class: 'row'}, h('button', {onclick: () => playing ? (stopHear(), drawUI()) : hear()}, playing ? '■ Stop' : '▶ Hear'), h('button', {class: 'on', onclick: use}, '⬇ Use it')),
       hist.length > 1 ? h('div', {class: 'seg genhist'}, ...hist.map((x, i) => h('button', {'aria-pressed': String(x === cur), onclick: () => { cur = x; drawUI(); hear() }}, '#' + (hist.length - i)))) : '',
+      App.StepLib.soundRow(),
       h('label', {}, 'Style ', st),
       h('div', {class: 'row'}, key, sc),
       h('div', {class: 'lbl'}, 'Length'), seg('bars', [[4, '4 bars'], [8, '8'], [16, '16'], [32, '32']]),

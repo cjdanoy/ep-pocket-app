@@ -1021,6 +1021,8 @@ public class MainActivity extends Activity {
       if (on) screen.start(); else screen.stop();
       return screenInfo();
     }
+    /** 'big' in Eepy Pal 3 (the phone build, its own package), 'r1' in the R1 build */
+    @JavascriptInterface public String variant() { return getPackageName().endsWith("eepypal3") ? "big" : "r1"; }
     @JavascriptInterface public String screenInfo() {
       try {
         String ip = Share.localIp();

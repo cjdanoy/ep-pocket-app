@@ -7,8 +7,12 @@
   const Lib = App.Lib, N = App.native;
   // EP pad layout (top-left → bottom-right) and what goes where: kicks bottom-left like a drum pad
   const PADS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'ENT'];
-  const PLAN = [['hat', 'Hat'], ['ohat', 'Open hat'], ['perc', 'Perc'], ['snare', 'Snare'], ['snare', 'Snare 2'], ['perc', 'Perc 2'],
+  const MIXED = [['hat', 'Hat'], ['ohat', 'Open hat'], ['perc', 'Perc'], ['snare', 'Snare'], ['snare', 'Snare 2'], ['perc', 'Perc 2'],
     ['kick', 'Kick'], ['kick', 'Kick 2'], ['bass', 'Bass'], ['stab', 'Stab'], ['stab', 'Stab 2'], ['vox', 'Vox']];
+  // drums only (from a record's drum stem): every pad a drum hit sampled from the record
+  const DRUMS = [['hat', 'Hat'], ['ohat', 'Open hat'], ['hat', 'Hat 2'], ['snare', 'Snare'], ['snare', 'Snare 2'], ['perc', 'Clap/perc'],
+    ['kick', 'Kick'], ['kick', 'Kick 2'], ['kick', 'Kick 3'], ['perc', 'Perc'], ['snare', 'Snare 3'], ['ohat', 'Open hat 2']];
+  let PLAN = MIXED, MODE = 'mixed';
   const MAXLEN = {kick: 0.6, snare: 0.5, hat: 0.18, ohat: 0.8, perc: 0.45, bass: 0.8, stab: 1.0, vox: 1.0};
   const K = {cands: {}, pick: [], rate: 48000, name: 'Forge', busy: false};
 
@@ -105,18 +109,22 @@
       ...clips.map(c => h('option', {value: 'c:' + c.name}, '🎞 ' + c.name.replace(/\.wav$/i, ''))),
       ...sounds.map(s => h('option', {value: 's:' + s.id}, '♪ ' + s.name + ' · ' + s.dur.toFixed(1) + 's')));
     const useStems = h('input', {type: 'checkbox'}); useStems.checked = !!(st.lib && st.model) && store.get('kf.stems', true);
+    let mode = store.get('kf.mode', 'mixed');
+    const modeSeg = h('div', {class: 'seg'}, ...[['mixed', 'Full kit (drums, bass, stabs, vox)'], ['drums', 'Drums only']].map(([v, t]) => h('button', {'aria-pressed': String(mode === v), onclick: e => { mode = v; store.set('kf.mode', v); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)) }}, t)));
     App.sheet(b => b.append(h('h3', {}, '🔨 Kit Forge'),
       h('p', {class: 'lbl'}, 'Turns a record or loop into a 12-pad kit: kicks, snares, hats, percussion, a bass hit, stabs and a vocal chop, then puts it on your EP\'s pads.'),
-      src,
+      src, modeSeg,
       h('label', {class: 'chk'}, useStems, st.lib && st.model ? ' Split into stems first (cleaner drums, real bass/stab/vox; takes a few minutes)' : ' Stem split (download the stem model in Sounds → Clips first)'),
-      h('div', {class: 'row'}, h('button', {onclick: () => { if (!src.value) return App.toast('Pick something first'); store.set('kf.stems', useStems.checked); start(src.value, useStems.checked && st.lib && st.model) }}, 'Forge'))));
+      h('div', {class: 'row'}, h('button', {onclick: () => { if (!src.value) return App.toast('Pick something first'); store.set('kf.stems', useStems.checked); start(src.value, useStems.checked && st.lib && st.model, mode) }}, 'Forge'))));
   }
   async function toFloat(ab) { const L = ab.getChannelData(0), R = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L, m = new Float32Array(ab.length); for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2; return m }
-  async function start(v, stems) {
+  async function start(v, stems, mode = 'mixed') {
     if (K.busy) return; K.busy = true;
+    MODE = mode; PLAN = mode === 'drums' ? DRUMS : MIXED;
     try {
       let clip = null, ab;
-      if (v.startsWith('c:')) { clip = v.slice(2); K.name = clip.replace(/\.wav$/i, '').slice(0, 10) }
+      if (typeof v === 'object') { ab = v.ab; K.name = (v.name || 'Dig').slice(0, 10) }
+      else if (v.startsWith('c:')) { clip = v.slice(2); K.name = clip.replace(/\.wav$/i, '').slice(0, 10) }
       else { const id = +v.slice(2); ab = await Lib.buffer(id); K.name = (Lib.name(id) || 'Forge').slice(0, 10) }
       if (stems) {
         if (!clip) { App.toast('Preparing for the stem split…', 1200); clip = await App.Clips.fromBuffer(ab, K.name + '-forge') }
@@ -124,7 +132,7 @@
           try {
             if (!e.ok) { K.busy = false; return App.toast(e.error === 'cancelled' ? 'Split cancelled' : e.error, 4000) }
             const S = {}, names = e.files.map(f => f.split('/').pop());
-            for (const k of ['drums', 'bass', 'vocals', 'other']) { const f = names.find(n => n.endsWith('-' + k + '.wav')); if (f) { const b = await App.Clips.decode(f); K.rate = b.sampleRate; S[k] = await toFloat(b) } }
+            for (const k of MODE === 'drums' ? ['drums'] : ['drums', 'bass', 'vocals', 'other']) { const f = names.find(n => n.endsWith('-' + k + '.wav')); if (f) { const b = await App.Clips.decode(f); K.rate = b.sampleRate; S[k] = await toFloat(b) } }
             await finish(S);
           } catch (x) { K.busy = false; App.toast("Kit Forge: " + (x.message || x), 4000) }
         });
@@ -213,7 +221,9 @@
     });
     await V.writeProject(p, V.rebuild(tar, changes));
   }
-  App.KitForge = {open, get _state() { return K }};
+  /** Dig: a record (or a stretch of it) → its drum stem → each kick, snare and hat sampled onto 12 pads */
+  function fromBuffer(ab, name, o = {}) { const st = App.Clips?.stemInfo?.() || {}; start({ab, name}, o.stems !== false && !!(st.lib && st.model), o.mode || 'drums') }
+  App.KitForge = {open, fromBuffer, get _state() { return K }};
   // entry points: KO II tab button and Saved
   setTimeout(() => {
     const row = $('kUp')?.parentNode; if (row) row.append(h('button', {class: 'nf', onclick: open}, '🔨 Kit Forge'));

@@ -153,6 +153,12 @@
       h('div', {class: 'row'}, playBtn,
         h('button', {onclick: presetSheet}, pName || 'Presets'),
         h('button', {class: 'nf' + (S.enabled ? ' on' : ''), onclick: () => { S.enabled = !S.enabled; save(); draw() }}, S.enabled ? 'On' : 'Off')),
+      (() => {                                         // drums: the K.O. II, or a built-in synth kit (build your own in Synth → Play along with SEQ)
+        const Sy = App.Synth; if (!Sy) return '';
+        const kit = h('select', {'aria-label': 'Built-in kit', hidden: !Sy.seqDrums}, ...Object.keys(Sy.allKits()).map(k => h('option', {value: k, selected: Sy.kit === k}, k)));
+        kit.onchange = () => { Sy.kit = kit.value; [3, 7, 9].forEach((o, n) => setTimeout(() => Sy.drumPad(o, 110, 0, 200), n * 150)) };
+        return h('div', {class: 'row ekit'}, h('div', {class: 'seg'}, ...[[false, 'K.O. II'], [true, '🥁 Synth kit']].map(([v, t]) => h('button', {'aria-pressed': String(!!Sy.seqDrums === v), onclick: () => { Sy.seqDrums = v; draw() }}, t))), kit, Sy.seqDrums ? h('button', {class: 'nf', onclick: () => Sy.kitEditor()}, '✎') : '');
+      })(),
       h('div', {id: 'eLanes'}, S.lanes.map(laneRow)),
       l ? h('div', {class: 'eparams'}, PARAMS.map(([k, name]) => h('button', {class: 'ep' + (S.param === k ? ' on' : ''), 'data-k': k},
         h('small', {}, name), h('b', {}, fmtParam(k, l))))) : '',
