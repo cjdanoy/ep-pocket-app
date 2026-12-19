@@ -827,6 +827,49 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String shareStart() { String r = share.start(); if (share.running()) { String ip = Share.localIp(); if (ip != null) linkServer.start(ip); } return r; }
     @JavascriptInterface public void shareStop() { share.stop(); linkServer.stop(); }
     @JavascriptInterface public String audioRoute() { return SpeakerCopy.route(MainActivity.this); }
+    /** Everything about where sound goes, for fixing USB audio to the K.O. II. Also probes: plays a moment of silence each
+     *  way an app can open an output and records where Android really put it. */
+    @JavascriptInterface public String audioReport() {
+      StringBuilder r = new StringBuilder();
+      android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+      r.append("Android ").append(android.os.Build.VERSION.RELEASE).append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(") · ").append(android.os.Build.MODEL).append('\n');
+      r.append("mode ").append(am.getMode()).append(" · music active ").append(am.isMusicActive()).append(" · music vol ").append(am.getStreamVolume(3)).append('/').append(am.getStreamMaxVolume(3))
+       .append(" · system vol ").append(am.getStreamVolume(1)).append('/').append(am.getStreamMaxVolume(1)).append('\n');
+      r.append("OUTPUTS:\n");
+      for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
+        r.append("  #").append(d.getId()).append(" type ").append(d.getType()).append(' ').append(d.getProductName()).append(" rates ").append(java.util.Arrays.toString(d.getSampleRates())).append(" ch ").append(java.util.Arrays.toString(d.getChannelCounts())).append('\n');
+      r.append("INPUTS:\n");
+      for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS))
+        r.append("  #").append(d.getId()).append(" type ").append(d.getType()).append(' ').append(d.getProductName()).append('\n');
+      int[] mr = SpeakerCopy.mediaRoute(MainActivity.this);
+      r.append("media is routed to types: ").append(mr == null ? "unknown" : java.util.Arrays.toString(mr)).append(" · usbMissed ").append(SpeakerCopy.usbMissed(MainActivity.this)).append('\n');
+      r.append("capture permission: ").append(ClipService.projection != null).append(" · usb copy running: ").append(usbCopy.running()).append(" (").append(usbCopy.route).append(") · speaker copy: ").append(speakerCopy.running()).append('\n');
+      r.append("last route: ").append(Route.last).append('\n');
+      try {
+        for (android.media.AudioPlaybackConfiguration c : am.getActivePlaybackConfigurations()) {
+          Object dev = null; try { dev = c.getClass().getMethod("getAudioDeviceInfo").invoke(c); } catch (Throwable ignored) { }
+          r.append("  playing: usage ").append(c.getAudioAttributes().getUsage()).append(" → ").append(dev == null ? "?" : Route.kind((android.media.AudioDeviceInfo) dev)).append('\n');
+        }
+      } catch (Throwable ignored) { }
+      android.media.AudioDeviceInfo usb = SpeakerCopy.usbOut(MainActivity.this);
+      r.append("PROBE (where Android puts a stream):\n");
+      int[][] ways = {{android.media.AudioAttributes.USAGE_MEDIA, 0}, {android.media.AudioAttributes.USAGE_MEDIA, 1}, {android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION, 1},
+          {android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT, 1}, {android.media.AudioAttributes.USAGE_GAME, 1}, {android.media.AudioAttributes.USAGE_ALARM, 1}};
+      for (int[] w : ways) {
+        try {
+          android.media.AudioTrack t = new android.media.AudioTrack.Builder()
+              .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(w[0]).build())
+              .setAudioFormat(new android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(48000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build())
+              .setBufferSizeInBytes(19200).setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
+          if (w[1] == 1 && usb != null) t.setPreferredDevice(usb);
+          t.play(); short[] z = new short[1920]; android.media.AudioDeviceInfo got = null;
+          for (int i = 0; i < 10; i++) { t.write(z, 0, z.length, android.media.AudioTrack.WRITE_NON_BLOCKING); Thread.sleep(25); android.media.AudioDeviceInfo g = t.getRoutedDevice(); if (g != null) got = g; }
+          r.append("  usage ").append(w[0]).append(w[1] == 1 ? " pinned to USB" : " unpinned").append(" → ").append(Route.kind(got)).append('\n');
+          t.stop(); t.release();
+        } catch (Throwable e) { r.append("  usage ").append(w[0]).append(" failed: ").append(e.getMessage()).append('\n'); }
+      }
+      return r.toString();
+    }
     @JavascriptInterface public boolean speakerCopyOn() { return speakerCopy.running(); }
     @JavascriptInterface public String speakerCopy(boolean on) {
       if (!on) { new Thread(speakerCopy::stop).start(); prefs.edit().putBoolean("spkCopy", false).apply(); return "off"; }

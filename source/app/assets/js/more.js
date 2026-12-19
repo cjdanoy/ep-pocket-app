@@ -164,9 +164,20 @@
       h('p', {class: 'lbl'}, r === 'missed' ? 'The K.O. II is plugged in, but Android is keeping the sound on the R1. EP Pocket sends it to the EP directly (it needs the one-time capture permission).' : r === 'usb' ? 'Right now EP Pocket\'s sound goes into the K.O. II over USB (that\'s what it samples), so the R1 speaker is quiet.'
         : r === 'bluetooth' ? 'Right now EP Pocket\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now EP Pocket\'s sound goes to headphones.' : 'Right now EP Pocket\'s sound comes out of the R1 speaker.'),
       h('p', {class: 'lbl', id: 'routeInfo'}),
+      h('button', {onclick: () => report()}, '🔎 Audio report (where sound goes)'),
       h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = copy || store.get('spkCopyWanted', false); c.onchange = () => App.Route.speaker(c.checked); return c })(), ' Also play it on the R1 speaker'),
       h('p', {class: 'lbl'}, 'To sample it on the EP: pick the USB input when you sample (usb mono or usb stereo). The copy on the R1 speaker needs the one-time capture permission (the same one Clip grab uses).'));
   }
+  async function report() {
+    if (!N?.audioReport) return App.toast('Works in the R1 app');
+    App.toast('Checking where sound goes… (2 s)', 1800);
+    await new Promise(r => setTimeout(r, 50));
+    const txt = 'EP Pocket v' + App.VERSION + '\n' + N.audioReport();
+    App.sheet(b => b.append(h('h3', {}, 'Audio report'), h('p', {class: 'lbl'}, 'Copy this and paste it to Claude.'),
+      h('textarea', {style: 'width:100%;height:300px;font:10px ui-monospace,monospace', readonly: true}, txt),
+      h('div', {class: 'row'}, h('button', {onclick: async () => { try { await navigator.clipboard.writeText(txt); App.toast('Copied') } catch { const ta = document.querySelector('#sheet textarea'); ta.select(); document.execCommand('copy'); App.toast('Copied') } }}, 'Copy'), h('button', {onclick: () => App.closeSheet()}, 'Done'))));
+  }
+  App.audioReport = report;
   App.Route = {
     speaker(on) { store.set('spkCopyWanted', on); const r = N?.speakerCopy?.(on); if (r === 'asking') App.toast('Allow capture once, and the R1 speaker copy starts', 2500); else if (r && r !== 'ok' && r !== 'off') App.toast(r, 2500); setTimeout(drawRoute, 500) },
     draw: drawRoute
