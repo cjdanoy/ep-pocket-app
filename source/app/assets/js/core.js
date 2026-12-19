@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.16.0';
+  const VERSION = '2.17.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -32,7 +32,7 @@ window.App = (() => {
   const backs = [];
   /* one play/pause for everything: the sequencer (and the EP with it), or the DAW when it's open */
   function transport() {
-    const daw = App.DAW, dawOpen = $('snDaw') && !$('snDaw').hidden && tab === 'sounds';
+    const daw = App.DAW, dawOpen = tab === 'link';
     if (App.Seq?.playing || daw?.playing) { if (App.Seq?.playing) App.Seq.play(); if (daw?.playing) daw.stop() }
     else if (dawOpen) daw.play(); else App.Seq?.play();
     setTimeout(drawPP, 60);
@@ -42,19 +42,23 @@ window.App = (() => {
     if (closeSheet()) return;
     if (store.get('sideTap', 'back') === 'play') return transport();          // CONF: side button = play / pause
     while (backs.length) { const f = backs.pop(); if (f()) return }
-    if (tab !== 'chords') return show('chords');
+    if (navKey(tab) !== 'play') return show('play');
     N?.minimize?.();
   };
 
   /* ---------- tabs ---------- */
-  const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', ko: 'KO II', more: 'CONF'};
+  const TABS = {chords: 'Chords', pads: 'Pads', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', link: 'Link', ko: 'KO II', more: 'CONF'};
+  const NAV = {play: 'Play', seq: 'Seq', synth: 'Synth', sounds: 'Sounds', link: 'Link', ko: 'KO II', more: 'CONF'};   // Chords + Pads share one Play tab
+  const navKey = t => t === 'chords' || t === 'pads' ? 'play' : t;
   let tab = 'chords';
   const wheels = {}, shows = {};
   function show(t) {
+    if (t === 'play') t = store.get('playView', 'chords');
     if (!TABS[t]) return;
+    if (t === 'chords' || t === 'pads') { store.set('playView', t); for (const b of document.querySelectorAll('.playsw button')) b.setAttribute('aria-pressed', b.dataset.p === t) }
     allOff(); tab = t; store.set('tab', t);
     for (const k in TABS) $('t-' + k).hidden = k !== t;
-    for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === t);
+    for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === navKey(t));
     shows[t]?.();
   }
   window.__wheel = d => {
@@ -127,9 +131,9 @@ window.App = (() => {
   let navT = 0;
   function navTab(d) {
     const now = performance.now(); if (now - navT < 120) return; navT = now;
-    const ks = Object.keys(TABS), i = ks.indexOf(tab);
+    const ks = Object.keys(NAV), i = ks.indexOf(navKey(tab));
     show(ks[(i + (d > 0 ? 1 : -1) + ks.length) % ks.length]);
-    const b = $('nav').querySelector('[data-t="' + tab + '"]');            // quiet cue: the tab blinks, no pop-up
+    const b = $('nav').querySelector('[data-t="' + navKey(tab) + '"]');            // quiet cue: the tab blinks, no pop-up
     if (b) { b.classList.remove('blink'); void b.offsetWidth; b.classList.add('blink') }
   }
   /* ---------- the side button: press and hold each do whatever you pick in More ---------- */
@@ -398,7 +402,7 @@ window.App = (() => {
       if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
       else if (k === 'class') e.className = v;
       else if (k === 'html') e.innerHTML = v;
-      else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+      else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v === true ? (k.startsWith('aria-') ? 'true' : '') : v);
     }
     for (const c of kids.flat()) if (c != null && c !== false) e.append(c instanceof Node ? c : String(c));
     return e;
@@ -447,7 +451,8 @@ window.App = (() => {
     if (!store.get('clk214')) { if (Clock.src === 'int') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk214', 1) }   // 2.14: R1 play/stop and tempo drive the EP by default   // 2.11: the wheel switches screens by default
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
-    $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
+    $('nav').innerHTML = Object.entries(NAV).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
+    for (const id of ['t-chords', 't-pads']) $(id).prepend(h('div', {class: 'seg playsw'}, h('button', {'data-p': 'chords', onclick: () => show('chords')}, 'Chords'), h('button', {'data-p': 'pads', onclick: () => show('pads')}, 'Pads')));
     $('nav').onclick = e => { const b = e.target.closest('button'); if (b) show(b.dataset.t) };
     $('conn').onclick = connect;
     $('out').onchange = e => { allOff(); out = access?.outputs.get(e.target.value) || null; refresh() };

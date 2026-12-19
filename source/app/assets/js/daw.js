@@ -9,11 +9,12 @@
   const D = Object.assign({bars: 4, snap: 1, tracks: Array.from({length: NT}, (_, i) => ({name: 'Track ' + (i + 1), vol: 0.8, mute: false, solo: false, clips: []})), loop: true}, store.get('daw', {}));
   while (D.tracks.length < NT) D.tracks.push({name: 'Track ' + (D.tracks.length + 1), vol: 0.8, mute: false, solo: false, clips: []});
   const save = () => store.set('daw', D);
-  let sel = null, pick = null, playing = false, startT = 0, timer = 0, srcs = [], nextLoop = 0, raf = 0, recTrack = -1, recBeat = 0;
+  let sel = null, pick = null, playing = false, startT = 0, timer = 0, srcs = [], nextLoop = 0, raf = 0;
 
-  const pane = h('div', {id: 'snDaw', hidden: true});
-  $('t-sounds').append(pane);
-  $('snView').append(h('button', {'data-v': 'daw'}, 'DAW'));
+  const pane = $('lkDaw') || $('t-link').appendChild(h('div', {id: 'lkDaw'}));
+  const FX0 = {pan: 0, mono: false, lo: 0, mid: 0, hi: 0, comp: 0, sat: 0, dly: 0, dlyTime: 0.375, dlyFb: 0.35, rev: 0, revSize: 0.6};
+  for (const t of D.tracks) t.fx = Object.assign({}, FX0, t.fx || {});
+  const recs = new Map();   // track -> beat it started at
 
   const beats = () => D.bars * 4;
   const spb = () => 60 / Clock.bpm;
@@ -32,9 +33,10 @@
       const head = h('div', {class: 'dhead'},
         h('b', {}, t.name),
         h('div', {class: 'dhb'},
-          h('button', {class: t.mute ? 'on' : '', onclick: () => { t.mute = !t.mute; save(); draw(); live() }}, 'M'),
-          h('button', {class: t.solo ? 'on' : '', onclick: () => { t.solo = !t.solo; save(); draw(); live() }}, 'S'),
-          h('button', {class: recTrack === ti ? 'on rec' : '', title: 'Record Link Audio onto this track', onclick: () => recLink(ti)}, '●')));
+          h('button', {class: t.mute ? 'on' : '', onclick: () => { t.mute = !t.mute; save(); sendFx(ti); draw(); live() }}, 'M'),
+          h('button', {class: t.solo ? 'on' : '', onclick: () => { t.solo = !t.solo; save(); D.tracks.forEach((_, i) => sendFx(i)); draw(); live() }}, 'S'),
+          h('button', {class: recs.has(ti) ? 'on rec' : '', title: 'Record this track\'s Link Audio input', onclick: () => recLink(ti)}, '●'),
+          h('button', {class: fxOn(t) ? 'on' : '', title: 'Effects', onclick: () => fxSheet(ti)}, 'FX')));
       const lane = h('div', {class: 'dlane', 'data-t': ti, style: `width:${W}px;background-size:${CELL}px 100%,${CELL * 4}px 100%`});
       lane.onclick = e => {
         if (e.target !== lane) return;
@@ -65,7 +67,7 @@
       : h('p', {class: 'lbl'}, pick != null ? 'Tap a spot on a track to drop the sound there.' : 'Pick a sound, tap the grid to place it, drag clips to move them. Tap a clip for length, copy and delete.');
 
     const vols = h('div', {class: 'dvols'}, ...D.tracks.map((t, i) => {
-      const r = h('input', {type: 'range', min: 0, max: 1, step: 0.01, value: t.vol}); r.oninput = () => { t.vol = +r.value; save(); live() };
+      const r = h('input', {type: 'range', min: 0, max: 1, step: 0.01, value: t.vol}); r.oninput = () => { t.vol = +r.value; save(); sendFx(i); live() };
       return h('label', {}, String(i + 1), r);
     }));
 
@@ -79,10 +81,7 @@
         h('label', {class: 'lbl'}, 'Snap ', sel4('snap', [[1, '1 beat'], [0.5, '1/8'], [0.25, '1/16'], [4, 'bar']])),
         h('span', {class: 'lbl'}, Math.round(Clock.bpm) + ' BPM')),
       pk, h('div', {class: 'dscroll'}, grid), tools, vols,
-      h('details', {}, h('summary', {}, 'Recording Ableton Link Audio here'),
-        h('ol', {}, h('li', {}, 'Sounds → Clips → Link Audio: turn it on and pick the input channel (a track from Live, Move, Note or the LinkEffekt plug-in).'),
-          h('li', {}, 'Come back here and tap ● on a track. It records from where the playhead is and lands on that track, in time.'),
-          h('li', {}, 'Tap ● again to stop. The take also lands in Saved.'))));
+      h('p', {class: 'lbl'}, 'Tracks 1–4 are Link inputs 1–4 above: ● records that input in time, FX works on the live input and on the clips.'));
   }
   function sel4(k, opts, after) {
     const s = h('select', {}, ...opts.map(o => { const [v, t] = Array.isArray(o) ? o : [o, String(o)]; return h('option', {value: v, selected: D[k] === v}, t) }));
@@ -109,13 +108,13 @@
   /* ---------- playback: WebAudio, scheduled a loop ahead, in time with the R1 clock ---------- */
   const audible = t => !t.mute && (!D.tracks.some(x => x.solo) || t.solo);
   async function schedule(at) {
-    const ctx = App.ac();
+    const ctx = App.ac(); chains = new Map();
     for (const t of D.tracks) {
       if (!audible(t)) continue;
       for (const c of t.clips) {
         const b = await Lib.buffer(c.sid); if (!b || !playing) continue;
-        const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = t.vol;
-        s.connect(g).connect(App.bus());
+        const s = ctx.createBufferSource(); s.buffer = b;
+        s.connect(chainFor(ctx, t, App.bus()));
         const when = at + c.start * spb(), dur = Math.min(c.len * spb(), Math.max(0, b.duration - c.off));
         if (dur <= 0 || when + dur < ctx.currentTime) continue;
         const late = Math.max(0, ctx.currentTime - when);
@@ -137,7 +136,7 @@
   function stop() {
     playing = false; clearInterval(timer); cancelAnimationFrame(raf);
     for (const s of srcs) try { s.stop() } catch {}
-    srcs = []; Clock.want('daw', false); if (recTrack >= 0) recLink(recTrack); draw(); App.emit('transport', {on: false});
+    srcs = []; Clock.want('daw', false); for (const ti of [...recs.keys()]) recLink(ti); draw(); App.emit('transport', {on: false});
   }
   function live() { if (!playing) return; for (const s of srcs) try { s.stop() } catch {} srcs = []; const ctx = App.ac(), len = beats() * spb(); const pos = (ctx.currentTime - startT) % len; startT = ctx.currentTime - pos; nextLoop = startT; schedule(startT); nextLoop = D.loop ? startT + len : Infinity }
   function head() {
@@ -146,34 +145,81 @@
   }
   const posBeat = () => playing ? Math.floor((((App.ac().currentTime - startT) % (beats() * spb())) / spb()) / D.snap) * D.snap : 0;
 
-  /* ---------- record Ableton Link Audio onto a track ---------- */
+  /* ---------- record Link Audio inputs onto their tracks (several at once is fine) ---------- */
   async function recLink(ti) {
-    if (recTrack < 0) {
-      if (!N?.linkRecStart) return App.toast('Link Audio works in the R1 app');
-      if (!App.LinkIn?.listening) return App.toast('Turn on Link Audio in Sounds → Clips and pick an input channel first', 3000);
-      if (!N.linkRecStart()) return App.toast('Link recording didn\'t start');
-      recTrack = ti; recBeat = posBeat(); if (!playing) play(); else draw(); App.toast('● Recording Link Audio onto ' + D.tracks[ti].name); return;
+    if (!recs.has(ti)) {
+      if (!N?.linkRecSlot) return App.toast('Link Audio works in the R1 app');
+      if (!App.LinkIn?.slotOn(ti)) return App.toast('Pick a channel for input ' + (ti + 1) + ' first (Link Audio inputs, above)', 3000);
+      if (!N.linkRecSlot(ti)) return App.toast('Recording didn\'t start');
+      recs.set(ti, posBeat()); if (!playing) play(); else draw(); App.toast('● Recording input ' + (ti + 1)); return;
     }
-    const t = recTrack; recTrack = -1; draw();
-    const n = N.linkRecStop(); if (!n) return App.toast('Nothing came in from Link');
+    const beat = recs.get(ti); recs.delete(ti); draw();
+    const n = N.linkRecSlotStop(ti); if (!n) return App.toast('Nothing came in on input ' + (ti + 1));
     try {
       const ab = await App.Clips.decode(n), pcm = await Lib.fromAudioBuffer(ab);
-      const id = await Lib.add({name: 'Link take ' + new Date().toTimeString().slice(0, 5), pcm, src: 'link'});
-      const c = {sid: id, start: recBeat, len: 0, off: 0}; c.len = Math.min(fit(c), beats() - recBeat);
-      D.tracks[t].clips.push(c); sel = c; save(); draw(); live(); App.toast('Link take is on ' + D.tracks[t].name);
-    } catch (e) { App.toast('Couldn\'t open the Link take') }
+      const id = await Lib.add({name: (D.tracks[ti].name || 'Link') + ' take ' + new Date().toTimeString().slice(0, 5), pcm, src: 'link'});
+      const c = {sid: id, start: beat, len: 0, off: 0}; c.len = Math.min(fit(c), beats() - beat);
+      D.tracks[ti].clips.push(c); sel = c; save(); draw(); live(); App.toast('Take is on ' + D.tracks[ti].name);
+    } catch (e) { App.toast('Couldn\'t open the take') }
   }
+
+  /* ---------- effects: the same chain live (native, on the Link input) and on clips (WebAudio, here) ---------- */
+  const fxOn = t => { const f = t.fx; return f.pan || f.mono || f.lo || f.mid || f.hi || f.comp || f.sat || f.dly || f.rev };
+  function sendFx(i) { const t = D.tracks[i]; N?.linkFx?.(i, JSON.stringify(Object.assign({}, t.fx, {vol: t.vol, mute: t.mute, solo: t.solo}))) }
+  let chains = new Map(); const irs = new WeakMap();
+  function ir(ctx, size) {
+    const key = ctx; let m = irs.get(key); if (!m) irs.set(key, m = {});
+    const k = size.toFixed(2); if (m[k]) return m[k];
+    const R = ctx.sampleRate, n = Math.floor(R * (0.6 + size * 2.4)), b = ctx.createBuffer(2, n, R);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.5) }
+    return m[k] = b;
+  }
+  function chainFor(ctx, t, dest) {
+    if (chains.has(t)) return chains.get(t);
+    const f = t.fx, nodes = [];
+    const inp = ctx.createGain(); let x = inp;
+    if (f.mono) { inp.channelCount = 1; inp.channelCountMode = 'explicit' }
+    const add = n => { x.connect(n); x = n };
+    if (f.lo) { const b = ctx.createBiquadFilter(); b.type = 'lowshelf'; b.frequency.value = 200; b.gain.value = f.lo; add(b) }
+    if (f.mid) { const b = ctx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = 1000; b.Q.value = 0.9; b.gain.value = f.mid; add(b) }
+    if (f.hi) { const b = ctx.createBiquadFilter(); b.type = 'highshelf'; b.frequency.value = 5000; b.gain.value = f.hi; add(b) }
+    if (f.comp) { const c = ctx.createDynamicsCompressor(); c.threshold.value = -f.comp * 30; c.ratio.value = 1 + f.comp * 7; c.attack.value = 0.003; c.release.value = 0.12; add(c); const mk = ctx.createGain(); mk.gain.value = 1 + f.comp * 1.2; add(mk) }
+    if (f.sat) { const w = ctx.createWaveShaper(), n = 1024, cv = new Float32Array(n), k = 1 + f.sat * 12; for (let i = 0; i < n; i++) { const v = i / (n - 1) * 2 - 1; cv[i] = Math.tanh(k * v) / Math.tanh(k) } w.curve = cv; w.oversample = '2x'; add(w) }
+    const sum = ctx.createGain(); x.connect(sum);
+    if (f.dly) { const d = ctx.createDelay(2), fb = ctx.createGain(), wet = ctx.createGain(); d.delayTime.value = f.dlyTime; fb.gain.value = f.dlyFb; wet.gain.value = f.dly; x.connect(d); d.connect(fb).connect(d); d.connect(wet).connect(sum) }
+    if (f.rev) { const cv = ctx.createConvolver(), wet = ctx.createGain(); cv.buffer = ir(ctx, f.revSize); wet.gain.value = f.rev * 0.8; x.connect(cv).connect(wet).connect(sum) }
+    let out = sum;
+    if (f.pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = f.pan; out.connect(p); out = p }
+    const g = ctx.createGain(); g.gain.value = t.vol; out.connect(g).connect(dest);
+    chains.set(t, inp); return inp;
+  }
+  function fxSheet(i) {
+    const t = D.tracks[i], f = t.fx;
+    const rows = [['vol', 'Volume', 0, 1, 0.01, v => Math.round(v * 100) + '%', t], ['pan', 'Pan', -1, 1, 0.05, v => v === 0 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100)],
+      ['lo', 'EQ low', -12, 12, 0.5, v => v.toFixed(1) + ' dB'], ['mid', 'EQ mid', -12, 12, 0.5, v => v.toFixed(1) + ' dB'], ['hi', 'EQ high', -12, 12, 0.5, v => v.toFixed(1) + ' dB'],
+      ['comp', 'Compressor', 0, 1, 0.01, v => Math.round(v * 100) + '%'], ['sat', 'Saturation', 0, 1, 0.01, v => Math.round(v * 100) + '%'],
+      ['dly', 'Delay', 0, 1, 0.01, v => Math.round(v * 100) + '%'], ['dlyTime', 'Delay time', 0.05, 1.5, 0.005, v => Math.round(v * 1000) + ' ms'], ['dlyFb', 'Delay feedback', 0, 0.9, 0.01, v => Math.round(v * 100) + '%'],
+      ['rev', 'Reverb', 0, 1, 0.01, v => Math.round(v * 100) + '%'], ['revSize', 'Reverb size', 0, 1, 0.01, v => Math.round(v * 100) + '%']];
+    const apply = () => { save(); sendFx(i); live(); draw() };
+    App.sheet(b => b.append(h('h3', {}, t.name + ' · FX'),
+      (() => { const c = h('input', {type: 'checkbox', checked: f.mono}); c.onchange = () => { f.mono = c.checked; apply() }; return h('label', {class: 'row'}, h('span', {}, 'Mono (sum to one channel)'), h('span', {class: 'nf'}, c)) })(),
+      ...rows.map(([k, lab, mn, mx, st, show, obj]) => { const o = obj || f, out = h('b', {}, show(o[k])), r = h('input', {type: 'range', min: mn, max: mx, step: st, value: o[k]});
+        r.oninput = () => { o[k] = +r.value; out.textContent = show(o[k]); sendFx(i) }; r.onchange = apply; return h('div', {class: 'sy-row'}, h('span', {class: 'sy-lab'}, lab), r, out) }),
+      h('div', {class: 'row'}, h('button', {onclick: () => { t.fx = Object.assign({}, FX0); apply(); App.closeSheet() }}, 'Reset FX'),
+        h('button', {onclick: () => { const ch = App.LinkIn?.slotName?.(i); if (ch) { t.name = ch; apply() } App.closeSheet() }}, 'Done'))));
+  }
+  App.DAWFx = {send: sendFx, all: () => D.tracks.forEach((_, i) => sendFx(i))};
 
   /* ---------- bounce: mix everything to one sound in Saved ---------- */
   async function bounce() {
     const len = beats() * spb(), R = Lib.RATE;
-    const off = new OfflineAudioContext(1, Math.ceil(len * R), R);
+    const off = new OfflineAudioContext(1, Math.ceil(len * R), R); chains = new Map();
     let any = false;
     for (const t of D.tracks) {
       if (!audible(t)) continue;
       for (const c of t.clips) {
         const b = await Lib.buffer(c.sid); if (!b) continue;
-        const s = off.createBufferSource(), g = off.createGain(); s.buffer = b; g.gain.value = t.vol; s.connect(g).connect(off.destination);
+        const s = off.createBufferSource(); s.buffer = b; s.connect(chainFor(off, t, off.destination));
         const dur = Math.min(c.len * spb(), b.duration - c.off); if (dur <= 0) continue;
         s.start(c.start * spb(), c.off, dur); any = true;
       }
@@ -188,7 +234,7 @@
     return id;
   }
 
-  on('libchange', () => { if (!pane.hidden && !playing) draw() });
-  on('bpm', () => { if (!pane.hidden) { if (playing) live(); draw() } });
-  App.DAW = {show: draw, stop, play, bounce, get D() { return D }, get playing() { return playing }};
+  on('libchange', () => { if (App.tab === 'link' && !playing) draw() });
+  on('bpm', () => { if (playing) live(); if (App.tab === 'link') draw() });
+  App.DAW = {show: draw, stop, play, bounce, get D() { return D }, get playing() { return playing }, setName(i, n) { if (n && D.tracks[i] && D.tracks[i].name !== n) { D.tracks[i].name = n.slice(0, 14); save(); if (!pane.hidden) draw() } }};
 })();

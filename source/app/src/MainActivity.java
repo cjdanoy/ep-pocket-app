@@ -290,11 +290,11 @@ public class MainActivity extends Activity {
     });
     stems = new Stems(getFilesDir(), json -> js("window.__stem&&__stem(" + json + ")"));
     link = new LinkAudioBridge(new LinkAudioBridge.Listener() {
-      @Override public void onLevel(int peak, int rate, double tempo) {
-        js("window.__link&&__link('lvl'," + peak + "," + rate + "," + tempo + ")");
+      @Override public void onLevel(String peaks, int rate, double tempo) {
+        js("window.__link&&__link('lvl'," + peaks + "," + rate + "," + tempo + ")");
       }
-      @Override public void onRecDone(String name, String err) {
-        js("window.__link&&__link('rec'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + ")");
+      @Override public void onRecDone(int slot, String name, String err) {
+        js("window.__link&&__link('rec'," + JSONObject.quote(name == null ? "" : name) + "," + JSONObject.quote(err == null ? "" : err) + "," + slot + ")");
       }
     });
 
@@ -991,7 +991,11 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void linkStop() { link.stop(); try { if (mlock != null) mlock.release(); } catch (Exception ignored) {} }
     @JavascriptInterface public String linkChannels() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nChannels() : "[]"; }
     @JavascriptInterface public int linkPeers() { return LinkAudioBridge.AVAILABLE ? LinkAudioBridge.nPeers() : -1; }
-    @JavascriptInterface public boolean linkListen(String id) { return LinkAudioBridge.AVAILABLE && LinkAudioBridge.nListen(id); }
+    @JavascriptInterface public boolean linkListen(String id) { return LinkAudioBridge.AVAILABLE && link.listen(0, id); }
+    @JavascriptInterface public boolean linkListenSlot(int slot, String id) { return LinkAudioBridge.AVAILABLE && link.listen(slot, id); }
+    @JavascriptInterface public void linkFx(int slot, String json) { link.setFx(slot, json); }
+    @JavascriptInterface public boolean linkRecSlot(int slot) { return LinkAudioBridge.AVAILABLE && link.startRec(slot, clips.unique("link" + (slot + 1) + "-" + Clips.stamp())); }
+    @JavascriptInterface public String linkRecSlotStop(int slot) { String n = link.stopRec(slot); return n == null ? "" : n; }
     @JavascriptInterface public void linkMonitor(boolean on) { link.setMonitor(on); }
     @JavascriptInterface public void linkMonitorOut(String where) {
       android.media.AudioDeviceInfo d = null;

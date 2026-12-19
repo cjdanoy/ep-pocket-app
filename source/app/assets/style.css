@@ -470,3 +470,7 @@ nav button.blink{animation:navblink .45s steps(3)}
 .phwrap{position:relative;display:block}.phline{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#8fd6a8;box-shadow:0 0 6px #8fd6a8;pointer-events:none;z-index:3}
 .phtag{position:absolute;top:4px;left:4px;z-index:4;background:#8fd6a8;color:#141414;font:700 10px ui-monospace,monospace;padding:2px 5px;pointer-events:none;letter-spacing:.5px}
 .phon{outline:1px solid #8fd6a855}#snSaved .srow{position:relative}#snSaved .srow .phline{opacity:.9}
+
+.playsw{margin:0 0 6px}.playsw button{flex:1;min-height:30px;font-size:11px;padding:4px}
+.lkrow{display:grid;grid-template-columns:16px 1fr 60px;gap:6px;align-items:center;margin:4px 0}.lkrow b{color:var(--dim);font-size:11px}.lkrow select{min-width:0}.lkrow .meter{height:8px}
+#nav button{font-size:10px;padding-left:2px;padding-right:2px}

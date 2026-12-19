@@ -45,7 +45,7 @@
     // r1
     {id: 'wheel', sec: 'R1', label: 'Scroll wheel', type: 'select', opts: [['true', 'Switches screens'], ['volume', 'R1 volume'], ['false', 'Controls this screen'], ['mod', 'Mod wheel']], get: () => String(store.get('wheelNav', 'volume')), set: v => { store.set('wheelNav', v === 'true' ? true : v === 'false' ? false : v); App.syncWheel() }},
     {id: 'holdwheel', sec: 'R1', label: 'Hold + wheel', type: 'select', opts: [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], get: () => store.get('holdWheel', 'scenes'), set: v => store.set('holdWheel', v)},
-    {id: 'screen', sec: 'R1', label: 'R1 screen', type: 'select', opts: [['chords', 'Chords'], ['pads', 'Pads'], ['seq', 'Seq'], ['synth', 'Synth'], ['sounds', 'Sounds'], ['ko', 'KO II'], ['more', 'CONF']], get: () => App.tab, set: v => App.show(v)},
+    {id: 'screen', sec: 'R1', label: 'R1 screen', type: 'select', opts: [['chords', 'Chords'], ['pads', 'Pads'], ['seq', 'Seq'], ['synth', 'Synth'], ['sounds', 'Sounds'], ['link', 'Link'], ['ko', 'KO II'], ['more', 'CONF']], get: () => App.tab, set: v => App.show(v)},
     {id: 'voice', sec: 'R1', label: 'Voice', type: 'toggle', get: () => App.Voice?.mode !== 'off' && !!App.Voice, set: v => v ? App.Voice?.start() : App.Voice?.stop()},
     {id: 'speaker', sec: 'R1', label: 'Also play on the R1 speaker', type: 'toggle', get: () => !!N?.speakerCopyOn?.(), set: v => App.Route?.speaker(!!v)},
   ];

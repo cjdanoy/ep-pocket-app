@@ -21,7 +21,6 @@
     const lp = $('snLoop'); if (lp) lp.hidden = v !== 'loop'; if (v === 'loop') App.Looper?.show();
     const sh = $('snShare'); if (sh) sh.hidden = v !== 'share'; if (v === 'share') App.Share?.show(); else App.Share?.stop();
     const tn = $('snTune'); if (tn) tn.hidden = v !== 'tune'; if (v === 'tune') App.Tuner?.show(); else App.Tuner?.stop();
-    const dw = $('snDaw'); if (dw) dw.hidden = v !== 'daw'; if (v === 'daw') App.DAW?.show(); else if (App.DAW?.playing) App.DAW.stop();
     if (v === 'radio') App.Radio?.show();
     if (v === 'saved') drawSaved();
     if (v === 'clips') App.Clips?.show();

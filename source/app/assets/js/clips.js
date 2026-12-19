@@ -31,7 +31,7 @@
     h('h3', {}, 'Clips'), list,
     h('h3', {}, 'Stem splitter'), stemBox,
     h('h3', {}, 'SP-1 stem pack'), spBox,
-    h('h3', {}, 'iPad audio (Ableton Link Audio)'), linkBox
+    h('p', {class: 'lbl'}, 'Ableton Link Audio lives in the LINK tab now.')
   );
 
   /* ---------- state from native ---------- */

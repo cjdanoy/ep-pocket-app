@@ -124,7 +124,7 @@
   /* ---------- Bluetooth controllers + bridge mode (the "hangs off the EP like a WIDI" bit) ---------- */
   const N = App.native;
   const cbox = h('div', {id: 'ctlBox'});
-  $('t-more').append(h('h3', {}, 'Controllers & bridge'), cbox);
+  ($('t-link') || $('t-more')).append(h('h3', {}, 'Bluetooth MIDI & controllers'), cbox);
   let found = [], scanning = false, note = '';
   window.__bt = (ev, x) => {
     if (ev === 'found') found = x;

@@ -4,6 +4,7 @@
 #include <jni.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <memory>
@@ -12,31 +13,39 @@
 #include <vector>
 
 namespace {
-std::mutex gApi;                       // guards gLink / gSource
+std::mutex gApi;                       // guards gLink / gSources
 std::unique_ptr<ableton::LinkAudio> gLink;
-std::unique_ptr<ableton::LinkAudioSource> gSource;
+constexpr int SLOTS = 4;
+std::unique_ptr<ableton::LinkAudioSource> gSources[SLOTS];
 
-// Ring buffer of stereo frames, written on Link's thread, read by the Java audio thread.
+// One ring of stereo frames per input slot, written on Link's thread, read by the Java mixer thread.
 constexpr size_t RING = 48000 * 2 * 2; // ~2 s of stereo at 48 kHz
-std::vector<int16_t> gRing(RING);
-size_t gW = 0, gR = 0, gFill = 0;
-std::mutex gRingM;
+struct Ring {
+  std::vector<int16_t> d = std::vector<int16_t>(RING);
+  size_t w = 0, r = 0, fill = 0;
+  std::mutex m;
+  std::atomic<int> rate{0};
+};
+Ring gRings[SLOTS];
 std::condition_variable gRingCv;
-std::atomic<int> gRate{0};
+std::mutex gCvM;
 std::atomic<double> gTempo{0};
-std::atomic<long long> gDropped{0};
 
-void push(const int16_t* s, size_t frames, size_t ch, int rate) {
-  std::lock_guard<std::mutex> l(gRingM);
-  if (rate != gRate.load()) { gW = gR = gFill = 0; gRate = rate; }
-  for (size_t i = 0; i < frames; ++i) {
-    int16_t L = s[i * ch], R = ch > 1 ? s[i * ch + 1] : L;
-    if (gFill + 2 > RING) { gR = (gR + 2) % RING; gFill -= 2; gDropped++; }
-    gRing[gW] = L; gRing[(gW + 1) % RING] = R;
-    gW = (gW + 2) % RING; gFill += 2;
+void push(int slot, const int16_t* s, size_t frames, size_t ch, int rate) {
+  Ring& g = gRings[slot];
+  {
+    std::lock_guard<std::mutex> l(g.m);
+    if (rate != g.rate.load()) { g.w = g.r = g.fill = 0; g.rate = rate; }
+    for (size_t i = 0; i < frames; ++i) {
+      int16_t L = s[i * ch], R = ch > 1 ? s[i * ch + 1] : L;
+      if (g.fill + 2 > RING) { g.r = (g.r + 2) % RING; g.fill -= 2; }
+      g.d[g.w] = L; g.d[(g.w + 1) % RING] = R;
+      g.w = (g.w + 2) % RING; g.fill += 2;
+    }
   }
   gRingCv.notify_one();
 }
+void clearRing(int slot) { Ring& g = gRings[slot]; std::lock_guard<std::mutex> l(g.m); g.w = g.r = g.fill = 0; }
 
 std::string esc(const std::string& s) {
   std::string o;
@@ -76,10 +85,10 @@ JNIEXPORT jboolean JNICALL FN(nStart)(JNIEnv* env, jclass, jstring jname) {
 
 JNIEXPORT void JNICALL FN(nStop)(JNIEnv*, jclass) {
   std::lock_guard<std::mutex> l(gApi);
-  gSource.reset();
+  for (auto& src : gSources) src.reset();
   if (gLink) { gLink->enableLinkAudio(false); gLink->enable(false); }
   gLink.reset();
-  { std::lock_guard<std::mutex> r(gRingM); gW = gR = gFill = 0; gRate = 0; }
+  for (int i = 0; i < SLOTS; ++i) { clearRing(i); gRings[i].rate = 0; }
   gRingCv.notify_all();
 }
 
@@ -103,10 +112,11 @@ JNIEXPORT jint JNICALL FN(nPeers)(JNIEnv*, jclass) {
   return gLink ? (jint)gLink->numPeers() : -1;
 }
 
-JNIEXPORT jboolean JNICALL FN(nListen)(JNIEnv* env, jclass, jstring jid) {
+JNIEXPORT jboolean JNICALL FN(nListen)(JNIEnv* env, jclass, jint slot, jstring jid) {
+  if (slot < 0 || slot >= SLOTS) return JNI_FALSE;
   std::lock_guard<std::mutex> l(gApi);
-  gSource.reset();
-  { std::lock_guard<std::mutex> r(gRingM); gW = gR = gFill = 0; }
+  gSources[slot].reset();
+  clearRing(slot);
   if (!gLink || !jid) return JNI_FALSE;
   const char* c = env->GetStringUTFChars(jid, nullptr);
   std::string s = c ? c : "";
@@ -119,34 +129,41 @@ JNIEXPORT jboolean JNICALL FN(nListen)(JNIEnv* env, jclass, jstring jid) {
     id[i] = (std::uint8_t)v;
   }
   try {
-    gSource.reset(new ableton::LinkAudioSource(*gLink, id, [](ableton::LinkAudioSource::BufferHandle b) {
+    const int sl = slot;
+    gSources[slot].reset(new ableton::LinkAudioSource(*gLink, id, [sl](ableton::LinkAudioSource::BufferHandle b) {
       if (!b.samples || b.info.numChannels == 0) return;
       gTempo = b.info.tempo;
-      push(b.samples, b.info.numFrames, b.info.numChannels, (int)b.info.sampleRate);
+      push(sl, b.samples, b.info.numFrames, b.info.numChannels, (int)b.info.sampleRate);
     }));
-  } catch (...) { gSource.reset(); return JNI_FALSE; }
+  } catch (...) { gSources[slot].reset(); return JNI_FALSE; }
   return JNI_TRUE;
 }
 
-// Copy up to out.length/2 stereo frames; waits up to 50 ms for data. Returns frames copied.
-JNIEXPORT jint JNICALL FN(nRead)(JNIEnv* env, jclass, jshortArray out) {
+// Wait up to ms for any slot to have audio.
+JNIEXPORT void JNICALL FN(nWait)(JNIEnv*, jclass, jint ms) {
+  std::unique_lock<std::mutex> l(gCvM);
+  gRingCv.wait_for(l, std::chrono::milliseconds(ms));
+}
+// Copy up to out.length/2 stereo frames from a slot, without waiting. Returns frames copied.
+JNIEXPORT jint JNICALL FN(nRead)(JNIEnv* env, jclass, jint slot, jshortArray out) {
+  if (slot < 0 || slot >= SLOTS) return 0;
   jsize cap = env->GetArrayLength(out) & ~1;
   std::vector<int16_t> tmp;
   {
-    std::unique_lock<std::mutex> l(gRingM);
-    gRingCv.wait_for(l, std::chrono::milliseconds(50), [] { return gFill > 0; });
-    size_t n = std::min<size_t>(gFill, (size_t)cap);
+    Ring& g = gRings[slot];
+    std::lock_guard<std::mutex> l(g.m);
+    size_t n = std::min<size_t>(g.fill, (size_t)cap);
     tmp.resize(n);
-    for (size_t i = 0; i < n; ++i) tmp[i] = gRing[(gR + i) % RING];
-    gR = (gR + n) % RING; gFill -= n;
+    for (size_t i = 0; i < n; ++i) tmp[i] = g.d[(g.r + i) % RING];
+    g.r = (g.r + n) % RING; g.fill -= n;
   }
   if (!tmp.empty()) env->SetShortArrayRegion(out, 0, (jsize)tmp.size(), tmp.data());
   return (jint)(tmp.size() / 2);
 }
 
-JNIEXPORT jint JNICALL FN(nRate)(JNIEnv*, jclass) { return gRate.load(); }
+JNIEXPORT jint JNICALL FN(nRate)(JNIEnv*, jclass, jint slot) { return slot >= 0 && slot < SLOTS ? gRings[slot].rate.load() : 0; }
 JNIEXPORT jdouble JNICALL FN(nTempo)(JNIEnv*, jclass) { return gTempo.load(); }
-JNIEXPORT jint JNICALL FN(nBuffered)(JNIEnv*, jclass) { std::lock_guard<std::mutex> l(gRingM); return (jint)(gFill / 2); }
+JNIEXPORT jint JNICALL FN(nBuffered)(JNIEnv*, jclass, jint slot) { if (slot < 0 || slot >= SLOTS) return 0; std::lock_guard<std::mutex> l(gRings[slot].m); return (jint)(gRings[slot].fill / 2); }
 
 // ---- tempo / beat / transport for driving the EP's MIDI clock ----
 // [tempo, beatNow, playing, beatAtStartTime, peers, phaseNow]
