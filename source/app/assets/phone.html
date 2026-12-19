@@ -1,0 +1,121 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>EP Pocket remote</title>
+<style>
+:root{--bg:#141414;--card:#1d1c1a;--line:#34322e;--ink:#e8e4d8;--dim:#8c8a84;--hot:#ff5a1f;--pink:#f4a6b8;--mint:#9ee6c9}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;margin:0;padding:0 12px 90px;max-width:720px;margin:auto;user-select:none;-webkit-user-select:none}
+h1{font:700 16px ui-monospace,monospace;letter-spacing:2px;color:var(--hot);margin:14px 0 8px}
+h2{font:700 12px ui-monospace,monospace;letter-spacing:1.5px;color:var(--pink);margin:18px 0 8px;text-transform:uppercase}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:0;padding:10px}
+button{font:700 13px ui-monospace,monospace;letter-spacing:1px;text-transform:uppercase;min-height:46px;touch-action:manipulation}
+button.on,button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#141414}
+button.full{border-color:var(--mint)}button.cur{background:var(--mint);color:#141414;border-color:var(--mint)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+.grid{display:grid;gap:6px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g6{grid-template-columns:repeat(6,1fr)}
+.card{background:var(--card);border:2px solid var(--line);padding:12px;margin:8px 0}
+.status{display:flex;justify-content:space-between;font:12px ui-monospace,monospace;color:var(--dim);margin:6px 0}
+.status b{color:var(--mint);font-weight:400}.bad{color:var(--hot)!important}
+.big{font:700 22px ui-monospace,monospace;min-height:70px}
+.bpm{font:700 44px ui-monospace,monospace;text-align:center;color:var(--ink)}
+.chordname{font:700 26px ui-monospace,monospace;text-align:center;color:var(--pink);min-height:34px}
+.key{min-height:64px;font-size:15px}.key.b{background:#101010}
+.qual{min-height:54px}.pad{min-height:70px;font-size:18px}
+label.set{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #262421}
+label.set span{flex:1}label.set input[type=range]{flex:1.4;accent-color:var(--hot)}label.set output{min-width:3em;text-align:right;font:12px ui-monospace,monospace;color:var(--mint)}
+input[type=checkbox]{width:26px;height:26px;accent-color:var(--hot)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#101010;border-top:2px solid var(--line)}
+nav button{flex:1;border:0;background:none;min-height:60px;color:var(--dim)}nav button.on{color:var(--hot);background:none;border-top:3px solid var(--hot)}
+.dim{color:var(--dim);font-size:13px}.frow{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #262421}a{color:var(--mint);text-decoration:none}
+</style></head><body>
+<h1>EP POCKET · REMOTE</h1>
+<div id="login" class="card"><p>Type the code shown on the R1 (Sounds → Share).</p><div class="row"><input id="pin" inputmode="numeric" maxlength="4" placeholder="0000"><button onclick="go()">Open</button></div></div>
+<div id="app" hidden>
+  <div class="status"><span id="stEp">…</span><span id="stScreen"></span></div>
+  <section data-p="master">
+    <div class="row"><button id="play" class="big" onclick="cmd({a:'play'})">▶ PLAY</button></div>
+    <div class="card"><div class="bpm" id="bpm">—</div>
+      <div class="row"><button onclick="cmd({a:'tempo',d:-5})">−5</button><button onclick="cmd({a:'tempo',d:-1})">−1</button><button onclick="cmd({a:'tap'})">TAP</button><button onclick="cmd({a:'tempo',d:1})">+1</button><button onclick="cmd({a:'tempo',d:5})">+5</button></div></div>
+    <h2>Scenes <span class="dim">(tap to play, hold to save)</span></h2>
+    <div class="grid g4" id="scenes"></div>
+    <div class="row" style="margin-top:8px"><button onclick="cmd({a:'sceneStep',d:-1})">◀ Prev</button><button id="song" onclick="cmd({a:'song'})">♪ Song</button><button onclick="cmd({a:'sceneStep',d:1})">Next ▶</button></div>
+    <div id="masterSets"></div>
+  </section>
+  <section data-p="play" hidden>
+    <div class="chordname" id="chordName"></div><div class="dim" style="text-align:center" id="keyName"></div>
+    <h2>Quality <span class="dim" id="latchNote"></span></h2><div class="grid g4" id="quals"></div>
+    <h2>Chords</h2><div class="grid g6" id="keys"></div>
+    <h2>Pads</h2><div class="grid g3" id="pads"></div>
+  </section>
+  <section data-p="sets" hidden><div id="sets"></div></section>
+  <section data-p="files" hidden>
+    <h2>Send to the R1</h2><input type="file" id="up" multiple accept="audio/*"><p class="dim">Files land in Sounds → Clips on the R1.</p><div id="msg" class="dim"></div>
+    <h2>Clips on the R1</h2><div id="clips"></div><h2>Saved sounds</h2><div id="saved"></div>
+  </section>
+</div>
+<nav id="nav" hidden><button data-p="master" class="on">Master</button><button data-p="play">Play</button><button data-p="sets">Settings</button><button data-p="files">Files</button></nav>
+<script>
+let P = localStorage.ep_pin || '', S = null, schemaKey = '', page = 'master', busy = {};
+const $ = i => document.getElementById(i), el = (t, a = {}, ...k) => { const e = document.createElement(t); for (const [x, v] of Object.entries(a)) { if (x.startsWith('on')) e[x] = v; else if (v !== false && v != null) e.setAttribute(x, v === true ? '' : v) } for (const c of k) if (c != null) e.append(c); return e };
+async function go() {
+  P = $('pin').value || P;
+  const r = await fetch('/state?pin=' + P).catch(() => null);
+  if (!r || !r.ok) { $('pin').value = ''; if (r) alert('Wrong code'); return }
+  localStorage.ep_pin = P; $('login').hidden = true; $('app').hidden = false; $('nav').hidden = false; tick(); setInterval(tick, 600); loadFiles();
+}
+async function cmd(c) { try { await fetch('/cmd?pin=' + P, {method: 'POST', body: JSON.stringify(c)}) } catch {} setTimeout(tick, 80) }
+async function tick() {
+  if (document.hidden) return;
+  try { const r = await fetch('/state?pin=' + P); if (r.status === 401) { localStorage.removeItem('ep_pin'); location.reload(); return } S = await r.json() } catch { $('stEp').textContent = 'R1 not reachable'; $('stEp').className = 'bad'; return }
+  if (!S || !S.v) return;
+  render();
+}
+function render() {
+  $('stEp').innerHTML = S.ep ? 'K.O. II: <b>' + (S.epName || 'connected') + '</b>' : '<span class="bad">K.O. II not connected</span>';
+  $('stScreen').textContent = 'R1 v' + S.v + ' · ' + S.tab;
+  $('play').textContent = S.playing ? '■ STOP' : '▶ PLAY'; $('play').classList.toggle('on', S.playing);
+  $('bpm').textContent = (S.ext && S.vals.clock === 'ext' ? S.ext : S.bpm) + ' BPM';
+  const sc = $('scenes'); if (!sc.children.length) for (let i = 0; i < 8; i++) { const b = el('button', {}, String(i + 1)); let t = 0, held = false;
+    b.onpointerdown = () => { held = false; t = setTimeout(() => { held = true; cmd({a: 'sceneSave', i}); navigator.vibrate?.(20) }, 600) };
+    b.onpointerup = () => { clearTimeout(t); if (!held) cmd({a: 'scene', i}) }; b.onpointerleave = () => clearTimeout(t); sc.append(b) }
+  [...sc.children].forEach((b, i) => { b.classList.toggle('full', !!S.scenes[i]); b.classList.toggle('cur', S.scene === i) });
+  $('song').classList.toggle('on', !!S.song?.on); $('song').textContent = S.song?.on ? '♪ Part ' + (S.song.pos + 1) : '♪ Song';
+  $('chordName').textContent = S.chord || '—'; $('keyName').textContent = S.keyName;
+  $('latchNote').textContent = S.vals.latch ? '(latched: tap to keep, tap again to drop)' : '(hold while you play)';
+  if (!$('keys').children.length) {
+    S.keys.forEach((n, r) => { const b = el('button', {class: 'key' + (n.length > 1 ? ' b' : '')}, n); press(b, on => cmd({a: 'chord', r, on})); $('keys').append(b) });
+    S.quals.forEach(([q, t]) => { const b = el('button', {class: 'qual', 'data-q': q}, t); press(b, on => cmd({a: 'qual', q, on})); $('quals').append(b) });
+    S.pads.forEach((t, i) => { const b = el('button', {class: 'pad'}, t); press(b, on => cmd({a: 'pad', i, on})); $('pads').append(b) });
+  }
+  for (const b of $('quals').children) b.classList.toggle('on', S.armed.includes(b.dataset.q));
+  const key = JSON.stringify(S.schema.map(s => s.id));
+  if (key !== schemaKey) { schemaKey = key; buildSettings() }
+  for (const s of S.schema) { const c = document.querySelector('[data-id="' + s.id + '"]'); if (!c || busy[s.id] > Date.now()) continue; const v = S.vals[s.id];
+    if (s.type === 'toggle') c.checked = !!v; else if (s.type === 'range') { c.value = v; c.nextSibling && (c.nextSibling.textContent = v) } else if (s.type === 'select') c.value = String(v) }
+}
+function press(b, f) {
+  b.onpointerdown = e => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); b.classList.add('on'); f(true) };
+  const up = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); f(false) };
+  b.onpointerup = up; b.onpointercancel = up; b.oncontextmenu = e => e.preventDefault();
+}
+function control(s) {
+  const mark = () => { busy[s.id] = Date.now() + 1500 };
+  if (s.type === 'toggle') { const c = el('input', {type: 'checkbox', 'data-id': s.id}); c.onchange = () => { mark(); cmd({a: 'set', id: s.id, v: c.checked}) }; return el('label', {class: 'set'}, el('span', {}, s.label), c) }
+  if (s.type === 'range') { const o = el('output'), c = el('input', {type: 'range', min: s.min, max: s.max, step: s.step || 1, 'data-id': s.id}); c.oninput = () => { mark(); o.textContent = c.value }; c.onchange = () => { mark(); cmd({a: 'set', id: s.id, v: +c.value}) }; return el('label', {class: 'set'}, el('span', {}, s.label), c, o) }
+  if (s.type === 'select') { const c = el('select', {'data-id': s.id}, ...s.opts.map(([v, t]) => el('option', {value: v}, t))); c.onchange = () => { mark(); cmd({a: 'set', id: s.id, v: c.value}) }; return el('label', {class: 'set'}, el('span', {}, s.label), c) }
+  if (s.type === 'button') return el('div', {class: 'row', style: 'margin:6px 0'}, el('button', {onclick: () => cmd({a: 'btn', id: s.id})}, s.label));
+  if (s.type === 'buttons') return el('div', {class: 'row', style: 'margin:6px 0'}, ...s.opts.map(([v, t]) => el('button', {onclick: () => cmd({a: 'btn', id: s.id, v})}, t)));
+}
+function buildSettings() {
+  const box = $('sets'); box.replaceChildren(); const ms = $('masterSets'); ms.replaceChildren();
+  let sec = '';
+  for (const s of S.schema) { if (s.sec === 'Master') { ms.append(control(s)); continue } if (s.sec !== sec) { sec = s.sec; box.append(el('h2', {}, sec)) } box.append(control(s)) }
+}
+for (const b of $('nav').children) b.onclick = () => { page = b.dataset.p; for (const x of $('nav').children) x.classList.toggle('on', x === b); for (const s of document.querySelectorAll('section')) s.hidden = s.dataset.p !== page; if (page === 'files') loadFiles() };
+const kb = n => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+function rows(box, dir, a) { box.replaceChildren(); if (!a.length) box.append(el('p', {class: 'dim'}, 'Nothing yet')); for (const f of a) box.append(el('div', {class: 'frow'}, el('span', {}, f.name + ' · ' + kb(f.size)), el('a', {href: '/f/' + dir + '/' + encodeURIComponent(f.name) + '?pin=' + P, download: f.name}, 'Download'))) }
+async function loadFiles() { try { const j = await (await fetch('/list?pin=' + P)).json(); rows($('clips'), 'clips', j.clips); rows($('saved'), 'saved', j.saved) } catch {} }
+$('up').onchange = async e => { for (const f of e.target.files) { $('msg').textContent = 'Sending ' + f.name + '…'; const r = await fetch('/up?pin=' + P + '&name=' + encodeURIComponent(f.name), {method: 'PUT', body: f}); $('msg').textContent = r.ok ? 'Sent ' + f.name : 'Failed: ' + f.name } e.target.value = ''; setTimeout(loadFiles, 2500) };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() });
+if (P) go();
+</script></body></html>

@@ -44,10 +44,10 @@
         h('li', {}, 'Tap the R1 to connect. Anything the iPad sends now plays the EP, and the EP\'s notes and clock go back to the iPad.'),
         h('li', {}, 'Not every phone chip can act as a Bluetooth MIDI device. If the R1\'s can\'t, this will say so.'))),
     h('h3', {}, 'R1 buttons'),
-    h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens'], ['volume', 'R1 volume'], [false, 'Controls this screen'], ['mod', 'Mod wheel (mod matrix)']], true)),
-    h('p', {class: 'lbl', id: 'wheelSeen'}, 'Wheel check: turn the wheel and what it sends shows here.'),
-    h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['volume', 'R1 volume'], ['screens', 'Switch screens'], ['scenes', 'Scenes']], 'volume')),
+    h('label', {}, 'Scroll wheel (everywhere)', selStore('wheelNav', [[true, 'Switches screens'], ['volume', 'R1 volume'], [false, 'Controls this screen'], ['mod', 'Mod wheel (mod matrix)']], 'volume')),
+    h('label', {}, 'Hold the side button (or a finger on the bottom bar) + wheel', selStore('holdWheel', [['scenes', 'Scenes'], ['volume', 'R1 volume'], ['screens', 'Switch screens']], 'scenes')),
     h('div', {id: 'museBox'}),
+    h('h3', {}, 'Sound out'), h('div', {id: 'routeBox'}),
     h('h3', {}, 'EP as master'), h('div', {id: 'epMasterBox'}),
     h('h3', {}, 'Home screen'),
     h('p', {class: 'lbl', id: 'homeSt'}, ''),
@@ -154,7 +154,22 @@
       st === 'taken' || st === 'off' || st === 'absent' ? h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = st !== 'off'; c.onchange = () => { N.museTakeover(c.checked); setTimeout(drawMuse, 300) }; return c })(), ' Take the side button from Muse while EP Pocket is open') : '',
       h('p', {class: 'lbl'}, 'Without the side button, keep a finger on the bottom bar and turn the wheel instead.'));
   }
-  App.shows.more = () => { drawMuse(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
+  /* where EP Pocket's sound is going, and the R1-speaker copy */
+  function drawRoute() {
+    const b = $('routeBox'); if (!b) return;
+    const r = N?.audioRoute?.() || 'speaker', copy = !!N?.speakerCopyOn?.();
+    b.replaceChildren(
+      h('p', {class: 'lbl'}, r === 'usb' ? 'Right now EP Pocket\'s sound goes into the K.O. II over USB (that\'s what it samples), so the R1 speaker is quiet.'
+        : r === 'bluetooth' ? 'Right now EP Pocket\'s sound goes to Bluetooth.' : r === 'headphones' ? 'Right now EP Pocket\'s sound goes to headphones.' : 'Right now EP Pocket\'s sound comes out of the R1 speaker.'),
+      h('label', {class: 'chk'}, (() => { const c = h('input', {type: 'checkbox'}); c.checked = copy || store.get('spkCopyWanted', false); c.onchange = () => App.Route.speaker(c.checked); return c })(), ' Also play it on the R1 speaker'),
+      h('p', {class: 'lbl'}, 'To sample it on the EP: pick the USB input when you sample (usb mono or usb stereo). The copy on the R1 speaker needs the one-time capture permission (the same one Clip grab uses).'));
+  }
+  App.Route = {
+    speaker(on) { store.set('spkCopyWanted', on); const r = N?.speakerCopy?.(on); if (r === 'asking') App.toast('Allow capture once, and the R1 speaker copy starts', 2500); else if (r && r !== 'ok' && r !== 'off') App.toast(r, 2500); setTimeout(drawRoute, 500) },
+    draw: drawRoute
+  };
+  window.__route = r => { if (r !== 'ok') App.toast('R1 speaker copy: ' + r, 2500); drawRoute() };
+  App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'EP Pocket is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

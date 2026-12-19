@@ -94,6 +94,9 @@ public class MainActivity extends Activity {
   private BleMidi ble;
   private Voice voice;
   private Share share;
+  private R1Link.Server linkServer;
+  private R1Link.Client linkClient;
+  private final SpeakerCopy speakerCopy = new SpeakerCopy();
   private VoiceWhisper whisper;
   private boolean voiceAndroid;
   private boolean wantVoice;
@@ -243,15 +246,29 @@ public class MainActivity extends Activity {
 
     clips = new Clips(getFilesDir());
     File shareSaved = new File(new File(getFilesDir(), "vault"), "share"); shareSaved.mkdirs();
-    share = new Share(clips.dir, shareSaved, getCacheDir(), (f, name) -> {
-      String tok = Long.toString(System.nanoTime(), 36);
-      synchronized (imports) { imports.put(tok, f); }
-      js("window.__importUrl&&__importUrl(" + JSONObject.quote(HOME + "import/" + tok) + "," + JSONObject.quote(name) + ")");
+    share = new Share(clips.dir, shareSaved, getCacheDir(), new Share.Host() {
+      @Override public void received(File f, String name) {
+        String tok = Long.toString(System.nanoTime(), 36);
+        synchronized (imports) { imports.put(tok, f); }
+        js("window.__importUrl&&__importUrl(" + JSONObject.quote(HOME + "import/" + tok) + "," + JSONObject.quote(name) + ")");
+      }
+      @Override public void command(String json) { js("window.__remote&&__remote(" + JSONObject.quote(json) + ")"); }
+      @Override public void stopped() { linkServer.stop(); js("window.__shareStopped&&__shareStopped()"); }
+    });
+    try (InputStream pin = getAssets().open("phone.html")) { Share.PAGE_OVERRIDE = new String(readAll(pin), java.nio.charset.StandardCharsets.UTF_8); } catch (IOException ignored) { }
+    linkServer = new R1Link.Server(() -> share.pin(), new R1Link.Sink() {
+      @Override public void midi(byte[] m) { for (int i = 0; i + 2 < m.length; i += 3) js("window.__midiIn&&__midiIn(" + (m[i] & 255) + "," + (m[i + 1] & 255) + "," + (m[i + 2] & 255) + ",'phone')"); }
+      @Override public void state(String st) { js("window.__phoneLink&&__phoneLink(" + JSONObject.quote(st) + ")"); }
+    });
+    linkClient = new R1Link.Client(new R1Link.Sink() {
+      @Override public void midi(byte[] m) { }
+      @Override public void state(String st) { js("window.__r1Link&&__r1Link(" + JSONObject.quote(st) + ")"); }
     });
     recKey = 0; prefs.edit().remove("recKey").apply();   // the old "learn the side button" key could grab the wheel
     ClipService.listener = (proj, err) -> ui.post(() -> {
-      if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')"); }
-      else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
+      if (proj != null) { if (wantArm) { armed = true; wantArm = false; } drawRec(0, 0); js("window.__clip&&__clip('ready')");
+        if (prefs.getBoolean("spkCopy", false)) { String r = speakerCopy.start(MainActivity.this, proj); js("window.__route&&__route(" + JSONObject.quote(r) + ")"); } }
+      else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); speakerCopy.stop(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
       else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error'," + JSONObject.quote(err) + ")"); }
     });
     stems = new Stems(getFilesDir(), json -> js("window.__stem&&__stem(" + json + ")"));
@@ -611,6 +628,7 @@ public class MainActivity extends Activity {
     synchronized (devs) { Dev x = devs.get(id); return x == null ? null : x.in; }
   }
 
+  static byte[] readAll(InputStream in) throws IOException { java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] t = new byte[8192]; int n; while ((n = in.read(t)) > 0) b.write(t, 0, n); return b.toByteArray(); }
   static byte[] hex(String h) {
     int n = h.length() / 2;
     byte[] b = new byte[n];
@@ -759,8 +777,28 @@ public class MainActivity extends Activity {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return true;
       } catch (Exception e) { return false; }
     }
-    @JavascriptInterface public String shareStart() { return share.start(); }
-    @JavascriptInterface public void shareStop() { share.stop(); }
+    @JavascriptInterface public String shareStart() { String r = share.start(); if (share.running()) { String ip = Share.localIp(); if (ip != null) linkServer.start(ip); } return r; }
+    @JavascriptInterface public void shareStop() { share.stop(); linkServer.stop(); }
+    @JavascriptInterface public String audioRoute() { return SpeakerCopy.route(MainActivity.this); }
+    @JavascriptInterface public boolean speakerCopyOn() { return speakerCopy.running(); }
+    @JavascriptInterface public String speakerCopy(boolean on) {
+      if (!on) { new Thread(speakerCopy::stop).start(); prefs.edit().putBoolean("spkCopy", false).apply(); return "off"; }
+      prefs.edit().putBoolean("spkCopy", true).apply();
+      if (ClipService.projection == null) { ui.post(() -> setArm(true)); return "asking"; }
+      return speakerCopy.start(MainActivity.this, ClipService.projection);
+    }
+    @JavascriptInterface public void remotePush(String json) { share.state = json == null ? "{}" : json; }
+    /* phone side: connect to an R1 and send it MIDI and sound */
+    @JavascriptInterface public void r1Connect(String host, String pin) { new Thread(() -> { String r = linkClient.connect(host, pin); if (!"ok".equals(r)) js("window.__r1Link&&__r1Link('error'," + JSONObject.quote(r) + ")"); }).start(); }
+    @JavascriptInterface public void r1Close() { new Thread(() -> linkClient.close()).start(); }
+    @JavascriptInterface public boolean r1Connected() { return linkClient.connected(); }
+    @JavascriptInterface public void r1Midi(String hexMsg) { if (hexMsg == null || hexMsg.length() < 2) return; try { byte[] m = hex(hexMsg); new Thread(() -> linkClient.midi(m)).start(); } catch (Exception ignored) { } }
+    @JavascriptInterface public String r1Audio(String source) {
+      if ("off".equals(source)) { new Thread(() -> linkClient.stopAudio()).start(); return "off"; }
+      if ("mic".equals(source) && !has(Manifest.permission.RECORD_AUDIO)) { ui.post(() -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)); return "asking"; }
+      if ("phone".equals(source) && ClipService.projection == null) { ui.post(() -> setArm(true)); return "asking"; }
+      return linkClient.startAudio(source, ClipService.projection);
+    }
     @JavascriptInterface public String shareInfo() { return share.info(); }
     @JavascriptInterface public String museSideState() {
       if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
@@ -1152,10 +1190,8 @@ public class MainActivity extends Activity {
   private boolean held() { if (sideHeld && SystemClock.uptimeMillis() - sideAt > 8000) sideHeld = false; return sideHeld; }
   /** On-screen readout of a raw input, once per distinct input and at most 6 per launch, so it can be screenshotted. */
   private void diag(String id, String raw, String did) {
-    if (diagView == null || diagCount >= 6 || !diagSeen.add(id)) return;
-    diagCount++;
-    final String t = "WHEEL CHECK " + diagCount + "/6\n" + raw + "\n-> " + did;
-    ui.post(() -> { diagView.setText(t); diagView.setVisibility(View.VISIBLE); ui.removeCallbacks(diagHide); ui.postDelayed(diagHide, 6000); });
+    if (!diagSeen.add(id)) return;                              // quiet check: logged only, never shown
+    android.util.Log.d("EPPocket", "wheel check: " + raw.replace('\n', ' ') + " -> " + did);
   }
   private static String keyRaw(KeyEvent e) {
     InputDevice dv = e.getDevice();
@@ -1176,6 +1212,9 @@ public class MainActivity extends Activity {
     voice.stop();
     whisper.stop();
     share.stop();
+    linkServer.stop();
+    linkClient.close();
+    speakerCopy.stop();
     try { btScan(false); } catch (Exception e) { }
     stopService(new Intent(this, BridgeService.class));
     stopRec();

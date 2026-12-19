@@ -453,3 +453,7 @@ nav button.blink{animation:navblink .45s steps(3)}
 .row>button{min-width:min-content}
 .songrow{flex-wrap:nowrap}.songrow select{font-size:14px;padding:0 20px 0 6px;background-position:calc(100% - 12px) 55%,calc(100% - 7px) 55%}
 .songrow button{min-width:34px;padding:0 6px}
+/* 2.14: bigger quality / extension buttons, latch */
+.quals button{min-height:44px!important;font-size:14px!important}
+@media (orientation:portrait) and (max-height:520px){html:not(.land) .quals button{min-height:40px!important}}
+#cLatch.on{background:#f4a6b8!important;color:#141414!important}

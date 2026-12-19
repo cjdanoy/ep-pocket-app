@@ -27,7 +27,7 @@ import org.json.JSONObject;
  *  Only devices on the same local network can connect, every request needs the code, and it switches itself off
  *  after 15 minutes without use. */
 class Share {
-  interface Host { void received(File f, String name); }
+  interface Host { void received(File f, String name); void command(String json); void stopped(); }
   static final int PORT = 8133;
   private final File clipsDir, savedDir, tmpDir;
   private final Host host;
@@ -37,6 +37,7 @@ class Share {
   private volatile String pin = "";
   private int fails;                                   // wrong codes since sharing started: 4 digits must not be guessable
   private String url = "";
+  volatile String state = "{}";                    // the R1's latest remote state, pushed by the page
 
   Share(File clipsDir, File savedDir, File tmpDir, Host host) { this.clipsDir = clipsDir; this.savedDir = savedDir; this.tmpDir = tmpDir; this.host = host; }
 
@@ -56,7 +57,8 @@ class Share {
     w.setDaemon(true); w.start();
     return info();
   }
-  synchronized void stop() { on = false; try { if (ss != null) ss.close(); } catch (IOException ignored) { } ss = null; }
+  synchronized void stop() { boolean was = on; on = false; try { if (ss != null) ss.close(); } catch (IOException ignored) { } ss = null; if (was) host.stopped(); }
+  String pin() { return pin; }
   boolean running() { return on; }
   String info() { try { return new JSONObject().put("on", on).put("url", url).put("pin", pin).toString(); } catch (Exception e) { return "{}"; } }
 
@@ -125,12 +127,20 @@ class Share {
     for (String l; !(l = readLine(in)).isEmpty(); ) { int c = l.indexOf(':'); if (c > 0) hd.put(l.substring(0, c).trim().toLowerCase(), l.substring(c + 1).trim()); }
     Map<String, String> qs = query(q);
     lastUse = System.currentTimeMillis();
-    if ("/".equals(path)) { reply(out, 200, "text/html; charset=utf-8", PAGE.getBytes(StandardCharsets.UTF_8), null); return; }
+    if ("/".equals(path)) { String pg = PAGE_OVERRIDE != null ? PAGE_OVERRIDE : PAGE_FALLBACK; reply(out, 200, "text/html; charset=utf-8", pg.getBytes(StandardCharsets.UTF_8), null); return; }
     String given = qs.containsKey("pin") ? qs.get("pin") : hd.get("x-pin");
     if (!pin.equals(given)) {
       boolean tooMany; synchronized (this) { tooMany = ++fails >= 25; }
       if (tooMany) stop();                              // someone is guessing: switch sharing off (the R1 shows it stopped)
       reply(out, 401, "application/json", "{\"error\":\"wrong code\"}".getBytes(StandardCharsets.UTF_8), null); return;
+    }
+    if ("/state".equals(path)) { reply(out, 200, "application/json", state.getBytes(StandardCharsets.UTF_8), null); return; }
+    if ("POST".equals(method) && "/cmd".equals(path)) {
+      int len = Integer.parseInt(hd.getOrDefault("content-length", "0"));
+      if (len <= 0 || len > 65536) { reply(out, 413, "text/plain", "bad".getBytes(StandardCharsets.UTF_8), null); return; }
+      byte[] b = new byte[len]; int got = 0; while (got < len) { int n = in.read(b, got, len - got); if (n < 0) break; got += n; }
+      host.command(new String(b, 0, got, StandardCharsets.UTF_8));
+      reply(out, 200, "application/json", "{\"ok\":true}".getBytes(StandardCharsets.UTF_8), null); return;
     }
     if ("/list".equals(path)) {
       String body = new JSONObject().put("clips", listDir(clipsDir)).put("saved", listDir(savedDir)).toString();
@@ -162,7 +172,8 @@ class Share {
     reply(out, 404, "text/plain", "not found".getBytes(StandardCharsets.UTF_8), null);
   }
 
-  static final String PAGE = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>EP Pocket</title>"
+  static volatile String PAGE_OVERRIDE = null;   // the phone page, loaded from assets/phone.html
+  static final String PAGE_FALLBACK = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>EP Pocket</title>"
       + "<style>body{background:#141414;color:#e8e4d8;font:15px system-ui,sans-serif;margin:0;padding:16px;max-width:640px}"
       + "h1{font:600 18px monospace;letter-spacing:2px;color:#ff5a1f;margin:0 0 12px}h2{font:600 13px monospace;letter-spacing:1px;color:#f4a6b8;margin:18px 0 6px}"
       + "input,button{font:inherit;padding:10px 12px;border-radius:0;border:2px solid #34322e;background:#1d1c1a;color:#e8e4d8}"

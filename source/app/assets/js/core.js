@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.13.1';
+  const VERSION = '2.14.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -50,7 +50,7 @@ window.App = (() => {
   }
   window.__wheel = d => {
     if (side.down && performance.now() - side.down > 8000) side.down = 0;     // a hold that never got its release
-    if (side.down) { side.usedWheel = true; const hw = store.get('holdWheel', 'volume'); lastWheel = hw; return hw === 'scenes' ? sceneWheel(d) : hw === 'screens' ? navTab(d) : volWheel(d) }           // side button held + wheel: change scenes (volume untouched)
+    if (side.down) { side.usedWheel = true; const hw = store.get('holdWheel', 'scenes'); lastWheel = hw; return hw === 'scenes' ? sceneWheel(d) : hw === 'screens' ? navTab(d) : volWheel(d) }           // side button held + wheel: change scenes (volume untouched)
     if (!$('sheet').hidden && wheels.sheet) return wheels.sheet(d);
     const wm = wheelMode();
     if (wm === 'mod' && $('sheet').hidden) return wheels.mod?.(d);
@@ -59,7 +59,7 @@ window.App = (() => {
   };
   let lastWheel = '';
   /** The wheel setting, tolerating the string forms an old build or a select may have stored. */
-  function wheelMode() { const v = store.get('wheelNav', true); return v === 'true' || v == null ? true : v === 'false' ? false : v }
+  function wheelMode() { const v = store.get('wheelNav', 'volume'); return v === 'true' || v == null ? true : v === 'false' ? false : v }
   // The wheel may also arrive as ordinary scroll events in the page (some Android builds): treat those the same.
   let wAcc = 0, wT = 0;
   addEventListener('wheel', e => {
@@ -210,8 +210,12 @@ window.App = (() => {
     } catch { $('conn').textContent = 'MIDI blocked: allow it' }
   }
   /** Send raw bytes to the EP. delay (ms) schedules it ahead for steady timing. */
+  // Phone side: while linked to an R1, everything EP Pocket plays goes to the R1 over Wi-Fi (and on to its K.O. II).
+  let r1link = false;
+  const LINKOUT = {id: 'r1link', name: 'R1 (Wi-Fi)'};
   function send(bytes, delay = 0) {
-    if (!out) return false;
+    if (r1link && N?.r1Midi) { const hx = hex(bytes); if (delay > 0.5) setTimeout(() => N.r1Midi(hx), delay); else N.r1Midi(hx); if (!out || out === LINKOUT) return true }
+    if (!out || out === LINKOUT) return false;
     try {
       if (N) N.sendAt(out.id, hex(bytes), delay > 0.5 ? delay : 0);
       else out.send(bytes, delay > 0.5 ? performance.now() + delay : undefined);
@@ -413,7 +417,8 @@ window.App = (() => {
   function setRotMode(m) { soft = m === 'app'; store.set('rotSoft', soft); if (!soft) softR = 0; applySoft() }
 
   function boot() {
-    if (!store.get('wheel211')) { store.set('wheelNav', true); store.set('wheel211', 1) }   // 2.11: the wheel switches screens by default
+    if (!store.get('wheel214')) { store.set('wheelNav', 'volume'); store.set('holdWheel', 'scenes'); store.set('wheel214', 1); store.set('wheel211', 1) }   // 2.14: wheel = volume, hold side + wheel = scenes
+    if (!store.get('clk214')) { if (Clock.src === 'int') { Clock.sendOut = true; store.set('clockOut', true) } store.set('clk214', 1) }   // 2.14: R1 play/stop and tempo drive the EP by default   // 2.11: the wheel switches screens by default
     syncWheel();
     $('ver').textContent = 'v' + VERSION;
     $('nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
@@ -435,6 +440,6 @@ window.App = (() => {
   }
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
-    get tab() { return tab }, get out() { return out }, get native() { return N }, get devices() { return access?.all || [] },
+    get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
     send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel};
 })();

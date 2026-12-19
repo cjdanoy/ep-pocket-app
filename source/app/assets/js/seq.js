@@ -134,6 +134,7 @@
     if (playing) return stop();
     if (Clock.src === 'ext') { App.toast('Press play on the EP. It needs MIDI clock out on (system code 102).'); armedExt = true; return }
     begin();
+    if (Clock.sendOut && Clock.src === 'int' && !App.store.get('epClkTip')) { App.store.set('epClkTip', 1); App.toast('The EP starts and stops with the R1 when its clock is set to receive (system code 101).', 3500) }
     if (Clock.run) { Clock.restart(); startN = 0 } else startN = 0;
     Clock.want('seq', true);
   }

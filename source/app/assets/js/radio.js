@@ -169,6 +169,7 @@
       h('div', {class: 'row'}, h('button', {class: 'rsbtn', onclick: grab}, '⏺ Grab last'), grabSel, h('button', {onclick: grabChop}, 'Grab + Chop')),
       h('label', {}, 'Volume', vol),
       h('p', {class: 'lbl', id: 'rdSt'}),
+      N?.audioRoute?.() === 'usb' ? h('p', {class: 'lbl'}, '🔌 The sound is going into the K.O. II over USB, not the R1 speaker. Sample it on the EP from the USB input, or turn on CONF → Sound out → Also play on the R1 speaker.') : '',
       h('div', {class: 'stlist'}, ...stations.map((st, i) => h('button', {class: 'strow' + (i === R.idx && cur ? ' on' : ''), onclick: () => tune(i)}, h('span', {}, freq(i) + '  ' + st.name), h('small', {}, st.tags || st.where)))),
       h('p', {class: 'lbl'}, 'Internet radio laid out like an FM dial (the R1 has no FM tuner apps can use). Stations from radio-browser.info.'));
   }

@@ -128,7 +128,7 @@
     const r = (root + transpose + 12) % 12;
     const c = build(r, q, opts(), prev, motionX);
     release();
-    cur = {root, quals: q};
+    cur = {root, quals: q, name: c.name || c.label || ""};
     prev = c.notes;
     show(c);
     const vel = clamp(S.vel + motionX.vel, 1, 127);
@@ -187,6 +187,7 @@
           h('button', {id: 'cHold'}, 'Hold'),
           h('button', {id: 'cArp'}, 'Arp'),
           h('button', {id: 'cGyro'}, 'Gyro'),
+          h('button', {id: 'cLatch', class: S.qmode === 'toggle' ? 'on' : '', 'aria-label': 'Latch the quality buttons'}, 'Latch'),
           h('button', {id: 'cSet', 'aria-label': 'Chord settings'}, '⚙ Set'))))
   );
   // piano: 7 white + 5 black keys, one octave
@@ -425,6 +426,7 @@
       ck('Quick twist steps through extensions', () => S.mTwist === 'ext', v => { S.mTwist = v ? 'ext' : 'off'; twistQ.ext = null }),
       h('div', {class: 'row'}, h('button', {onclick: calibrate}, 'Set level here'))];
   }
+  $('cLatch').onclick = () => { App.Chord.setLatch(S.qmode !== 'toggle'); App.toast(S.qmode === 'toggle' ? 'Latch on: tap a quality to keep it, tap again to drop it' : 'Latch off: hold a quality while you play', 1600) };
   $('cGyro').onclick = () => { setGyro(!gyroOn()); App.toast(gyroOn() ? 'Gyro on: level set here, tilt to change chords' : 'Gyro off', 1500) };
 
   function settings(focus) {
@@ -488,6 +490,22 @@
       return c;
     },
     /** iPad notes through the chord engine: the note picks the root and octave. */
+    /** Remote play from the phone: press / lift a root, arm a quality (same rules as the screen, latch included). */
+    press(r, on) {
+      if (on) { rootsDown.push(r); if (S.hold && cur && cur.root === r && (sounding.length || arpNotes)) { stopAll(); return } trigger(r) }
+      else { const i = rootsDown.lastIndexOf(r); if (i >= 0) rootsDown.splice(i, 1); if (S.hold) return;
+        if (rootsDown.length) { if (cur && cur.root === r) trigger(rootsDown[rootsDown.length - 1], true) } else stopAll() }
+    },
+    qual(q, on) {
+      const row = ROWS.find(r => r.includes(q)); if (!row) return;
+      if (S.qmode === 'toggle') { if (!on) return; if (armed.has(q)) armed.delete(q); else { if (S.excl) row.forEach(x => armed.delete(x)); armed.add(q) } }
+      else if (on) armed.add(q); else armed.delete(q);
+      armOrder = armOrder.filter(x => x !== q); armOrder.push(q); markKeys(); if (S.trigger === 'auto') retrigger();
+    },
+    get armed() { return [...armed] },
+    get playing() { return cur && (sounding.length || arpNotes) ? cur.name : '' },
+    setLatch(onOff) { S.qmode = onOff ? 'toggle' : 'hold'; armed.clear(); save(); markKeys(); const b = $('cLatch'); if (b) b.classList.toggle('on', onOff) },
+    set(k, v) { S[k] = v; save(); prev = null; markKeys(); if (k === 'keys') this.setKeys(v) },
     external(note, vel, isOn) {
       if (isOn) { const o = S.oct; S.oct = Math.floor(note / 12) - 1; const v = S.vel; S.vel = vel; trigger(((note % 12) - transpose + 12) % 12); S.oct = o; S.vel = v }
       else { release(); cur = null; markKeys() }
