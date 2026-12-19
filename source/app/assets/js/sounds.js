@@ -152,8 +152,23 @@
     $('snSaved').replaceChildren(
       h('div', {class: 'row'}, h('button', {onclick: () => $('pick2').click()}, 'Add a sound file'), h('input', {id: 'pick2', type: 'file', accept: 'audio/*,video/*', hidden: true, onchange: importFile})),
       L.length ? '' : h('p', {class: 'dim'}, 'Nothing saved yet. Record something, or save a sound from Find.'),
-      ...L.map(s => h('button', {class: 'hit', onclick: () => edit(s.id)}, s.name, h('small', {}, s.dur.toFixed(2) + ' s' + (s.src === 'ko' ? ' · from KO II' : s.src === 'rec' ? ' · recording' : ''))))
+      ...L.map(s => h('div', {class: 'srow'},
+        h('button', {class: 'pl' + (prev.id === s.id ? ' on' : ''), 'data-id': s.id, 'aria-label': 'Play ' + s.name, onclick: e => preview(s.id, e.currentTarget)}, prev.id === s.id ? '■' : '▶'),
+        h('button', {class: 'hit', onclick: () => { stopPrev(); edit(s.id) }}, s.name, h('small', {}, s.dur.toFixed(2) + ' s' + (s.src === 'ko' ? ' · from KO II' : s.src === 'rec' ? ' · recording' : '')))))
     );
+  }
+  /* ▶ on each saved sound: tap to hear it, tap again (or another one) to stop */
+  const prev = {id: null, src: null};
+  function stopPrev() {
+    try { prev.src?.stop() } catch {}
+    const b = prev.id && document.querySelector('#snSaved .pl[data-id="' + prev.id + '"]'); if (b) { b.textContent = '▶'; b.classList.remove('on') }
+    prev.id = null; prev.src = null;
+  }
+  async function preview(id, btn) {
+    const same = prev.id === id; stopPrev(); if (same) return;
+    prev.id = id; btn.textContent = '■'; btn.classList.add('on');
+    const src = await Lib.play(id); if (!src || prev.id !== id) { if (src) try { src.stop() } catch {} ; if (prev.id === id) stopPrev(); return }
+    prev.src = src; src.onended = () => { if (prev.src === src) stopPrev() };
   }
   async function importFile(e) {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;

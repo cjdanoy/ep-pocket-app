@@ -457,3 +457,5 @@ nav button.blink{animation:navblink .45s steps(3)}
 .quals button{min-height:44px!important;font-size:14px!important}
 @media (orientation:portrait) and (max-height:520px){html:not(.land) .quals button{min-height:40px!important}}
 #cLatch.on{background:#f4a6b8!important;color:#141414!important}
+
+#snSaved .srow{display:flex;gap:6px;align-items:stretch}#snSaved .srow .hit{flex:1;min-width:0}#snSaved .srow .pl{flex:0 0 48px;font-size:18px;padding:0}#snSaved .srow .pl.on{background:var(--hot,#ff5a1f);color:#141414}
