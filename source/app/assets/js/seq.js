@@ -181,28 +181,51 @@
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('linkpeers', () => { if (App.tab === 'seq') draw() });
 
+  /* ---------- shake to clear: a good shake on the SEQ screen asks to clear the current pattern ---------- */
+  {
+    let peaks = [], asking = false;
+    addEventListener('devicemotion', e => {
+      if (D.shakeClear === false || App.tab !== 'seq' || asking || !$('sheet').hidden) return;
+      const a = e.acceleration || {}, m = Math.hypot(a.x || 0, a.y || 0, a.z || 0), t = performance.now();
+      if (m < 15) return;
+      peaks = peaks.filter(x => t - x < 900); if (peaks.length && t - peaks[peaks.length - 1] < 120) return;
+      peaks.push(t);
+      if (peaks.length < 3) return;                     // three jolts inside ~1 s = a shake, not a bump
+      peaks = []; asking = true;
+      navigator.vibrate?.(40);
+      App.sheet(b => b.append(h('h3', {}, '🫨 Clear pattern ' + (D.cur + 1) + '?'),
+        h('p', {class: 'lbl'}, 'Are you sure you want to clear the pattern? Every track in it (pads, chords, Mel) is wiped.'),
+        h('div', {class: 'row'},
+          h('button', {onclick: () => App.closeSheet()}, 'Keep it'),
+          h('button', {class: 'on', onclick: () => { const len = P().len; D.pats[D.cur] = Object.assign(blank(), {len}); save(); App.closeSheet(); App.allOff?.(); draw(); App.toast('Pattern ' + (D.cur + 1) + ' cleared') }}, 'Clear it'))),
+        () => { asking = false; setTimeout(() => { peaks = [] }, 400) });
+    });
+  }
+
   /* ---------- stutter roll: hold ROLL to repeat the step that was playing, on the grid; the song keeps moving underneath ---------- */
   const RR = [[12, '1/8'], [8, '1/8T'], [6, '1/16'], [4, '1/16T'], [3, '1/32'], [2, '1/48']];
   let roll = null;
   const rollRate = (e, y0) => RR[clamp(2 + Math.round((y0 - e.clientY) / 28), 0, RR.length - 1)][0];   // starts at 1/16; slide up = faster, down = slower
+  // where the sequencer's pad hits and notes go: the EP, and/or the built-in kit / synth (Synth tab → Play along with SEQ)
+  const padOut = (g, o, v, delay, len) => { const Sy = App.Synth; if (Sy?.seqDrums) { Sy.drumPad(o, v, delay, len); if (!Sy.seqEP) return } App.hit(36 + g * 12 + o, v, App.Pads.settings.ch, delay, len) };
+  const melSnd = () => { const Sy = App.Synth; return Sy?.seqSynth ? (Sy.seqEP ? 'both' : 'synth') : undefined };
   function fire(pat, i, delay, stepMs, isRoll, k) {
-    const padCh = App.Pads.settings.ch;
     for (const key in pat.tracks) {
       const s = pat.tracks[key][i]; if (!s) continue;
       if (!isRoll && s.c < 100 && Math.random() * 100 >= s.c) continue;
       const [g, o] = key.split(':').map(Number);
-      if (isRoll) { const v = clamp(Math.round(s.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127); if (g === 4) App.Pads.playLocal(o, v, delay); else App.hit(36 + g * 12 + o, v, padCh, delay, stepMs * 0.6); continue }
+      if (isRoll) { const v = clamp(Math.round(s.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127); if (g === 4) App.Pads.playLocal(o, v, delay); else padOut(g, o, v, delay, stepMs * 0.6); continue }
       const rr = s.r > 1 ? s.r : 1, gap = stepMs / rr;                // ratchet: r even hits inside the step, a touch quieter after the first
       for (let q = 0; q < rr; q++) {
         const v = rr === 1 ? s.v : q ? Math.max(1, Math.round(s.v * (s.rf === 'up' ? 0.55 + 0.45 * q / (rr - 1) : s.rf === 'down' ? 1 - 0.45 * q / (rr - 1) : 0.85))) : (s.rf === 'up' ? Math.round(s.v * 0.55) : s.v);
         if (g === 4) App.Pads.playLocal(o, v, delay + q * gap);
-        else App.hit(36 + g * 12 + o, v, padCh, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
+        else padOut(g, o, v, delay + q * gap, rr > 1 ? gap * 0.8 : s.l * stepMs * 0.9);
       }
     }
     const c = pat.chords[i];
-    if (c) App.Chord.play(c, delay, (isRoll ? 0.6 : c.l * 0.95) * stepMs, chordPrev);
+    if (c) App.Chord.play(c, delay, (isRoll ? 0.6 : c.l * 0.95) * stepMs, chordPrev, melSnd());
     const m = pat.mel?.[i];
-    if (m) App.Chord.note(m.n, isRoll ? clamp(Math.round(m.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127) : m.v, delay, (isRoll ? 0.6 : m.l * 0.92) * stepMs);
+    if (m) App.Chord.note(m.n, isRoll ? clamp(Math.round(m.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127) : m.v, delay, (isRoll ? 0.6 : m.l * 0.92) * stepMs, melSnd());
   }
   on('tick', t => {
     if (!playing) return;
@@ -297,6 +320,7 @@
       h('label', {}, 'Song chain (pattern numbers in order)', chain),
       h('div', {class: 'row'}, copyTo),
       h('div', {class: 'row'}, clr),
+      (() => { const c = h('input', {type: 'checkbox'}); c.checked = D.shakeClear !== false; c.onchange = () => { D.shakeClear = c.checked; save() }; return h('label', {class: 'chk'}, c, ' Shake the R1 to clear the pattern (asks first)') })(),
       h('details', {}, h('summary', {}, 'How it works'),
         h('ul', {}, h('li', {}, 'Pick a track (A–D are the EP groups, R1 is the R1\'s own sampler, Chd is chords), pick a pad, tap steps.'),
           h('li', {}, 'Hold a step to set velocity, chance and length.'),

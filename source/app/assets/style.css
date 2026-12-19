@@ -504,3 +504,12 @@ body.deck select{pointer-events:none}
 .liblist button.on{background:var(--hot);color:#141414}
 .libsel{min-height:1.2em}
 #sTracks button{padding-left:0;padding-right:0}
+
+.sy-octrow{margin:6px 6px}.sy-octrow button{flex:1;min-height:40px;font-size:12px}.sy-octrow .lbl{flex:1.1;text-align:center;margin:0}
+
+.kopart{border:2px solid var(--hot,#ff5a1f);border-radius:10px;padding:4px 8px 8px;margin:4px 0 10px;background:rgba(255,90,31,.06)}
+.kopart>summary{font-weight:700;letter-spacing:1px;padding:6px 0;cursor:pointer}
+.kodiv{font-weight:700;letter-spacing:2px;font-size:11px;color:var(--hot,#ff5a1f);border-top:2px dashed #34322e;padding-top:8px;margin:2px 0 6px}
+
+.syseq{border:1px solid #34322e;border-radius:8px;padding:4px 8px;margin:8px 4px}
+.syseq>summary{font-weight:700;padding:4px 0}

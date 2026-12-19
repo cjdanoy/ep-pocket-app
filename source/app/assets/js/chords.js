@@ -116,6 +116,8 @@
     hit(n, vel, delay, len) { if (S.sound !== 'synth') App.hit(n, vel, S.ch, delay, len); if (S.sound !== 'ep') App.Synth?.hit(n, vel, delay, len) }
   };
   const opts = () => Object.assign({}, S, {key: (S.key + transpose + 12) % 12});
+  /** like out.hit, but a caller (the sequencer) may pick the sound: 'ep', 'synth' or 'both' */
+  const hitVia = (snd, n, vel, delay, len) => { const s = snd || S.sound; if (s !== 'synth') App.hit(n, vel, S.ch, delay, len); if (s !== 'ep') App.Synth?.hit(n, vel, delay, len) };
 
   function release() {
     sounding.forEach((n, i) => out.off('c' + i));
@@ -541,13 +543,13 @@
     setKey(k, scale) { if (k != null) S.key = ((k % 12) + 12) % 12; if (scale && SCALES[scale]) S.scale = scale; save(); prev = null; if (!cur) idle(); markKeys() },
     toggle(k) { if (k === 'hold') $('cHold').click(); else if (k === 'arp') $('cArp').click(); else if (k === 'gyro') $('cGyro').click() },
     /** One note through the chord channel and sound (the sequencer's Mel track, the step library). */
-    note(n, vel, delay, lenMs) { out.hit(n, vel, delay, lenMs) },
+    note(n, vel, delay, lenMs, snd) { hitVia(snd, n, vel, delay, lenMs) },
     /** Play a stored chord step from the sequencer. */
-    play(step, delay, lenMs, prevRef) {
+    play(step, delay, lenMs, prevRef, snd) {
       const o = Object.assign({}, S, {oct: step.oct ?? S.oct});
       const c = build(step.root, step.quals || [], o, prevRef.notes, {});
       prevRef.notes = c.notes;
-      c.notes.forEach((n, i) => out.hit(n, step.vel || S.vel, delay + (S.strum ? S.strum * i : 0), lenMs));
+      c.notes.forEach((n, i) => hitVia(snd, n, step.vel || S.vel, delay + (S.strum ? S.strum * i : 0), lenMs));
       return c;
     },
     /** iPad notes through the chord engine: the note picks the root and octave. */

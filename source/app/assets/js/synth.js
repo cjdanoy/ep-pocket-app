@@ -260,7 +260,16 @@
   }
 
   /* ================= live playing ================= */
-  const S = Object.assign({cur: 0, user: [], patch: null, sec: 'osc', focus: null, oct: 4, vel: 100}, store.get('synth', {}));
+  const S = Object.assign({cur: 0, user: [], patch: null, sec: 'osc', focus: null, oct: 4, vel: 100, seqSynth: false, seqDrums: false, kit: '808 classic', seqEP: false}, store.get('synth', {}));
+  /* Built-in drum kits for the sequencer's pad tracks: pad label → [drum patch, semitones]. */
+  const KITS = {
+    '808 classic': {1: ['808 kick', 0], 2: ['808 kick', -5], 3: ['Tom', -5], 4: ['Snare', 0], 5: ['Clap', 0], 6: ['Rim', 0], 7: ['Closed hat', 0], 8: ['Open hat', 0], 9: ['Shaker', 0], '.': ['Cowbell', 0], 0: ['Conga', 0], ENT: ['Zap', 0]},
+    'Techno': {1: ['Techno kick', 0], 2: ['Punch kick', 0], 3: ['Tom', -7], 4: ['Clap', 0], 5: ['Snare', 2], 6: ['Rim', 0], 7: ['Closed hat', 0], 8: ['Open hat', 0], 9: ['Shaker', 0], '.': ['Glitch perc', 0], 0: ['Cowbell', -3], ENT: ['Zap', -12]},
+    'Boom bap': {1: ['Punch kick', 0], 2: ['808 kick', 0], 3: ['Conga', -5], 4: ['Fat snare', 0], 5: ['Snare', 0], 6: ['Rim', 0], 7: ['Closed hat', -2], 8: ['Open hat', -2], 9: ['Shaker', 0], '.': ['Tom', 0], 0: ['Conga', 0], ENT: ['Clap', 3]},
+    'Glitch': {1: ['Punch kick', 3], 2: ['Techno kick', 0], 3: ['Zap', 0], 4: ['Glitch perc', 0], 5: ['Clap', 5], 6: ['Rim', 7], 7: ['Closed hat', 4], 8: ['Shaker', 5], 9: ['Glitch perc', 7], '.': ['Zap', 12], 0: ['Cowbell', 7], ENT: ['Glitch perc', -5]},
+    'Latin perc': {1: ['808 kick', 0], 2: ['Conga', -7], 3: ['Conga', 0], 4: ['Rim', 0], 5: ['Clap', 0], 6: ['Cowbell', 0], 7: ['Shaker', 0], 8: ['Closed hat', 0], 9: ['Conga', 5], '.': ['Tom', 5], 0: ['Tom', -2], ENT: ['Cowbell', 5]}
+  };
+  if (!KITS[S.kit]) S.kit = '808 classic';
   const fix = p => { try { return merge(p && p.kind === 'drum' ? DRUM : SYN, p || {}) } catch { return SYN() } };
   S.patch = S.patch ? fix(S.patch) : JSON.parse(JSON.stringify(PRESETS[0]));
   S.user = (S.user || []).map(fix);
@@ -292,6 +301,12 @@
     hit(n, vel, delay, lenMs, patchName) { const i = instFor(patchName); if (i) i.play(n, vel, when(delay), Math.max(0.03, (lenMs || 200) / 1000)) },
     names: () => [...PRESETS, ...S.user].map(p => ({name: p.name, kind: p.kind})),
     get patch() { return S.patch },
+    /* the sequencer asks these: play its Mel/Chd tracks on this synth, its pad tracks on a built-in kit, and also send to the EP? */
+    get seqSynth() { return !!S.seqSynth }, get seqDrums() { return !!S.seqDrums }, get seqEP() { return !!S.seqEP }, KITS,
+    drumPad(off, vel, delay, lenMs) {
+      const lab = App.Pads.LAY.find(x => x[1] === off)?.[0], d = KITS[S.kit][lab]; if (!d) return;
+      const i = instFor(d[0]); if (i) i.play(48 + d[1], vel, when(delay), Math.max(0.05, (lenMs || 200) / 1000));
+    },
     setPatch(p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() }
   };
   App.Synth = Synth;
@@ -421,7 +436,7 @@
     for (let i = 0; i < 13; i++) {
       const n = (S.oct + 1) * 12 + i, black = [1, 3, 6, 8, 10].includes(i % 12);
       const st = `--h:${((i % 12) * 210) % 360}` + (style !== 'piano' ? `;grid-row:${black ? 1 : 2};grid-column:${COL[i]} / span 2` : '');
-      keys.append(h('button', {class: 'sy-k' + (black ? ' b' : ''), 'data-n': n, style: st}, kind === 'drum' ? (i === 0 ? '●' : '') : KN[i % 12]));
+      keys.append(h('button', {class: 'sy-k' + (black ? ' b' : ''), 'data-n': n, 'data-i': i, style: st}, kind === 'drum' ? (i === 0 ? '●' : '') : KN[i % 12]));
     }
     TAB.replaceChildren(
       h('div', {class: 'row'},
@@ -430,10 +445,30 @@
         h('button', {class: 'nf', onclick: useSheet}, 'Use ▸')),
       h('div', {class: 'seg'}, ...Object.entries(SECNAMES[kind]).map(([k, t]) => h('button', {'aria-pressed': S.sec === k, onclick: () => { S.sec = k; save(); draw() }}, t))),
       h('div', {class: 'sy-params'}, params().map(row)),
-      h('div', {class: 'row'}, h('button', {class: 'nf', onclick: () => { S.oct = clamp(S.oct - 1, 0, 8); save(); draw() }}, '−'),
-        h('span', {class: 'lbl', style: 'text-align:center'}, kind === 'drum' ? 'Tap to hit · keys tune it' : 'Octave ' + S.oct + (S.focus ? ' · wheel: ' + (params().find(d => d[0] === S.focus)?.[1] || '') : '')),
-        h('button', {class: 'nf', onclick: () => { S.oct = clamp(S.oct + 1, 0, 8); save(); draw() }}, '+')),
-      keys);
+      // big octave buttons, kept off the screen edges (the R1's touch is weakest right at the edge)
+      h('div', {class: 'row sy-octrow'}, h('button', {class: 'nf', onclick: () => octave(-1)}, '◀ OCT'),
+        h('span', {class: 'lbl', id: 'syOct'}, 'Octave ' + S.oct + (kind === 'drum' ? ' · pitch' : '')),
+        h('button', {class: 'nf', onclick: () => octave(1)}, 'OCT ▶')),
+      keys, seqBox());
+  }
+  /* the built-in sounds with the sequencer (toggles) */
+  function seqBox() {
+    const chk = (k, label, after) => { const c = h('input', {type: 'checkbox'}); c.checked = !!S[k]; c.onchange = () => { S[k] = c.checked; save(); after?.() }; return h('label', {class: 'chk'}, c, ' ' + label) };
+    const kit = h('select', {'aria-label': 'Drum kit'}, ...Object.keys(KITS).map(k => h('option', {value: k, selected: S.kit === k}, k)));
+    kit.onchange = () => { S.kit = kit.value; save(); [3, 7, 9, 4].forEach((o, n) => setTimeout(() => Synth.drumPad(o, 110, 0, 200), n * 160)) };
+    return h('details', {class: 'syseq', open: S.seqSynth || S.seqDrums},
+      h('summary', {}, '🔁 Play along with SEQ'),
+      chk('seqSynth', 'Mel + Chd tracks play this synth sound'),
+      chk('seqDrums', 'Pad tracks A–D play a built-in drum kit'),
+      h('label', {}, 'Kit ', kit),
+      chk('seqEP', 'Also send those tracks to the K.O. II'),
+      h('p', {class: 'lbl'}, 'Kits: 1-2 kicks · 3 tom/perc · 4-6 snare, clap, rim · 7-9 hats, shaker · . 0 ENT extras. The kit plays through the R1 like this synth.'));
+  }
+  function octave(d) {
+    S.oct = clamp(S.oct + d, 0, 8); save();
+    for (const k of TAB.querySelectorAll('.sy-k')) k.dataset.n = (S.oct + 1) * 12 + (+k.dataset.i);     // retune the keys in place: no redraw, no scroll jump
+    const l = $('syOct'); if (l) l.textContent = 'Octave ' + S.oct + (S.patch.kind === 'drum' ? ' · pitch' : '');
+    App.toast('Octave ' + S.oct, 600);
   }
   // keyboard
   const kptr = new Map();
@@ -441,7 +476,7 @@
     const k = e.target.closest('.sy-k'); if (!k) return;
     e.preventDefault(); try { TAB.setPointerCapture(e.pointerId) } catch {}
     const n = +k.dataset.n; k.classList.add('down');
-    if (S.patch.kind === 'drum') { Synth.hit(n - S.oct * 12 + 48, S.vel, 0, 200); setTimeout(() => k.classList.remove('down'), 120); return }
+    if (S.patch.kind === 'drum') { Synth.hit(n - 12, S.vel, 0, 200); setTimeout(() => k.classList.remove('down'), 120); return }
     kptr.set(e.pointerId, k); Synth.noteOn('k' + e.pointerId, n, S.vel, 0);
   });
   const upK = e => { const k = kptr.get(e.pointerId); if (!k) return; kptr.delete(e.pointerId); k.classList.remove('down'); Synth.noteOff('k' + e.pointerId) };

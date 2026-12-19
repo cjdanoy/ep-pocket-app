@@ -371,7 +371,11 @@
         const d = delay + r * stepMs / reps, v = r ? Math.max(1, Math.round(vel * (0.8 - r * 0.1))) : vel;
         if (l.syn && App.Synth) App.Synth.hit(60, v, d, Math.min(400, stepMs / reps), l.syn);
         else if (l.note == null && l.g === 4) App.Pads.playLocal(l.o, v, d);
-        else App.hit(noteOf(l), v, chOf(l), d, Math.min(80, stepMs / reps * 0.8));
+        else {
+          const Sy = App.Synth;                         // Synth tab → "pad tracks play a built-in kit" covers Euclid lanes on EP pads too
+          if (Sy?.seqDrums && l.note == null && l.g >= 0 && l.g < 4) { Sy.drumPad(l.o, v, d, Math.min(200, stepMs / reps)); if (!Sy.seqEP) continue }
+          App.hit(noteOf(l), v, chOf(l), d, Math.min(80, stepMs / reps * 0.8));
+        }
       }
     });
   });

@@ -52,7 +52,10 @@
 
   /* ---- UI ---- */
   const box = h('div', {id: 'poBox'});
-  $('t-ko').append(h('h3', {}, 'PO-32 Tonic'), box);
+  // its own partition at the top of KO II, apart from the K.O. II sound manager below (folds away; remembers)
+  const part = h('details', {class: 'kopart', id: 'tonicPart'}, h('summary', {}, '🥁 PO-32 Tonic', h('span', {class: 'lbl'}, ' · drum kits + patterns by sound')), box);
+  part.open = App.store.get('tonicOpen', true); part.ontoggle = () => App.store.set('tonicOpen', part.open);
+  $('t-ko').prepend(part, h('div', {class: 'kodiv'}, '📦 K.O. II SOUNDS'));
   const opt = (v, t, cur) => h('option', {value: v, selected: String(cur) === String(v)}, t);
   function draw() {
     const s = K.sounds[slot];
