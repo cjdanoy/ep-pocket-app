@@ -337,6 +337,9 @@
   }
   function drawUI() {
     if (box.hidden) return;
+    // 🎵 Melody | 🥁 Drums
+    const modeSeg = h('div', {class: 'seg genmode'}, ...[['mel', '🎵 Melody'], ['drums', '🥁 Drums']].map(([v, t]) => h('button', {'aria-pressed': String((G.mode || 'mel') === v), onclick: () => { G.mode = v; saveG(); stopHear(); App.GenDrums?.stop(); drawUI() }}, t)));
+    if (G.mode === 'drums' && App.GenDrums) { box.replaceChildren(modeSeg, App.GenDrums.ui()); return }
     const sel = (label, k, opts, after) => { const s = h('select', {'aria-label': label}, ...opts.map(([v, t]) => h('option', {value: v, selected: String(G[k]) === String(v)}, t))); s.onchange = () => { G[k] = isNaN(+s.value) ? s.value : +s.value; saveG(); after?.() }; return s };
     const seg = (k, opts) => h('div', {class: 'seg'}, ...opts.map(([v, t]) => h('button', {'aria-pressed': String(G[k] === v), onclick: () => { G[k] = v; saveG(); drawUI() }}, t)));
     const rng = (label, k, mn, mx, st = 1, fmt = v => v) => { const o = h('b', {}, fmt(G[k])), r = h('input', {type: 'range', min: mn, max: mx, step: st, value: G[k]}); r.oninput = () => { G[k] = +r.value; o.textContent = fmt(G[k]); saveG() }; return h('label', {class: 'lbl'}, label + ' ', o, r) };
@@ -344,7 +347,7 @@
     const key = h('select', {'aria-label': 'Key'}, ...App.Chord.NN.map((n, i) => h('option', {value: i, selected: App.Chord.settings.key === i}, n))); key.onchange = () => { App.Chord.setKey(+key.value, null); drawUI() };
     const sc = h('select', {'aria-label': 'Scale'}, ...Object.keys(App.Chord.SCALES).map(k => h('option', {value: k, selected: App.Chord.settings.scale === k}, k))); sc.onchange = () => { App.Chord.setKey(null, sc.value); drawUI() };
     const cv = h('canvas', {class: 'genroll', width: 448, height: 120});
-    box.replaceChildren(
+    box.replaceChildren(modeSeg,
       h('div', {class: 'row'}, h('button', {class: 'loopbig genbig', onclick: make}, '🎲 GENERATE')),
       cv,
       h('div', {class: 'lbl gencap'}, cur ? cur.style + ' · ' + cur.bars + ' bars · ' + cur.key + ' ' + cur.scale + ' · ' + cur.notes.filter(x => x.s != null).length + ' notes' : 'Learned from ' + Object.values(C).reduce((a, x) => a + x.length, 0) + ' real melodies and licks.'),
