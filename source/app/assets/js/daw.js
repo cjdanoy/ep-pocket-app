@@ -85,7 +85,7 @@
 
     pane.replaceChildren(
       h('div', {class: 'row'},
-        h('button', {class: 'big' + (playing ? ' on' : ''), onclick: () => playing ? stop() : play()}, playing ? '■ Stop' : '▶ Play'),
+        h('button', {class: 'big' + (playing || joinPending ? ' on' : ''), onclick: () => playing || joinPending ? stop() : userPlay()}, playing ? '■ Stop' : joinPending ? '… waiting' : '▶ Play'),
         h('button', {class: D.loop ? 'on' : '', onclick: () => { D.loop = !D.loop; save(); draw() }}, 'Loop'),
         h('button', {class: D.click ? 'on' : '', title: 'Metronome', onclick: () => { D.click = !D.click; store.set('daw', D); draw() }}, 'Click'),
         h('button', {onclick: bounce}, 'Bounce')),
@@ -137,9 +137,32 @@
       }
     }
   }
-  function play() {
+  /* Following a master clock (Link / the EP): the DAW starts when the master starts, on its first beat, and stops with it.
+     ▶ here while the master is stopped starts everyone (Link); while it's playing, the DAW joins on the next bar, in place. */
+  const follows = () => Clock.src !== 'int';
+  let base = null, joinPending = false;
+  on('extstart', () => { if (!follows()) return; base = Clock.n; if (D.tracks.some(t => t.clips.length) || armed.size) joinPending = true });
+  on('extstop', () => { if (follows() && playing) stop(true); joinPending = false });
+  on('tick', t => {
+    if (!follows() || base == null) return;
+    const rel = t.n - base, len = beats() * 24; if (rel < 0) return;
+    const at = App.ac().currentTime + t.delay / 1000;
+    if (joinPending && !playing && rel % 96 === 0) { joinPending = false; play(at - ((rel % len) / 24) * spb()); return }
+    if (playing && rel % len === 0) {                        // keep locked to the master once per loop
+      const drift = at - (startT + Math.round((at - startT) / (len / 24 * spb())) * (len / 24 * spb()));
+      if (Math.abs(drift) > 0.012) { startT += drift; nextLoop += drift; clickT += drift }
+    }
+  });
+  function userPlay() {
+    if (!follows()) return play();
+    if (Clock.run) { if (base == null) base = Clock.n - (Clock.n % 96); joinPending = true; App.toast('DAW joins on the next bar', 1000); draw(); return }
+    if (Clock.src === 'link') { Clock.play(true); joinPending = true; App.toast('Starting everyone · the DAW comes in with them', 1200) }
+    else App.toast('The EP is the master: press play on the EP and the DAW follows', 2200);
+  }
+  function play(at) {
     const ctx = App.ac(); playing = true;
-    startT = ctx.currentTime + 0.08; nextLoop = startT;
+    startT = at != null ? at : ctx.currentTime + 0.08; nextLoop = startT;
+    while (nextLoop + beats() * spb() < ctx.currentTime) nextLoop += beats() * spb();
     if (Clock.src === 'int') { Clock.want('daw', true) }
     const tick = () => {
       if (!playing) return;
@@ -147,11 +170,13 @@
       if (D.click) while (clickT < now + 0.3) { blip(clickT, clickN % 4 === 0); clickT += spb(); clickN++ } else { const b = Math.ceil((now - startT) / spb()); clickN = b; clickT = startT + b * spb() }
       if (nextLoop < now + 0.3) { schedule(nextLoop); if (D.loop) nextLoop += len; else { nextLoop = Infinity; setTimeout(() => { if (playing && !D.loop) stop() }, (len + 0.2) * 1000) } }
     };
-    clickT = startT; clickN = 0;
-    for (const ti of armed) startRecAt(ti, startT, 0);
+    { const b = Math.max(0, Math.ceil((ctx.currentTime - startT) / spb())); clickT = startT + b * spb(); clickN = b }
+    for (const ti of armed) { const bar = 4 * spb(), k = Math.max(0, Math.ceil((ctx.currentTime - startT - 0.005) / bar)); startRecAt(ti, startT + k * bar, (k * 4) % beats()) }
     tick(); timer = setInterval(tick, 50); head(); draw(); App.emit('transport', {on: true});
   }
-  function stop() {
+  function stop(fromMaster) {
+    if (!fromMaster && follows() && Clock.src === 'link' && Clock.run) Clock.play(false);   // ■ here stops everyone when following Link
+    joinPending = false;
     playing = false; clearInterval(timer); cancelAnimationFrame(raf);
     for (const s of srcs) try { s.stop() } catch {}
     srcs = []; Clock.want('daw', false); for (const ti of [...recs.keys()]) recLink(ti); for (const t of recTimers) clearTimeout(t); recTimers = []; draw(); App.emit('transport', {on: false});
@@ -161,7 +186,7 @@
     const el = $('dPlay'); if (el && playing) { const len = beats() * spb(), p = ((App.ac().currentTime - startT) % len + len) % len; el.style.left = 70 + p / spb() * CELL + 'px'; el.style.display = 'block' }
     if (playing) raf = requestAnimationFrame(head);
   }
-  const posBeat = () => playing ? Math.floor((((App.ac().currentTime - startT) % (beats() * spb())) / spb()) / D.snap) * D.snap : 0;
+  const posBeat0 = () => playing ? Math.floor((((App.ac().currentTime - startT) % (beats() * spb())) / spb()) / D.snap) * D.snap : 0;
 
   /* ---------- record Link Audio inputs onto their tracks (several at once is fine) ---------- */
   let clickT = 0, clickN = 0, recTimers = [];
@@ -291,5 +316,5 @@
 
   on('libchange', () => { if (App.tab === 'link' && !playing) draw() });
   on('bpm', () => { if (playing) live(); if (App.tab === 'link') draw() });
-  App.DAW = {show: draw, stop, play, bounce, get D() { return D }, get playing() { return playing }, setName(i, n) { if (n && D.tracks[i] && D.tracks[i].name !== n) { D.tracks[i].name = n.slice(0, 14); save(); if (!pane.hidden) draw() } }};
+  App.DAW = {show: draw, stop, play: userPlay, bounce, get D() { return D }, get playing() { return playing }, setName(i, n) { if (n && D.tracks[i] && D.tracks[i].name !== n) { D.tracks[i].name = n.slice(0, 14); save(); if (!pane.hidden) draw() } }};
 })();

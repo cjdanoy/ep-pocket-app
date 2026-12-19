@@ -136,6 +136,8 @@ public class LinkAudioBridge {
   final Track[] tracks = new Track[SLOTS];
   private Thread pump;
   private volatile boolean running, monitor = true;
+  private volatile float master = 1f;      // follows the R1 volume (the pinned output isn't on the media volume)
+  void setMaster(float g) { master = Math.max(0f, Math.min(1f, g)); }
   private volatile android.media.AudioDeviceInfo outDev, out2Dev; private volatile boolean outChanged;
   private final Listener l;
   LinkAudioBridge(Listener l) { this.l = l; for (int i = 0; i < SLOTS; i++) tracks[i] = new Track(); }
@@ -255,7 +257,8 @@ public class LinkAudioBridge {
           if (t.mute || !t.monitor || (soloOn && !t.solo)) continue;
           for (int i = 0; i < B * 2; i++) mix[i] += tb[i];
         }
-        for (int i = 0; i < B * 2; i++) { float v = mix[i]; v = v > 1 ? 1 : v < -1 ? -1 : v; outS[i] = (short) (v * 32767); }
+        final float mg = master;
+        for (int i = 0; i < B * 2; i++) { float v = mix[i] * mg; v = v > 1 ? 1 : v < -1 ? -1 : v; outS[i] = (short) (v * 32767); }
         if (monitor && track != null) { track.write(outS, 0, B * 2); if (track2 != null) track2.write(outS, 0, B * 2, AudioTrack.WRITE_NON_BLOCKING); }
       }
       if (!any) nWait(10);

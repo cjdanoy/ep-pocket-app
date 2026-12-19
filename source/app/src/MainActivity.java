@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
     if (!SpeakerCopy.usbMissed(this)) { if (usbCopy.running()) new Thread(usbCopy::stop).start(); js("window.__route&&__route('ok')"); return; }
     if (usbCopy.running()) return;
     if (ClipService.projection == null) { if (!usbAsked) { usbAsked = true; js("window.__route&&__route('askusb')"); ui.post(() -> setArm(true)); } return; }
+    linkGain();
     String r = usbCopy.start(this, ClipService.projection, usb);
     js("window.__route&&__route(" + JSONObject.quote("ok".equals(r) ? "usbfixed" : r) + ")");
   }
@@ -653,6 +654,14 @@ public class MainActivity extends Activity {
     synchronized (devs) { for (Map.Entry<String, Dev> e : devs.entrySet()) if (e.getKey().startsWith("bt:") && e.getValue().in != null) ps.add(e.getValue().in); }
     for (MidiInputPort p : ps) try { p.send(m, off, n); } catch (Exception ignored) {}
   }
+  /** Link Audio follows the R1 volume (squared, so it feels like a volume knob). */
+  void linkGain() {
+    android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+    if (am == null) return;
+    if (link == null) { float q = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (float) Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)); SpeakerCopy.gain = q * q; return; }
+    float r = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) / (float) Math.max(1, am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+    link.setMaster(r * r); SpeakerCopy.gain = r * r;
+  }
   private MidiInputPort port(String id) {
     synchronized (devs) { Dev x = devs.get(id); return x == null ? null : x.in; }
   }
@@ -801,6 +810,7 @@ public class MainActivity extends Activity {
       android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
       if (am == null) return "";
       if (dir != 0) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir > 0 ? android.media.AudioManager.ADJUST_RAISE : android.media.AudioManager.ADJUST_LOWER, 0);
+      linkGain();
       return am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) + "/" + am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
     }
     /** Opens another app by package (e.g. R1-Muse) or, with "home", Android's default-home settings. */
@@ -999,6 +1009,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean linkStart() {
       if (!LinkAudioBridge.AVAILABLE) return false;
       try { if (mlock == null) { mlock = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createMulticastLock("eppocket-link"); mlock.setReferenceCounted(false); } mlock.acquire(); } catch (Exception ignored) {}
+      linkGain();
       return link.start("EP Pocket");
     }
     @JavascriptInterface public void linkStop() { link.stop(); try { if (mlock != null) mlock.release(); } catch (Exception ignored) {} }

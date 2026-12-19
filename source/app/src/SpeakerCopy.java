@@ -17,6 +17,7 @@ import android.os.Process;
  *  It captures only EP Pocket's own sound, and plays the copy with a usage that isn't captured, so it can't feed back. */
 class SpeakerCopy {
   AudioDeviceInfo target;   // where the copy plays
+  static volatile float gain = 1f;   // the R1 volume: the copy isn't on the media volume, so it's applied here
   private volatile boolean on;
   private Thread th;
   boolean running() { return on; }
@@ -92,7 +93,12 @@ class SpeakerCopy {
       byte[] b = new byte[RATE / 100 * 4];                   // 10 ms
       try {
         rec.startRecording(); out.play();
-        while (on) { int n = rec.read(b, 0, b.length); if (n > 0) out.write(b, 0, n, AudioTrack.WRITE_NON_BLOCKING); }
+        while (on) {
+          int n = rec.read(b, 0, b.length); if (n <= 0) continue;
+          float g = gain;
+          if (g < 0.999f) for (int i = 0; i + 1 < n; i += 2) { int v = (short) ((b[i] & 255) | (b[i + 1] << 8)); v = (int) (v * g); b[i] = (byte) v; b[i + 1] = (byte) (v >> 8); }
+          out.write(b, 0, n, AudioTrack.WRITE_NON_BLOCKING);
+        }
       } catch (Exception ignored) {
       } finally { try { rec.stop(); } catch (Exception ignored) { } rec.release(); try { out.stop(); } catch (Exception ignored) { } out.release(); on = false; }
     }, "speaker-copy");
