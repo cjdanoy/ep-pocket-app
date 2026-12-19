@@ -191,7 +191,8 @@ JNIEXPORT void JNICALL FN(nPlay)(JNIEnv*, jclass, jboolean play, jdouble q) {
   std::lock_guard<std::mutex> l(gApi);
   if (!gLink) return;
   auto st = gLink->captureAppSessionState();
-  st.setIsPlayingAndRequestBeatAtTime(play, gLink->clock().micros(), 0, q);
+  if (play) st.setIsPlayingAndRequestBeatAtTime(true, gLink->clock().micros(), 0, q);   // start: everyone begins at beat 0 of the next bar
+  else st.setIsPlaying(false, gLink->clock().micros());                                  // stop: just stop, don't move the grid
   gLink->commitAppSessionState(st);
 }
 JNIEXPORT void JNICALL FN(nStartStopSync)(JNIEnv*, jclass, jboolean on) {

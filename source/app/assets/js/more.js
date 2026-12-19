@@ -22,7 +22,7 @@
     h('label', {class: 'row'}, h('span', {}, 'Send clock to the EP so it follows the R1'), h('span', {class: 'nf'}, sendOut)),
     h('p', {class: 'lbl', id: 'clkTip'}),
     h('div', {id: 'lkBox', hidden: true},
-      h('div', {class: 'row'}, h('button', {onclick: () => Clock.play(true)}, '▶ Start everyone'), h('button', {onclick: () => Clock.play(false)}, '■ Stop everyone')),
+      h('div', {class: 'row'}, h('button', {onclick: () => App.everyone(true)}, '▶ Start everyone'), h('button', {onclick: () => App.everyone(false)}, '■ Stop everyone')),
       h('label', {}, h('span', {id: 'lkOffT'}), lkOff),
       h('details', {}, h('summary', {}, 'Syncing the iPad and the EP'),
         h('ol', {}, h('li', {}, 'Put the R1 and the iPad on the same Wi-Fi.'),

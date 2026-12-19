@@ -1,6 +1,6 @@
 /* EP Pocket core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.17.0';
+  const VERSION = '2.17.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -35,6 +35,18 @@ window.App = (() => {
     const daw = App.DAW, dawOpen = tab === 'link';
     if (App.Seq?.playing || daw?.playing) { if (App.Seq?.playing) App.Seq.play(); if (daw?.playing) daw.stop() }
     else if (dawOpen) daw.play(); else App.Seq?.play();
+    setTimeout(drawPP, 60);
+  }
+  /* Start / Stop everyone: the R1 sequencer, the DAW, the EP, and Link peers, whatever the clock source */
+  function everyone(on) {
+    if (Clock.src === 'link') { Clock.play(on); if (!on) { App.Seq?.playing && App.Seq.play(); App.DAW?.playing && App.DAW.stop() } return }
+    if (on) {
+      if (Clock.src === 'ext') return toast('The EP sets the tempo: press play on the EP');
+      if (!App.Seq?.playing) App.Seq?.play(); else Clock.epStart();
+    } else {
+      if (App.Seq?.playing) App.Seq.play(); if (App.DAW?.playing) App.DAW.stop();
+      Clock.want('keep', false); if (Clock.src === 'int') Clock.epStop();
+    }
     setTimeout(drawPP, 60);
   }
   function drawPP() { const b = $('rot'); if (!b) return; const on = !!(App.Seq?.playing || App.DAW?.playing); b.textContent = on ? '❚❚' : '▶'; b.classList.toggle('on', on); b.setAttribute('aria-label', on ? 'Pause' : 'Play') }
@@ -157,7 +169,7 @@ window.App = (() => {
     switch (a) {
       case 'play': transport(); break;
       case 'seq': App.Seq?.play(); setTimeout(() => say(App.Seq?.playing ? '▶ Playing' : '■ Stopped'), 80); break;
-      case 'link': if (Clock.src === 'link') { Clock.play(!Clock.run); say(Clock.run ? '■ Stop everyone' : '▶ Start everyone') } else say('Clock isn\'t on Ableton Link'); break;
+      case 'link': { const on = !(Clock.run || App.Seq?.playing); everyone(on); say(on ? '▶ Start everyone' : '■ Stop everyone') } break;
       case 'rec': if (!N?.clipState) return say('Works in the R1 app'); { const st = N.clipState(); if (st === 'armed' || st === 'rec') N.clipToggle(); else N.clipArm(true) } break;
       case 'monrec': App.Clips?.monRec?.(); break;
       case 'next': navTab(1); break;
@@ -472,5 +484,5 @@ window.App = (() => {
 
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport};
+    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport, everyone};
 })();

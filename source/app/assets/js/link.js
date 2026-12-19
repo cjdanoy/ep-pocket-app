@@ -19,8 +19,8 @@
       ? (lk.peers > 0 ? `${lk.peers} Link peer${lk.peers > 1 ? 's' : ''} · ${Math.round(Clock.bpm * 10) / 10} BPM · ${lk.playing ? '▶ playing' : '■ stopped'}` : 'Looking for Link apps on this Wi-Fi…')
       : src === 'ext' ? 'The EP sets the tempo (EP clock out: system code 102).' : `${Math.round(Clock.bpm)} BPM from the R1. The EP follows (EP clock in: system code 101).`;
     clockBox.replaceChildren(seg, h('p', {class: 'lbl'}, st),
-      h('div', {class: 'row'}, h('button', {onclick: () => { Clock.epStart(); setTimeout(drawClock, 300) }}, src === 'link' ? '▶ Start everyone' : '▶ Start EP'),
-        h('button', {onclick: () => { Clock.epStop(); setTimeout(drawClock, 300) }}, src === 'link' ? '■ Stop everyone' : '■ Stop EP')),
+      h('div', {class: 'row'}, h('button', {onclick: () => { App.everyone(true); setTimeout(drawClock, 300) }}, '▶ Start everyone'),
+        h('button', {onclick: () => { App.everyone(false); setTimeout(drawClock, 300) }}, '■ Stop everyone')),
       src === 'link' && lk.peers > 0 && !lk.playing ? h('p', {class: 'lbl'}, 'Pressing play on the other device does nothing? Turn on Start Stop Sync in its Link settings.') : '');
   }
   on('clocksrc', drawClock); on('linkplay', drawClock); on('linkpeers', drawClock); on('bpm', () => { if (App.tab === 'link') drawClock() });

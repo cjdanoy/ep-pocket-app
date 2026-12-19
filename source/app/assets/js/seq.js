@@ -21,6 +21,7 @@
   root.append(
     h('div', {class: 'row'},
       h('button', {id: 'sPlay', class: 'nf', style: 'width:54px'}, '▶'),
+      h('button', {id: 'sSolo', class: 'nf', title: 'Stop only the sequencer; the EP and the project keep running', style: 'width:54px', hidden: true}, '■ seq'),
       h('button', {id: 'sRec', class: 'nf', style: 'width:46px'}, '●'),
       h('button', {id: 'sPat'}, ''),
       h('button', {id: 'sBpm'}, ''),
@@ -41,6 +42,7 @@
     const p = P();
     $('sPlay').textContent = playing ? '■' : (Clock.src === 'ext' ? '▶ EP' : Clock.src === 'link' ? '▶ Link' : '▶');
     $('sPlay').classList.toggle('on', playing);
+    $('sSolo').hidden = !playing;
     $('sRec').classList.toggle('on', rec);
     $('sPat').textContent = (D.mode === 'song' ? 'Song · ' : '') + 'Pattern ' + (D.cur + 1) + ' · ' + p.len;
     $('sBpm').textContent = Clock.src === 'ext' ? 'EP clock' + (Clock.extBpm ? ' ' + Math.round(Clock.extBpm) : '') : Clock.src === 'link' ? 'Link ' + Clock.bpm + (Clock.link.peers > 0 ? ' · ' + Clock.link.peers + ' peer' + (Clock.link.peers > 1 ? 's' : '') : ' · alone') : Clock.bpm + ' BPM';
@@ -130,19 +132,34 @@
 
   /* ---------- transport ---------- */
   function play() {
-    if (Clock.src === 'link') { Clock.play(!playing); return }
-    if (playing) return stop();
+    if (playing) { if (Clock.src === 'link') Clock.play(false); else stop(); return }
+    if (Clock.run) return rejoin();                          // the project is still running (seq-only stop, Link, the EP, the DAW): come back in on the next bar
+    if (Clock.src === 'link') { Clock.play(true); return }
     if (Clock.src === 'ext') { App.toast('Press play on the EP. It needs MIDI clock out on (system code 102).'); armedExt = true; return }
     begin();
     if (Clock.sendOut && Clock.src === 'int' && !App.store.get('epClkTip')) { App.store.set('epClkTip', 1); App.toast('The EP starts and stops with the R1 when its clock is set to receive (system code 101).', 3500) }
-    if (Clock.run) { Clock.restart(); startN = 0 } else startN = 0;
+    startN = 0;
     Clock.want('seq', true);
+  }
+  /* stop only the R1's sequencer: the clock, the EP, Link and the DAW keep going */
+  function stopSeqOnly() {
+    if (!playing) return;
+    if (Clock.src === 'int') Clock.want('keep', true);
+    playing = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
+    if (Clock.src === 'int') Clock.want('seq', false);
+    App.allOff?.(); draw();
+    App.toast('Sequencer stopped · the project keeps running', 1500);
+  }
+  function rejoin() {
+    begin(); startN = Math.ceil((Clock.n + 1) / 96) * 96;
+    if (Clock.src === 'int') { Clock.want('seq', true); Clock.want('keep', false) }
+    App.toast('Sequencer comes in on the next bar', 1200);
   }
   let armedExt = false;
   function begin() { playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
   function stop() {
     playing = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
-    if (Clock.src === 'int') { Clock.want('seq', false); if (Clock.run && Clock.sendOut) App.send([0xFC]) }
+    if (Clock.src === 'int') { Clock.want('keep', false); Clock.want('seq', false) }
     App.panic(); draw();
   }
   on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin() } });
@@ -209,7 +226,7 @@
     if (App.tab === 'seq') draw();
   });
 
-  $('sPlay').onclick = play;
+  $('sPlay').onclick = play; $('sSolo').onclick = stopSeqOnly;
   $('sRec').onclick = () => { rec = !rec; draw() };
   $('sPat').onclick = () => settings();
   $('sBpm').onclick = () => App.show('more');
