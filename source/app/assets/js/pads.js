@@ -4,7 +4,7 @@
   // EP keypad layout top-left to bottom-right, with each pad's note offset in its group
   const LAY = [['7', 9], ['8', 10], ['9', 11], ['4', 6], ['5', 7], ['6', 8], ['1', 3], ['2', 4], ['3', 5], ['.', 0], ['0', 1], ['ENT', 2]];
   const GROUPS = ['A', 'B', 'C', 'D', 'R1'];
-  const S = Object.assign({group: 0, vel: 100, ch: 0, view: 'pads', r1: Array(12).fill(null), roll: false, rollRate: 6, rollFinger: true, rollRamp: 'flat'}, store.get('pads', {}));
+  const S = Object.assign({group: 0, vel: 100, ch: 0, view: 'pads', r1: Array(12).fill(null), roll: false, rollRate: 6, rollFinger: true, rollRamp: 'flat', padOut: 'ep'}, store.get('pads', {}));
   const save = () => store.set('pads', S);
 
   const root = $('t-pads');
@@ -49,6 +49,8 @@
   function setVel(v) { S.vel = clamp(v, 1, 127); $('pVel').value = S.vel; $('pVelV').textContent = S.vel; save() }
 
   /** Play one of the R1's own sampler pads (offset 0-11). */
+  const toKit = () => S.padOut !== 'ep' && App.Synth, toEP = () => S.padOut !== 'kit';
+  function padHit(n, o, vel, delay, len) { if (toKit()) App.Synth.drumPad(o, vel, delay, len); if (toEP()) App.hit(n, vel, S.ch, delay, len) }
   function playLocal(o, vel, delay = 0) {
     const id = S.r1[o]; if (id == null || !App.Lib) return;
     App.Lib.play(id, vel / 127, delay);
@@ -76,7 +78,7 @@
       r.k++;
       const v = clamp(Math.round(S.rollRamp === 'up' ? r.vel * (0.45 + Math.min(1, r.k / 16) * 0.55) : S.rollRamp === 'down' ? r.vel * Math.max(0.2, 1 - r.k / 20) : r.vel), 1, 127);
       if (r.o != null) playLocal(r.o, v, t.delay);
-      else App.hit(r.n, v, S.ch, t.delay, t.ms * r.rate * 0.6);
+      else padHit(r.n, r.n - 36 - S.group * 12, v, t.delay, t.ms * r.rate * 0.6);
     }
   });
   const rollStart = (id, r) => { rolls.set(id, Object.assign({k: 0, first: true, at: performance.now()}, r)); App.Clock.wantTicks('roll', true) };
@@ -97,12 +99,13 @@
     }
     if (S.roll) {                                             // roll: short hits on the grid instead of one held note
       const n = +b.dataset.n, rate = rateFrom();
-      App.hit(n, S.vel, S.ch, 0, App.Clock.tickMs() * rate * 0.6);
+      padHit(n, o, S.vel, 0, App.Clock.tickMs() * rate * 0.6);
       ptr.set(e.pointerId, {roll: true}); rollStart(e.pointerId, {n, rate, vel: S.vel, y0: e.clientY, base: baseIdx()});
       emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
       return;
     }
-    App.noteOn('p' + e.pointerId, +b.dataset.n, S.vel, S.ch);
+    if (toKit()) App.Synth.drumPad(o, S.vel, 0, 400);
+    if (toEP()) App.noteOn('p' + e.pointerId, +b.dataset.n, S.vel, S.ch);
     ptr.set(e.pointerId, {note: +b.dataset.n});
     emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
   });
@@ -129,7 +132,10 @@
   $('pView').onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; save(); draw() } };
   $('pVel').oninput = e => setVel(+e.target.value);
   $('pRoll').onclick = () => { S.roll = !S.roll; save(); drawRoll(); App.toast(S.roll ? 'ROLL on: hold a pad to stutter it on the beat' + (S.rollFinger ? ' (slide up = faster)' : '') : 'ROLL off', 1600) };
-  $('pRollMore').onclick = () => App.sheet(b => b.append(h('h3', {}, 'Stutter roll'),
+  $('pRollMore').onclick = () => App.sheet(b => b.append(h('h3', {}, 'Pads A–D play on'),
+    h('div', {class: 'seg'}, ...[['ep', 'K.O. II'], ['kit', '🥁 Synth kit'], ['both', 'Both']].map(([v, t]) => h('button', {'aria-pressed': String(S.padOut === v), onclick: e => { S.padOut = v; save(); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)) }}, t))),
+    h('p', {class: 'lbl'}, 'Synth kit = the kit picked (or built) in Synth → Play along with SEQ.'),
+    h('h3', {}, 'Stutter roll'),
     (() => { const c = h('input', {type: 'checkbox'}); c.checked = S.rollFinger; c.onchange = () => { S.rollFinger = c.checked; save() }; return h('label', {class: 'chk'}, c, ' Slide while holding to change speed (up = faster, down = slower, starting from the speed you picked)') })(),
     h('label', {}, 'Velocity over the roll ', (() => { const s = h('select', {}, ...[['flat', 'Steady'], ['up', 'Build up'], ['down', 'Fade out']].map(([v, t]) => h('option', {value: v, selected: S.rollRamp === v}, t))); s.onchange = () => { S.rollRamp = s.value; save() }; return s })()),
     h('p', {class: 'lbl'}, 'Rolls lock to the clock (the R1, Link or the EP), so they always land on the beat.')));

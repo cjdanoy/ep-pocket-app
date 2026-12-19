@@ -110,14 +110,21 @@
     });
     return out;
   }
+  const toEP = () => S.sound === 'ep' || S.sound === 'both' || S.sound === 'ep+chops', toSyn = () => S.sound === 'synth' || S.sound === 'both', toChop = () => S.sound === 'chops' || S.sound === 'ep+chops';
   const out = {
-    on(id, n, vel, delay) { if (S.sound !== 'synth') App.noteOn(id, n, vel, S.ch, delay); if (S.sound !== 'ep') App.Synth?.noteOn(id, n, vel, delay) },
+    on(id, n, vel, delay) { if (toEP()) App.noteOn(id, n, vel, S.ch, delay); if (toSyn()) App.Synth?.noteOn(id, n, vel, delay); if (toChop()) App.ChopInst?.hit(n, vel, delay, 0) },
     off(id) { App.noteOff(id); App.Synth?.noteOff(id) },
-    hit(n, vel, delay, len) { if (S.sound !== 'synth') App.hit(n, vel, S.ch, delay, len); if (S.sound !== 'ep') App.Synth?.hit(n, vel, delay, len) }
+    hit(n, vel, delay, len) { if (toEP()) App.hit(n, vel, S.ch, delay, len); if (toSyn()) App.Synth?.hit(n, vel, delay, len); if (toChop()) App.ChopInst?.hit(n, vel, delay, len) }
   };
+  function drawChopPick() { const b = $('cChopPick'); if (b) b.replaceChildren(toChop() && App.ChopInst ? App.ChopInst.picker() : '') }
   const opts = () => Object.assign({}, S, {key: (S.key + transpose + 12) % 12});
   /** like out.hit, but a caller (the sequencer) may pick the sound: 'ep', 'synth' or 'both' */
-  const hitVia = (snd, n, vel, delay, len) => { const s = snd || S.sound; if (s !== 'synth') App.hit(n, vel, S.ch, delay, len); if (s !== 'ep') App.Synth?.hit(n, vel, delay, len) };
+  const hitVia = (snd, n, vel, delay, len) => {
+    const s = snd || S.sound;
+    if (s === 'ep' || s === 'both' || s === 'ep+chops') App.hit(n, vel, S.ch, delay, len);
+    if (s === 'synth' || s === 'both') App.Synth?.hit(n, vel, delay, len);
+    if (s === 'chops' || s === 'ep+chops') App.ChopInst?.hit(n, vel, delay, len);           // 🔪 a folder of chops played from the notes
+  };
 
   function release() {
     sounding.forEach((n, i) => out.off('c' + i));
@@ -537,7 +544,8 @@
       sel('Keys look like', 'keys', {tiles: 'Tiles (colour per note)', ring: 'Ring (circle of fifths)', piano: 'Piano'}, () => { layoutKeys(); markKeys(); App.Synth?.draw?.() }),
       sel('Scroll wheel', 'wheel', WHEEL),
       h('h3', {}, 'Sound'),
-      sel('Chords play on', 'sound', {ep: 'The EP (MIDI)', synth: 'Built-in synth', both: 'Both'}),
+      sel('Chords play on', 'sound', {ep: 'The EP (MIDI)', synth: 'Built-in synth', both: 'EP + synth', chops: '🔪 Chops (a Saved folder)', 'ep+chops': 'EP + chops'}, () => drawChopPick()),
+      h('div', {id: 'cChopPick'}, toChop() && App.ChopInst ? App.ChopInst.picker() : ''),
       h('h3', {}, 'Arp'),
       h('div', {class: 'row'},
         sel('Rate', 'arpRate', {12: '1/8', 6: '1/16', 4: '1/16T', 3: '1/32'}),

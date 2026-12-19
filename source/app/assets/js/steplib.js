@@ -183,7 +183,7 @@
       if (!t || t.tie) return;
       let l = 1; while (arr[i + l]?.tie) l++;
       hearT.push(setTimeout(() => {
-        const snd = App.Synth?.seqSynth ? (App.Synth.seqEP ? 'both' : 'synth') : undefined;
+        const snd = App.Seq?.snd?.();
         if (cat === 'Stabs') App.Chord.play({root: (App.Chord.settings.key + semis(t.deg, t.acc)) % 12, quals: [...(t.type ? [t.type] : []), ...(t.ext || [])].filter(q => QT.includes(q) || EX.includes(q)), oct: clamp(App.Chord.settings.oct + o.oct + t.oct, 1, 7), vel: 100}, 0, l * stepMs * 0.9, {notes: null}, snd);
         else App.Chord.note(midiOf(t, cat, o.oct), t.acc2 ? 118 : 96, 0, l * stepMs * 0.9, snd);
       }, i * stepMs));
@@ -242,14 +242,18 @@
   }
   /** EP / Synth / Both for the sequencer's notes (Mel + Chd), plus the synth patch: used by the library, Gen */
   function soundRow() {
-    const Sy = App.Synth; if (!Sy) return '';
-    const v = !Sy.seqSynth ? 'ep' : Sy.seqEP ? 'both' : 'synth';
-    const seg = h('div', {class: 'seg'}, ...[['ep', 'K.O. II'], ['synth', '🎹 Synth'], ['both', 'Both']].map(([k, t]) => h('button', {'aria-pressed': String(v === k), onclick: e => {
-      Sy.seqSynth = k !== 'ep'; if (k !== 'ep') Sy.seqEP = k === 'both';
-      for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)); pat.hidden = k === 'ep' }}, t)));
-    const pat = h('select', {'aria-label': 'Synth sound', hidden: v === 'ep'}, ...Sy.names().filter(p => p.kind !== 'drum').map(p => h('option', {value: p.name, selected: Sy.patch?.name === p.name}, '🎹 ' + p.name)));
-    pat.onchange = () => Sy.usePreset(pat.value);
-    return h('div', {}, h('div', {class: 'lbl'}, 'Notes play on'), seg, pat);
+    const Sy = App.Synth, CI = App.ChopInst; if (!Sy) return '';
+    const v = CI?.seq ? 'chops' : !Sy.seqSynth ? 'ep' : Sy.seqEP ? 'both' : 'synth';
+    const extra = h('div', {});
+    const fill = k => { extra.replaceChildren(
+      k === 'synth' || k === 'both' ? (() => { const pat = h('select', {'aria-label': 'Synth sound'}, ...Sy.names().filter(p => p.kind !== 'drum').map(p => h('option', {value: p.name, selected: Sy.patch?.name === p.name}, '🎹 ' + p.name))); pat.onchange = () => Sy.usePreset(pat.value); return pat })() : '',
+      k === 'chops' && CI ? CI.picker() : '') };
+    const seg = h('div', {class: 'seg'}, ...[['ep', 'K.O. II'], ['synth', '🎹 Synth'], ['both', 'KO+Synth'], ['chops', '🔪 Chops']].map(([k, t]) => h('button', {'aria-pressed': String(v === k), onclick: e => {
+      if (CI) CI.seq = k === 'chops';
+      Sy.seqSynth = k === 'synth' || k === 'both'; if (Sy.seqSynth) Sy.seqEP = k === 'both';
+      for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', String(x === e.currentTarget)); fill(k) }}, t)));
+    fill(v);
+    return h('div', {}, h('div', {class: 'lbl'}, 'Notes play on (Mel + Chd tracks, previews)'), seg, extra);
   }
   const stopHear = () => { hearT.forEach(clearTimeout); hearT = []; App.NowPlaying?.clear('phrase'); App.allOff?.() };
   App.StepLib = {soundRow, open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear};

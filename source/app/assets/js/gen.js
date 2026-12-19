@@ -288,7 +288,7 @@
     const [cat, sh] = REG[cur.reg]; playing = true; drawUI();
     App.StepLib.hear(cur.toks, cat, {oct: sh});
     if (cur.ch?.length && cur.chords !== 'off') {
-      const stepMs = 60000 / App.Clock.bpm / 4, steps = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)), snd = App.Synth?.seqSynth ? (App.Synth.seqEP ? 'both' : 'synth') : undefined;
+      const stepMs = 60000 / App.Clock.bpm / 4, steps = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)), snd = App.Seq?.snd?.();
       for (const at in steps) { const c = steps[at]; chordT.push(setTimeout(() => App.Chord.play(c, 0, c.l * stepMs * 0.92, {notes: null}, snd), at * stepMs)) }
     }
     stopT = setTimeout(() => { playing = false; drawUI() }, cur.toks.length * 60000 / App.Clock.bpm / 4 + 300);

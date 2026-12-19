@@ -171,7 +171,8 @@
       for (const s of items) if (s.folder) { if (!folders.has(s.folder)) folders.set(s.folder, []); folders.get(s.folder).push(s) }
       const d = h('details', {class: 'ssec', open: !!SV.open[key]},
         h('summary', {}, title, h('span', {class: 'lbl'}, ' · ' + items.length)),
-        ...[...folders].map(([f, arr]) => { const fd = h('details', {class: 'sfold', open: !!SV.fopen[f]}, h('summary', {}, '📂 ' + f, h('span', {class: 'lbl'}, ' · ' + arr.length + ' · ' + when(arr[arr.length - 1].created))), ...arr.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})).map(srow));
+        ...[...folders].map(([f, arr]) => { const fd = h('details', {class: 'sfold', open: !!SV.fopen[f]}, h('summary', {}, '📂 ' + f, h('span', {class: 'lbl'}, ' · ' + arr.length + ' · ' + when(arr[arr.length - 1].created))), h('button', {class: 'nf chopuse' + (App.ChopInst?.folder === f ? ' on' : ''), onclick: () => { App.ChopInst.folder = f; App.toast('🔪 "' + f + '" is the chop instrument: pick 🔪 Chops in SEQ → Gen / 📚, or Chords → ⚙ → Chords play on', 3200); drawSaved() }}, App.ChopInst?.folder === f ? '🔪 Playing from MIDI' : '🔪 Play from MIDI'),
+          ...arr.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})).map(srow));
           fd.ontoggle = () => { if (fd.open) SV.fopen[f] = 1; else delete SV.fopen[f]; saveSV() }; return fd }),
         ...loose.map(srow));
       d.ontoggle = () => { SV.open[key] = d.open; saveSV() };

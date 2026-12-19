@@ -237,7 +237,7 @@
   const rollRate = (e, y0) => RR[clamp(2 + Math.round((y0 - e.clientY) / 28), 0, RR.length - 1)][0];   // starts at 1/16; slide up = faster, down = slower
   // where the sequencer's pad hits and notes go: the EP, and/or the built-in kit / synth (Synth tab → Play along with SEQ)
   const padOut = (g, o, v, delay, len) => { const Sy = App.Synth; if (Sy?.seqDrums) { Sy.drumPad(o, v, delay, len); if (!Sy.seqEP) return } App.hit(36 + g * 12 + o, v, App.Pads.settings.ch, delay, len) };
-  const melSnd = () => { const Sy = App.Synth; return Sy?.seqSynth ? (Sy.seqEP ? 'both' : 'synth') : undefined };
+  const melSnd = () => { if (App.ChopInst?.seq) return 'chops'; const Sy = App.Synth; return Sy?.seqSynth ? (Sy.seqEP ? 'both' : 'synth') : undefined };
   function fire(pat, i, delay, stepMs, isRoll, k) {
     for (const key in pat.tracks) {
       const s = pat.tracks[key][i]; if (!s) continue;
@@ -371,7 +371,7 @@
     get cur() { return D.cur }, set cur(v) { D.cur = clamp(v, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get mode() { return D.mode }, set mode(v) { D.mode = v; save() },
     pattern: () => P(), save: () => save(), redraw: () => draw(), showTrack(t, pad) { V.track = t; if (pad != null) V.pad = pad; V.sel = -1; App.show('seq'); draw() },
-    undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
+    snd: () => melSnd(), undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get rec() { return rec }, set rec(v) { rec = !!v; draw() }, get muted() { return muted }, mute: () => stopSeqOnly()};
   App.shows.seq = draw;
 })();
