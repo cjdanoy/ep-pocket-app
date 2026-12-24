@@ -36,12 +36,6 @@
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
-      <!-- Lets Eepy Pal be picked as the R1's home screen (Android Settings > Apps > Default apps > Home app). -->
-      <intent-filter>
-        <action android:name="android.intent.action.MAIN"/>
-        <category android:name="android.intent.category.HOME"/>
-        <category android:name="android.intent.category.DEFAULT"/>
-      </intent-filter>
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>
         <category android:name="android.intent.category.DEFAULT"/>
@@ -57,6 +51,19 @@
       </intent-filter>
       <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/ep_usb"/>
     </activity>
+    <!-- Eepy Pal as the R1's home screen. An alias so CONF > Home screen can switch it off and hand home back to R1-Muse. -->
+    <activity-alias android:name=".HomeEntry" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.HOME"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity-alias>
+    <!-- Quick Settings tile: one tap back into Eepy Pal from Muse or any other app. -->
+    <service android:name=".EepyTile" android:exported="true" android:label="Eepy Pal" android:icon="@drawable/tile"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
     <!-- "Dream Deck": a second icon on phones that shows and controls Eepy Pal on an R1 over Wi-Fi. -->
     <activity android:name=".ScreenActivity" android:exported="true" android:label="Dream Deck" android:icon="@drawable/icon_screen"
         android:taskAffinity="com.danoy.eppocket.screen" android:launchMode="singleTask" android:screenOrientation="portrait"

@@ -265,7 +265,7 @@
   }
 
   /* ---------- UI ---------- */
-  const G = Object.assign({style: 'Folk singer', bars: 8, reg: 'mid', range: 2, dens: 45, rests: 25, rep: 65, temp: 0.9, target: 'free', group: 0, auto: true, swing: false, chords: 'held', per: 16, songAt: 0, songBars: 8}, store.get('gen', {}));
+  const G = Object.assign({style: 'Folk singer', bars: 8, reg: 'mid', range: 2, dens: 45, rests: 25, rep: 65, temp: 0.9, target: 'free', group: 0, auto: true, swing: false, chords: 'held', parts: 'both', per: 16, songAt: 0, songBars: 8}, store.get('gen', {}));
   const saveG = () => store.set('gen', G);
   let cur = null, hist = [], playing = false;
   const root = $('t-seq'), box = h('div', {id: 'gBox', hidden: true});
@@ -286,8 +286,8 @@
   function hear() {
     if (!cur) return; stopHear();
     const [cat, sh] = REG[cur.reg]; playing = true; drawUI();
-    App.StepLib.hear(cur.toks, cat, {oct: sh});
-    if (cur.ch?.length && cur.chords !== 'off') {
+    if (G.parts !== 'chords') App.StepLib.hear(cur.toks, cat, {oct: sh});
+    if (G.parts !== 'mel' && cur.ch?.length && cur.chords !== 'off') {
       const stepMs = 60000 / App.Clock.bpm / 4, steps = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)), snd = App.Seq?.snd?.();
       for (const at in steps) { const c = steps[at]; chordT.push(setTimeout(() => App.Chord.play(c, 0, c.l * stepMs * 0.92, {notes: null}, snd), at * stepMs)) }
     }
@@ -299,9 +299,9 @@
     if (!cur) return App.toast('Generate one first');
     const p = App.Seq.pattern(); p.len = cur.bars * 16; if (G.swing) p.swing = Math.max(p.swing || 0, 18);
     const [cat, sh] = REG[cur.reg];
-    App.StepLib.insert(cur.toks, cat === 'Bass' ? 'Bass' : cat, {target: G.target, oct: sh, group: G.group, replace: true});
-    if (cur.ch?.length && cur.chords !== 'off') { p.chords = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)); App.Seq.save(); App.Seq.redraw() }
-    App.toast('⬇ ' + cur.style + ', ' + cur.bars + ' bars → ' + (G.target === 'pads' ? 'pads 1-9, group ' + 'ABCD'[G.group] : 'Mel track') + ' (pattern ' + (App.Seq.cur + 1) + ')', 2000);
+    if (G.parts !== 'chords') App.StepLib.insert(cur.toks, cat === 'Bass' ? 'Bass' : cat, {target: G.target, oct: sh, group: G.group, replace: true});
+    if (G.parts !== 'mel' && cur.ch?.length && cur.chords !== 'off') { p.chords = chordSteps(cur.ch, cur.per, cur.chords, cur.style, chordOct(cur.reg)); App.Seq.save(); App.Seq.redraw() }
+    App.toast('⬇ ' + cur.style + ', ' + cur.bars + ' bars' + (G.parts === 'chords' ? ' (chords only) → Chd track' : G.parts === 'mel' ? ' (melody only)' : '') + (G.parts === 'chords' ? '' : ' → ' + (G.target === 'pads' ? 'pads 1-9, group ' + 'ABCD'[G.group] : 'Mel track')) + ' (pattern ' + (App.Seq.cur + 1) + ')', 2000);
   }
   /* Song: a verse, a chorus and a bridge in one key, written into three patterns and chained V C V C B C */
   function makeSong() {
@@ -316,8 +316,8 @@
     ['verse', 'chorus', 'bridge'].forEach((k, n) => {
       const x = sec[k]; App.Seq.select(at + n);
       const p = App.Seq.pattern(); p.len = x.bars * 16; if (G.swing) p.swing = Math.max(p.swing || 0, 18);
-      App.StepLib.insert(x.toks, cat, {target: G.target, oct: sh, group: G.group, replace: true});
-      if (x.ch.length && x.chords !== 'off') { p.chords = chordSteps(x.ch, x.per, x.chords, x.style, chordOct(x.reg)); App.Seq.save() }
+      if (G.parts !== 'chords') App.StepLib.insert(x.toks, cat, {target: G.target, oct: sh, group: G.group, replace: true});
+      if (G.parts !== 'mel' && x.ch.length && x.chords !== 'off') { p.chords = chordSteps(x.ch, x.per, x.chords, x.style, chordOct(x.reg)); App.Seq.save() }
     });
     App.Seq.song = [at, at + 1, at, at + 1, at + 2, at + 1]; App.Seq.mode = 'song'; App.Seq.select(at);
     cur = sec.chorus; hist.unshift(sec.verse, sec.chorus); hist = hist.slice(0, 8); drawUI();
@@ -352,6 +352,7 @@
       cv,
       h('div', {class: 'lbl gencap'}, cur ? cur.style + ' · ' + cur.bars + ' bars · ' + cur.key + ' ' + cur.scale + ' · ' + cur.notes.filter(x => x.s != null).length + ' notes' : 'Learned from ' + Object.values(C).reduce((a, x) => a + x.length, 0) + ' real melodies and licks.'),
       h('div', {class: 'row'}, h('button', {onclick: () => playing ? (stopHear(), drawUI()) : hear()}, playing ? '■ Stop' : '▶ Hear'), h('button', {class: 'on', onclick: use}, '⬇ Use it')),
+      h('div', {class: 'lbl'}, 'Play and use'), (() => { const sg = seg('parts', [['both', '🎵+🎹 Both'], ['mel', '🎵 Melody only'], ['chords', '🎹 Chords only']]); sg.querySelectorAll('button')[2].onclick = () => { G.parts = 'chords'; if (G.chords === 'off') G.chords = 'held'; saveG(); stopHear(); drawUI(); if (cur && (!cur.ch?.length || cur.chords === 'off')) { cur.ch = harmonize(cur.notes, cur.bars, G.per, cur.style); cur.chords = G.chords; cur.per = G.per; drawUI() } }; sg.querySelectorAll('button')[0].onclick = () => { G.parts = 'both'; saveG(); stopHear(); drawUI() }; sg.querySelectorAll('button')[1].onclick = () => { G.parts = 'mel'; saveG(); stopHear(); drawUI() }; return sg })(),
       h('div', {class: 'lbl'}, 'Chords under it'), seg('chords', [['off', 'Off'], ['held', 'Held'], ['stabs', 'Stabs']]),
       G.chords !== 'off' ? seg('per', [[16, '1 chord a bar'], [8, '2 a bar']]) : '',
       h('details', {class: 'gensong'}, h('summary', {}, '🎵 Make a song (verse, chorus, bridge)'),

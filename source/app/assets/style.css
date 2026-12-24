@@ -555,3 +555,27 @@ html.big body.both #t-pads{border-top:2px dashed var(--line);margin-top:6px;padd
 .gensong{border:1px solid #34322e;border-radius:8px;padding:4px 8px;margin:6px 0}.gensong>summary{font-weight:700;padding:4px 0}
 .chopuse{width:100%;min-height:28px;font-size:11px;margin:2px 0}.chopick{margin:4px 0}.chopick select{width:100%;margin-bottom:3px}
 .genmode{margin-bottom:4px}
+
+.trybar{display:flex;gap:3px;align-items:center;flex-wrap:wrap;border:2px solid var(--hot,#ff5a1f);border-radius:8px;padding:3px;margin:3px 0;background:rgba(255,90,31,.08)}
+.trybar .lbl{flex:1 1 100%;margin:0;font-size:11px}.trybar button{flex:1;min-height:30px;padding:2px 0}
+#nap{position:fixed;inset:0;z-index:9999;background:#000;display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px}
+#nap small{color:#222;font-size:10px}
+/* scale assist: out-of-scale keys/qualities stay playable but read as "not in the key" */
+.key.offs,.quals button.offs{opacity:.38;filter:grayscale(1)}
+.quals button.offs.arm,.quals button.offs.mo{opacity:.75}
+/* activity tint on the bottom tabs: orange = MIDI going out from that section, green = audio passing through it */
+#nav button{position:relative}
+#nav button.actm::after,#nav button.acta::before{content:'';position:absolute;left:3px;right:3px;height:3px;pointer-events:none}
+#nav button.actm::after{top:1px;background:#ff5a1f;box-shadow:0 0 6px #ff5a1f}
+#nav button.acta::before{bottom:1px;background:#9ee6c9;box-shadow:0 0 6px #9ee6c9}
+#nav button.actm{background-image:linear-gradient(#ff5a1f33,#ff5a1f11)!important}
+#nav button.acta{background-image:linear-gradient(#9ee6c911,#9ee6c933)!important}
+#nav button.actm.acta{background-image:linear-gradient(#ff5a1f33,#9ee6c933)!important}
+/* SEQ cue editor */
+.cuegrid{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;margin:4px 0}
+.cuegrid .st{min-height:34px;padding:0;font-size:10px}
+.cuegrid .st small{font-size:10px}
+.cuegrid .st.on{background:#9ee6c9!important;color:#141414!important}
+.cuegrid .st.sel{outline:2px solid #ff5a1f;outline-offset:-2px}
+.cuetools .row button{flex:1}
+html.big .cuegrid{grid-template-columns:repeat(16,1fr)}

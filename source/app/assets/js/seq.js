@@ -2,9 +2,9 @@
    Runs on the shared clock (its own tempo, or follows the EP's clock). */
 (() => {
   const {$, h, store, clamp, on, emit, Clock} = App;
-  const TR = ['A', 'B', 'C', 'D', 'R1', 'Chd', 'Mel'];
+  const TR = ['A', 'B', 'C', 'D', 'R1', 'Chd', 'Mel', 'Cue'];
   const NAME = n => App.Chord.NN[n % 12] + (Math.floor(n / 12) - 1);
-  const blank = () => ({len: 16, swing: 0, tracks: {}, chords: {}, mel: {}});
+  const blank = () => ({len: 16, swing: 0, tracks: {}, chords: {}, mel: {}, cues: {}});
   const D = Object.assign({pats: Array.from({length: 8}, blank), cur: 0, song: [], mode: 'pat'}, store.get('seq', {}));
   while (D.pats.length < 8) D.pats.push(blank());
   D.pats.forEach(p => { if (!p.mel) p.mel = {} });
@@ -63,6 +63,7 @@
   function trackSteps() {
     if (V.track === 5) return P().chords;
     if (V.track === 6) return P().mel || (P().mel = {});
+    if (V.track === 7) return P().cues || (P().cues = {});
     const k = keyOf(V.track, V.pad);
     return P().tracks[k] || (P().tracks[k] = {});
   }
@@ -95,11 +96,11 @@
     const steps = trackSteps();
     $('sSteps').replaceChildren(...Array.from({length: 16}, (_, j) => {
       const i = V.page * 16 + j, s = steps[i];
-      const lab = V.track === 5 && s ? App.Chord.NN[s.root] + (s.quals?.length ? '·' : '') : V.track === 6 && s ? NAME(s.n) : (s && s.r > 1 ? '×' + s.r : s && s.c < 100 ? s.c + '%' : '');
+      const lab = V.track === 7 && s ? '📚' + (s.name || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 4) : V.track === 5 && s ? App.Chord.NN[s.root] + (s.quals?.length ? '·' : '') : V.track === 6 && s ? NAME(s.n) : (s && s.r > 1 ? '×' + s.r : s && s.c < 100 ? s.c + '%' : '');
       return h('button', {class: 'st' + (s ? ' on' : '') + (j % 4 === 0 ? ' q4' : '') + (i === nowStep ? ' now' : '') + (i === V.sel ? ' sel' : ''), 'data-i': i},
         s ? h('span', {class: 'vb', style: `right:${100 - (s.v || 100) / 1.27}%`}) : null, h('small', {}, lab || (j + 1 + V.page * 16)));
     }));
-    $('sMsg').textContent = rec ? (playing ? 'Recording: play pads or chords.' : 'Step input: play a pad or chord to fill the selected step.')
+    $('sMsg').textContent = V.track === 7 && !rec ? 'Cue track: tap a step to start a library phrase there (it plays in time from that step). Tap a cue to edit its notes.' : rec ? (playing ? 'Recording: play pads or chords.' : 'Step input: play a pad or chord to fill the selected step.')
       : V.sel >= 0 ? 'Step ' + (V.sel + 1) + ' selected: the wheel sets its velocity. Hold a step to edit it.'
       : 'Tap steps to switch them on. The wheel changes tempo.';
   }
@@ -119,6 +120,7 @@
     clearTimeout(longT);
     const b = e.target.closest('.st'); if (!b || longDone) return;
     const i = +b.dataset.i, steps = trackSteps();
+    if (V.track === 7) { V.sel = i; draw(); return steps[i] ? App.Cues?.edit(i) : App.Cues?.pick(i) }     // cues: tap = choose / edit the phrase
     if (steps[i]) { delete steps[i]; if (V.sel === i) V.sel = -1 }
     else if (V.track === 6) steps[i] = {n: V.lastNote ?? 48 + App.Chord.settings.key, v: 100, l: 1};
     else if (V.track === 5) { const last = App.Seq.lastChord; if (last) steps[i] = {...last, l: 2}; else { editStep(i); return } }
@@ -127,11 +129,12 @@
     save(); draw();
   });
   $('sSteps').addEventListener('contextmenu', e => e.preventDefault());
-  $('sTracks').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.lib) return App.StepLib?.open(); V.track = +b.dataset.t; V.sel = -1; draw() };
+  $('sTracks').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.lib) return V.track === 7 && App.Cues ? App.Cues.pick(V.sel >= 0 ? V.sel : V.page * 16) : App.StepLib?.open(); V.track = +b.dataset.t; V.sel = -1; draw() };
   $('sPads').onclick = e => { const b = e.target.closest('button'); if (b) { V.pad = +b.dataset.o; V.sel = -1; draw() } };
   $('sPages').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.follow) V.follow = !V.follow; else { V.page = +b.dataset.p; V.follow = false } draw() };
 
   function editStep(i) {
+    if (V.track === 7) return P().cues?.[i] ? App.Cues?.edit(i) : App.Cues?.pick(i);
     const steps = trackSteps(), isC = V.track === 5, isM = V.track === 6;
     if (!steps[i] && isM) steps[i] = {n: V.lastNote ?? 48 + App.Chord.settings.key, v: 100, l: 1};
     if (!steps[i]) steps[i] = isC ? {root: 0, quals: [], oct: App.Chord.settings.oct, vel: 100, l: 2} : {v: 100, c: 100, l: 1};
@@ -199,8 +202,9 @@
     App.toast('Sequencer comes in on the next bar', 1200);
   }
   let armedExt = false;
-  function begin() { playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
+  function begin() { App.Cues?.reset(); playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
   function stop() {
+    App.Cues?.reset();
     playing = false; muted = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
     if (Clock.src === 'int') { Clock.want('keep', false); Clock.want('seq', false) }
     App.panic(); draw();
@@ -276,6 +280,7 @@
     const stepMs = t.ms * 6;
     const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
     if (!roll && !muted) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps; muted = count only
+    if (!t.glitch) App.Cues?.step(pat, i, delay, stepMs, muted || !!roll);   // step-library cues: start on their step, then run on the clock
     const when = performance.now() + delay;
     recent.push([i, when, playPat]); if (recent.length > 8) recent.shift();
     if (playPat === D.cur) setTimeout(() => { if (playing) { nowStep = i; if (V.follow && Math.floor(i / 16) !== V.page && App.tab === 'seq') { V.page = Math.floor(i / 16); draw() } if (App.tab === 'seq') markNow(i) } }, delay);
@@ -361,6 +366,7 @@
   App.wheels.seq = d => {
     if (V.sel >= 0) {
       const s = trackSteps()[V.sel];
+      if (s && V.track === 7) { s.gain = clamp((s.gain ?? 100) + d * 6, 10, 150); save(); App.toast("Cue level " + s.gain + "%", 600); return }
       if (s) { if (V.track === 5) s.vel = clamp((s.vel || 100) + d * 6, 1, 127); else s.v = clamp(s.v + d * 6, 1, 127); save(); draw(); App.toast('Velocity ' + (s.v || s.vel), 600); return }
     }
     if (Clock.src !== 'ext') { Clock.setBpm(Clock.bpm + d); draw() }
@@ -371,7 +377,7 @@
     get cur() { return D.cur }, set cur(v) { D.cur = clamp(v, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get mode() { return D.mode }, set mode(v) { D.mode = v; save() },
     pattern: () => P(), save: () => save(), redraw: () => draw(), showTrack(t, pad) { V.track = t; if (pad != null) V.pad = pad; V.sel = -1; App.show('seq'); draw() },
-    snd: () => melSnd(), undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
+    snd: () => melSnd(), padOut, get page() { return V.page }, get track() { return V.track }, undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get rec() { return rec }, set rec(v) { rec = !!v; draw() }, get muted() { return muted }, mute: () => stopSeqOnly()};
   App.shows.seq = draw;
 })();

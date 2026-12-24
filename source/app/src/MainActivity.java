@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
       @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 1200); }
       @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 300); }
     }, new android.os.Handler(android.os.Looper.getMainLooper()));
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    awake(null, false);                                      // screen sleeps normally unless a hold (playing, Dream Deck, stems) or the setting says stay on
     setRequestedOrientation(ORIENT[prefs.getInt("rot", 0) & 3]);
     web = new WebView(this);
     setup(web);
@@ -331,8 +331,8 @@ public class MainActivity extends Activity {
       @Override public String state() { return share.state; }
       @Override public void viewer(String name) {
         ui.post(() -> {
-          if (name != null) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-          else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); remoteTouch(3, 0, 0, 0); }
+          awake("deck", name != null);
+          if (name == null) remoteTouch(3, 0, 0, 0);
           js("window.__screen&&__screen(" + JSONObject.quote(name == null ? "" : name) + ")");
         });
       }
@@ -425,6 +425,37 @@ public class MainActivity extends Activity {
      app jumps to Muse. While Eepy Pal is on screen we take that one service out of Android's enabled list, so the side
      button reaches us (hold + wheel), and put it back the moment Eepy Pal leaves the screen. Needs WRITE_SECURE_SETTINGS,
      granted once with: adb shell pm grant com.danoy.eppocket android.permission.WRITE_SECURE_SETTINGS ---- */
+
+  /* ---- screen sleep: the screen stays on only while something needs it ("play" from JS while the clock runs, "deck" while a
+     Dream Deck watches, "stems" while splitting) or when the user set "Keep the screen on: always". */
+  private final java.util.Set<String> awakeHolds = new java.util.HashSet<>();
+  void awake(String why, boolean on) {
+    if (why != null) { if (on) awakeHolds.add(why); else awakeHolds.remove(why); }
+    String mode = prefs.getString("keepAwake", "play");
+    boolean k = "always".equals(mode) || (!"never".equals(mode) && !awakeHolds.isEmpty()) || awakeHolds.contains("stems") || awakeHolds.contains("deck");
+    if (k) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  }
+  /** Nap: black screen at the lowest backlight until a touch or button; the normal timeout still turns the display off. */
+  void nap(boolean on) {
+    WindowManager.LayoutParams lp = getWindow().getAttributes();
+    lp.screenBrightness = on ? 0.0f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    getWindow().setAttributes(lp);
+    if (on) awake("play", false);
+  }
+
+  /* ---- which app is home: Eepy Pal's HOME filter lives on the .HomeEntry alias, so turning that alias off hands home back
+     to R1-Muse (or whatever else is a home app) without uninstalling anything. */
+  boolean eepyHomeOn() {
+    int st = getPackageManager().getComponentEnabledSetting(new android.content.ComponentName(this, MainActivity.class.getPackage().getName() + ".HomeEntry"));
+    return st != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+  }
+  Intent museHome() {
+    Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(MUSE_PKG);
+    java.util.List<android.content.pm.ResolveInfo> l = getPackageManager().queryIntentActivities(h, 0);
+    if (!l.isEmpty()) { android.content.pm.ActivityInfo a = l.get(0).activityInfo; return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClassName(a.packageName, a.name); }
+    return getPackageManager().getLaunchIntentForPackage(MUSE_PKG);
+  }
+
   static final String MUSE_PKG = "dev.cameronpak.muser1", MUSE_SVC = "dev.cameronpak.muser1.SideButtonService";
   private static boolean isMuseSvc(String entry) {
     android.content.ComponentName c = android.content.ComponentName.unflattenFromString(entry.trim());
@@ -1073,6 +1104,35 @@ public class MainActivity extends Activity {
       prefs.edit().putBoolean("museTakeover", on).apply();
       ui.post(() -> museSide(on));
     }
+    @JavascriptInterface public void keepAwake(String mode) { prefs.edit().putString("keepAwake", mode).apply(); ui.post(() -> awake(null, false)); }
+    @JavascriptInterface public String keepAwakeMode() { return prefs.getString("keepAwake", "play"); }
+    @JavascriptInterface public void playing(boolean on) { ui.post(() -> awake("play", on)); }
+    @JavascriptInterface public void nap(boolean on) { ui.post(() -> MainActivity.this.nap(on)); }
+    /** {"eepy": Eepy Pal can be home, "muse": R1-Muse installed, "museHome": Muse has a home screen, "current": package that is home now} */
+    @JavascriptInterface public String homeInfo() {
+      try {
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        String cur = r != null && r.activityInfo != null ? r.activityInfo.packageName : "";
+        boolean muse = getPackageManager().getLaunchIntentForPackage(MUSE_PKG) != null;
+        boolean museHome = !getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(MUSE_PKG), 0).isEmpty();
+        return new JSONObject().put("eepy", eepyHomeOn()).put("muse", muse).put("museHome", museHome).put("current", "android".equals(cur) ? "ask" : cur).toString();
+      } catch (Exception e) { return "{}"; }
+    }
+    /** "muse": switch Eepy Pal's home entry off and go to Muse. "eepy": switch it back on and open Android's home picker if Eepy isn't home yet. */
+    @JavascriptInterface public boolean homeSet(String which) {
+      try {
+        android.content.ComponentName c = new android.content.ComponentName(MainActivity.this, MainActivity.class.getPackage().getName() + ".HomeEntry");
+        boolean eepy = "eepy".equals(which);
+        getPackageManager().setComponentEnabledSetting(c, eepy ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+        ui.postDelayed(() -> {
+          try {
+            if (!eepy) { museSide(false); Intent m = museHome(); if (m != null) { m.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(m); } }
+            else if (!isHome()) { Intent h = new Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(h); }
+          } catch (Exception ignored) {}
+        }, 300);
+        return true;
+      } catch (Exception e) { return false; }
+    }
     @JavascriptInterface public boolean isHome() {
       try {
         android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
@@ -1145,10 +1205,10 @@ public class MainActivity extends Activity {
       for (int i = 2; new File(clips.dir, out.getName() + "-drums.wav").exists(); i++) out = new File(clips.dir, base + "-" + i);
       int t = Math.max(1, Math.min(threads, Runtime.getRuntime().availableProcessors()));
       boolean ok = stems.split(in, out, t, () -> ui.post(() -> {
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        awake("stems", true);
         try { if (wake == null) wake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "eppocket:stems"); wake.acquire(60 * 60 * 1000L); } catch (Exception ignored) {}
       }), () -> ui.post(() -> {
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        awake("stems", false);
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception ignored) {}
       }));
       return ok ? "" : "The splitter is busy";

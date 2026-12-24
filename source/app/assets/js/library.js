@@ -84,6 +84,7 @@
   }
   /** Play a saved sound now (or after delay ms). gain 0-1. */
   async function play(id, gain = 1, delay = 0, from = 0, to = null, rate = 1) {
+    App.pulse?.('audio', 'sounds'); App.pulse?.('audio');
     const b = await buffer(id); if (!b) return null;
     const ctx = App.ac(), src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = b; g.gain.value = gain; if (rate !== 1) src.playbackRate.value = rate; src.connect(g).connect(App.bus());

@@ -122,6 +122,7 @@
 
   /** Schedules one synth note. Returns a release function. */
   function synthVoice(ctx, p, input, note, vel, t, dur, glideFrom) {
+    App.pulse?.('audio', 'synth'); App.pulse?.('audio');
     const f0 = mtof(note), v = (1 - p.vel) + p.vel * (vel / 127);
     const amp = ctx.createGain(), filt = ctx.createBiquadFilter(), trem = ctx.createGain();
     amp.gain.value = 0; trem.gain.value = 1;
@@ -203,6 +204,7 @@
 
   const METAL = [1, 1.483, 1.8, 2.546, 2.63, 3.897];
   function drumVoice(ctx, p, input, note, vel, t) {
+    App.pulse?.('audio', 'synth'); App.pulse?.('audio');
     const v = vel / 127, tune = Math.pow(2, (p.tune + (note - 60)) / 12), dk = p.decay;
     const bus = ctx.createGain(), tone = ctx.createBiquadFilter();
     tone.type = 'lowpass'; tone.frequency.value = p.tone; bus.gain.value = 0.9 * v;

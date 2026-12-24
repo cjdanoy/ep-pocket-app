@@ -6,7 +6,7 @@
    "Free" puts notes on the Mel track (any note, any octave) or stabs on the Chd track;
    "9 pads" folds the phrase onto pads 1-9 of a group (for chopped clips: degree 1 = pad 1 …). */
 (() => {
-  const {h, store, clamp} = App;
+  const {$, h, store, clamp} = App;
   const LIB = {
     Bass: [
       ['Offbeat house', '. . 1 . . . 1 . . . 1 . . . 1 .'],
@@ -172,6 +172,23 @@
     App.Seq.save(); App.Seq.redraw();
   }
 
+  /** a phrase as clocked events from step 0: {len, ev: {step: [{n,v,l} | {c: chord step} | {pad: 1-9, v, l}]}} (used by SEQ cues) */
+  function render(arr, cat, o) {
+    const ev = {};
+    arr.forEach((t, i) => {
+      if (!t || t.tie) return;
+      let l = 1; while (l < 64 && arr[i + l]?.tie) l++;
+      let e;
+      if (o.target === 'pads') e = {pad: t.deg >= 1 && t.deg <= 9 ? t.deg : ((t.deg - 1) % 7 + 7) % 7 + 1, v: t.acc2 ? 120 : 100, l};
+      else if (cat === 'Stabs') {
+        const quals = []; if (t.type && QT.includes(t.type)) quals.push(t.type); for (const x of t.ext || []) if (EX.includes(x)) quals.push(x);
+        e = {c: {root: (App.Chord.settings.key + semis(t.deg, t.acc)) % 12, quals, oct: clamp(App.Chord.settings.oct + (o.oct || 0) + t.oct, 1, 7), vel: t.acc2 ? 118 : 100, l}};
+      } else e = {n: midiOf(t, cat, o.oct || 0), v: t.acc2 ? 118 : 96, l};
+      (ev[i] = ev[i] || []).push(e);
+    });
+    return {len: arr.length, ev};
+  }
+
   /* ---------- hear a phrase ---------- */
   let hearT = [];
   function hear(arr, cat, o) {
@@ -194,24 +211,54 @@
   const O = Object.assign({cat: 'Bass', oct: 0, target: 'free', group: 0, replace: true}, store.get('steplib', {}));
   const saveO = () => store.set('steplib', {cat: O.cat, oct: O.oct, target: O.target, group: O.group, replace: O.replace});
   let cur = null, curName = '';                     // selected phrase (token array) and its name
+  /* ---------- try it on the steps: the phrase goes into the pattern and loops; ✓ Keep or ✕ Cancel (back exactly as it was) ---------- */
+  let tryBase = null, tryPat = -1, startedPlay = false;
+  const putBack = () => { const p = App.Seq.patternAt(tryPat), b = JSON.parse(tryBase); for (const k of Object.keys(p)) delete p[k]; Object.assign(p, b) };
+  function tryIt() {
+    if (!cur) return;
+    if (tryBase == null || tryPat !== App.Seq.cur) { tryPat = App.Seq.cur; tryBase = JSON.stringify(App.Seq.pattern()) }
+    else putBack();
+    stopHear(); insert(cur, O.cat, O);
+    App.closeSheet();
+    App.Seq.showTrack(O.target === 'pads' ? O.group : O.cat === 'Stabs' ? 5 : 6, O.target === 'pads' ? padOff(1) : null);
+    if (!App.Seq.playing) { App.Seq.play(); startedPlay = App.Seq.playing }
+    tryBar();
+  }
+  function endTry(keep) {
+    if (tryBase == null) return;
+    if (!keep) { putBack(); App.Seq.save(); App.Seq.redraw(); if (startedPlay && App.Seq.playing) App.Seq.stop() }
+    App.toast(keep ? '✓ ' + curName + ' kept' : '✕ Back to how it was', 1200);
+    tryBase = null; tryPat = -1; startedPlay = false; tryBar();
+  }
+  function tryBar() {
+    let bar = $('libTry');
+    if (!bar) { bar = h('div', {id: 'libTry', class: 'trybar'}); const st = $('sTracks'); st.parentNode.insertBefore(bar, st) }
+    if (tryBase == null) { bar.hidden = true; bar.style.display = 'none'; return }
+    bar.hidden = false; bar.style.display = '';
+    bar.replaceChildren(h('span', {class: 'lbl'}, 'Trying: ' + curName),
+      h('button', {class: 'on', onclick: () => endTry(true)}, '✓ Keep'),
+      h('button', {onclick: () => endTry(false)}, '✕ Cancel'),
+      h('button', {'aria-label': 'New notes', onclick: () => { cur = reNotes(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new notes'; tryIt() }}, '🎲'),
+      h('button', {'aria-label': 'Back to the library', onclick: open}, '📚'));
+  }
   function open() {
     App.sheet(b => {
       const seg = (opts, val, set) => h('div', {class: 'seg'}, ...opts.map(([v, t]) => h('button', {'aria-pressed': String(val() === v), onclick: e => { set(v); saveO(); for (const x of e.currentTarget.parentNode.children) x.setAttribute('aria-pressed', 'false'); e.currentTarget.setAttribute('aria-pressed', 'true'); after() }}, t)));
       const list = h('div', {class: 'liblist'}), sel = h('div', {class: 'lbl libsel'}), padRow = h('div', {});
       const after = () => { drawList(); padRow.hidden = O.target !== 'pads' };
       function drawList() {
-        list.replaceChildren(...LIB[O.cat].map(([name, str]) => h('button', {class: curName === name ? 'on' : '', onclick: () => { cur = parse(str); curName = name; hear(cur, O.cat, O); drawList(); showSel() }}, name)));
+        list.replaceChildren(...LIB[O.cat].map(([name, str]) => h('button', {class: curName === name ? 'on' : '', onclick: () => { cur = parse(str); curName = name; tryIt() }}, name)));
         showSel();
       }
-      function showSel() { sel.textContent = cur ? '♪ ' + curName + ' · ' + cur.length + ' steps · key ' + App.Chord.NN[App.Chord.settings.key] + ' ' + App.Chord.settings.scale : 'Tap a phrase to hear it.' }
+      function showSel() { sel.textContent = cur ? '♪ ' + curName + ' · ' + cur.length + ' steps · key ' + App.Chord.NN[App.Chord.settings.key] + ' ' + App.Chord.settings.scale : 'Tap a phrase: it goes on the steps and loops, then ✓ Keep or ✕ Cancel.' }
       b.append(h('h3', {}, '📚 Step library'),
         seg([['Bass', 'Bass'], ['Stabs', 'Stabs'], ['Riffs', 'Riffs'], ['Melodies', 'Melody']], () => O.cat, v => { O.cat = v; cur = null; curName = '' }),
         list, sel,
         h('div', {class: 'row'},
-          h('button', {onclick: () => { cur = generate(O.cat, O.cat === 'Bass' || O.cat === 'Riffs' ? 16 : pick([16, 32])); curName = '🎲 New ' + O.cat.toLowerCase(); hear(cur, O.cat, O); drawList() }}, '🎲 New'),
-          h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reNotes(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new notes'; hear(cur, O.cat, O); showSel() }}, '🎲 Notes'),
-          h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reRhythm(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new rhythm'; hear(cur, O.cat, O); showSel() }}, '🎲 Rhythm'),
-          h('button', {onclick: () => cur && hear(cur, O.cat, O)}, '▶')),
+          h('button', {onclick: () => { cur = generate(O.cat, O.cat === 'Bass' || O.cat === 'Riffs' ? 16 : pick([16, 32])); curName = '🎲 New ' + O.cat.toLowerCase(); tryIt() }}, '🎲 New'),
+          h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reNotes(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new notes'; tryIt() }}, '🎲 Notes'),
+          h('button', {onclick: () => { if (!cur) return App.toast('Pick or roll a phrase first'); cur = reRhythm(cur, O.cat); curName = curName.replace(/ ·.*$/, '') + ' · new rhythm'; tryIt() }}, '🎲 Rhythm'),
+          h('button', {'aria-label': 'Hear it once', onclick: () => cur && hear(cur, O.cat, O)}, '▶')),
         soundRow(),
         h('div', {class: 'lbl'}, 'Octave'), seg([[-2, '−2'], [-1, '−1'], [0, '0'], [1, '+1'], [2, '+2']], () => O.oct, v => { O.oct = v }),
         h('div', {class: 'lbl'}, 'Where it goes'),
@@ -220,6 +267,7 @@
         seg([[true, 'Replace'], [false, 'Add']], () => O.replace, v => { O.replace = v }),
         h('button', {class: 'loopbig', onclick: () => {
           if (!cur) return App.toast('Pick or roll a phrase first');
+          if (tryBase != null) { App.closeSheet(); return endTry(true) }
           insert(cur, O.cat, O); App.closeSheet();
           App.Seq.showTrack(O.target === 'pads' ? O.group : O.cat === 'Stabs' ? 5 : 6, O.target === 'pads' ? padOff(1) : null);
           App.toast('♪ ' + curName + (O.target === 'pads' ? ' → pads 1-9, group ' + 'ABCD'[O.group] : O.cat === 'Stabs' ? ' → Chd track' : ' → Mel track'), 1800);
@@ -256,5 +304,5 @@
     return h('div', {}, h('div', {class: 'lbl'}, 'Notes play on (Mel + Chd tracks, previews)'), seg, extra);
   }
   const stopHear = () => { hearT.forEach(clearTimeout); hearT = []; App.NowPlaying?.clear('phrase'); App.allOff?.() };
-  App.StepLib = {soundRow, open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear};
+  App.StepLib = {soundRow, open, LIB, parse, unparse, generate, reNotes, reRhythm, insert, rerollTrack, hear, stopHear, render, padOff};
 })();

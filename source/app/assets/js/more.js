@@ -52,10 +52,16 @@
     h('h3', {}, 'EP as master'), h('div', {id: 'epMasterBox'}),
     h('h3', {}, 'Home screen'),
     h('p', {class: 'lbl', id: 'homeSt'}, ''),
-    h('div', {class: 'row'},
-      h('button', {onclick: () => { if (!N?.openApp?.('home')) App.toast('Open Android Settings > Apps > Default apps > Home app') }}, 'Make Eepy Pal the home screen'),
-      h('button', {onclick: () => { if (!N?.openApp?.('dev.cameronpak.muser1')) App.toast('R1-Muse isn\'t installed') }}, 'Open R1-Muse')),
-    h('p', {class: 'lbl'}, 'Pick Eepy Pal as the Home app and the R1 starts in Eepy Pal. Muse still works: open it from here. To switch back, pick Muse as the Home app the same way.'),
+    h('div', {class: 'seg', id: 'homeSeg'},
+      h('button', {'data-h': 'eepy', onclick: () => setHome('eepy')}, '🐰 Eepy Pal'),
+      h('button', {'data-h': 'muse', onclick: () => setHome('muse')}, '🏠 R1-Muse')),
+    h('div', {class: 'row'}, h('button', {onclick: () => { if (!N?.openApp?.('dev.cameronpak.muser1')) App.toast('R1-Muse isn\'t installed') }}, 'Open R1-Muse once')),
+    h('p', {class: 'lbl'}, 'R1-Muse as home hands the R1 back to Muse (its screen sleep and launcher). To get back here: pull down the quick settings and tap the Eepy Pal tile (add it with the ✎ pencil the first time), or Settings > Apps > Eepy Pal > Open, then pick 🐰 Eepy Pal here.'),
+    h('h3', {}, 'Screen sleep'),
+    h('label', {}, 'Keep the screen on', (() => { const k = h('select', {}, h('option', {value: 'play'}, 'Only while the clock runs (sleeps otherwise)'), h('option', {value: 'always'}, 'Always'), h('option', {value: 'never'}, 'Never (normal Android timeout)'));
+      k.value = N?.keepAwakeMode?.() || 'play'; k.onchange = () => N?.keepAwake?.(k.value); return k })()),
+    h('div', {class: 'row'}, h('button', {onclick: () => App.nap()}, '😴 Nap now (black screen, tap to wake)')),
+    (() => { const c = h('input', {type: 'checkbox'}); c.checked = App.store.get('actTint') !== false; c.onchange = () => { App.store.set('actTint', c.checked); App.pulse('midi', 'more', 1) }; return h('label', {class: 'chk'}, c, ' Light up the bottom tabs when MIDI (orange) or audio (green) goes out through them') })(),
     h('h3', {}, 'Screen'),
     h('div', {class: 'row'}, h('button', {onclick: () => App.rotate()}, '↻ Rotate 90°')),
     h('label', {}, 'Keyboard style', (() => { const k = h('select', {}, h('option', {value: 'tiles'}, 'Tiles (colour per note)'), h('option', {value: 'ring'}, 'Ring (circle of fifths)'), h('option', {value: 'piano'}, 'Piano')); k.value = App.Chord.settings.keys || 'tiles'; k.onchange = () => App.Chord.setKeys(k.value); return k })()),
@@ -190,7 +196,26 @@
     else if (r !== 'ok') App.toast('Sound out: ' + r, 2500);
     drawRoute();
   };
-  App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); const hs = $('homeSt'); if (hs) hs.textContent = N?.isHome?.() ? 'Eepy Pal is the home screen.' : 'R1-Muse (or another app) is the home screen.' };
+  function drawHome() {
+    const hs = $('homeSt'); if (!hs) return;
+    let i = {}; try { i = JSON.parse(N?.homeInfo?.() || '{}') } catch (e) {}
+    const mine = i.current && /eppocket|eepypal/.test(i.current), want = i.eepy === false ? 'muse' : 'eepy';
+    hs.textContent = mine ? 'Eepy Pal is the home screen.' : i.current === 'dev.cameronpak.muser1' ? 'R1-Muse is the home screen.' : i.current === 'ask' ? 'Android will ask which home to use next time you go home.' : 'Another app is the home screen.';
+    document.querySelectorAll('#homeSeg button').forEach(b => b.classList.toggle('on', b.dataset.h === want));
+  }
+  function setHome(w) {
+    if (!N?.homeSet) { App.toast('Needs the Android app'); return }
+    if (w === 'muse') {
+      let i = {}; try { i = JSON.parse(N.homeInfo() || '{}') } catch (e) {}
+      if (!i.muse) { App.toast('R1-Muse isn\'t installed'); return }
+      App.sheet(b => b.append(h('h3', {}, 'Make R1-Muse the home screen?'),
+        h('p', {class: 'lbl'}, 'Eepy Pal stops being a home app and Muse opens. Come back with the Eepy Pal quick settings tile or Settings > Apps > Eepy Pal.'),
+        h('div', {class: 'row'}, h('button', {class: 'on', onclick: () => { App.closeSheet(); N.homeSet('muse'); setTimeout(drawHome, 600) }}, 'Switch to Muse'), h('button', {onclick: () => App.closeSheet()}, 'Cancel'))));
+      return;
+    }
+    N.homeSet('eepy'); App.toast('Eepy Pal is a home app again. If Android asks, pick Eepy Pal → Always.'); setTimeout(drawHome, 600);
+  }
+  App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); drawHome() };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();
 })();

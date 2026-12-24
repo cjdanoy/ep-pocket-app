@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.29.0';
+  const VERSION = '2.30.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -259,7 +259,40 @@ window.App = (() => {
   // Phone side: while linked to an R1, everything Eepy Pal plays goes to the R1 over Wi-Fi (and on to its K.O. II).
   let r1link = false;
   const LINKOUT = {id: 'r1link', name: 'R1 (Wi-Fi)'};
+  /* ---------- activity tint: each bottom tab glows while MIDI (orange) or audio (green) is leaving through something in it.
+     The section is read from the call stack (the outermost app file that started it), so a SEQ step that plays the synth
+     lights SEQ and SYNTH; phone / input MIDI coming through lights LINK. ---------- */
+  const SRC = {chords: 'play', pads: 'play', glitch: 'play', seq: 'seq', steplib: 'seq', gen: 'seq', gendrums: 'seq', euclid: 'seq', resample: 'seq', scenes: 'seq', playhead: 'seq',
+    synth: 'synth', sounds: 'sounds', library: 'sounds', chop: 'sounds', chopinst: 'sounds', clips: 'sounds', dig: 'sounds', radio: 'sounds', looper: 'sounds', share: 'sounds', tuner: 'sounds',
+    beats: 'sounds', match: 'sounds', vault: 'sounds', kitforge: 'sounds', link: 'link', daw: 'link', mod: 'link', ko: 'ko', po32: 'ko', more: 'more', voice: 'more'};
+  const PASS = new Set(['core', 'remote', 'screen', 'nowplaying']);           // UI plumbing: look past these to whoever asked
+  const actT = {}, actHold = {};
+  let actPaint = 0;
+  function srcTab(fallback) {
+    const st = new Error().stack || '', re = /\/js\/([a-z0-9]+)\.js/g; let m, last = null;
+    while ((m = re.exec(st))) if (!PASS.has(m[1]) && SRC[m[1]]) last = SRC[m[1]];   // outermost frame wins
+    return last || fallback;
+  }
+  function pulse(kind, tab, ms = 450) {
+    const t = tab || srcTab(kind === 'midi' ? 'link' : null); if (!t) return;
+    const k = t + ':' + kind, until = performance.now() + ms;
+    if ((actT[k] || 0) >= until - 120) return;                            // already lit: skip the repaint
+    actT[k] = until; paintAct(); clearTimeout(actPaint); actPaint = setTimeout(paintAct, ms + 20);
+  }
+  /** Something that keeps sounding (radio, a clip, Link audio): lit until turned off. */
+  function actOn(tab, kind, on) { actHold[tab + ':' + kind] = !!on; paintAct() }
+  function paintAct() {
+    const nav = $('nav'); if (!nav || store.get('actTint') === false) { nav && nav.querySelectorAll('.actm,.acta').forEach(b => b.classList.remove('actm', 'acta')); return }
+    const now = performance.now(); let soon = Infinity;
+    for (const b of nav.children) {
+      const t = b.dataset.t, lit = kind => Object.keys(actHold).some(k => actHold[k] && k.startsWith(t + ':' + kind)) || (actT[t + ':' + kind] || 0) > now;
+      b.classList.toggle('actm', lit('midi')); b.classList.toggle('acta', lit('audio'));
+      for (const kind of ['midi', 'audio']) { const u = actT[t + ':' + kind] || 0; if (u > now) soon = Math.min(soon, u) }
+    }
+    if (soon < Infinity) { clearTimeout(actPaint); actPaint = setTimeout(paintAct, soon - now + 20) }
+  }
   function send(bytes, delay = 0) {
+    if (bytes[0] < 0xF0) pulse('midi');
     if (r1link && N?.r1Midi) { const hx = hex(bytes); if (delay > 0.5) setTimeout(() => N.r1Midi(hx), delay); else N.r1Midi(hx); if (!out || out === LINKOUT) return true }
     if (!out || out === LINKOUT) return false;
     try {
@@ -387,6 +420,7 @@ window.App = (() => {
   };
   const linkUsers = new Set();
   function linkUse(who, on) {
+    if (who === 'audio' || who === 'cast' || who === 'share') actOn('link', 'audio:' + who, on);
     if (!N?.linkStart) return false;
     if (on) { if (!linkUsers.size && !N.linkStart()) return false; linkUsers.add(who); return true }
     linkUsers.delete(who); if (!linkUsers.size) N.linkStop(); return true;
@@ -505,7 +539,18 @@ window.App = (() => {
     show(store.get('tab', 'chords'));
   }
 
-  return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, backs, show, wheels, shows,
+  /* ---------- screen sleep: tell Android when the clock runs (it keeps the screen on only then), and Nap = black screen ---------- */
+  let wasRun = null;
+  setInterval(() => { const r = !!(Clock.run || App.Seq?.playing || App.DAW?.playing); if (r !== wasRun) { wasRun = r; N?.playing?.(r) } }, 1500);
+  function nap() {
+    if ($('nap')) return;
+    const o = h('div', {id: 'nap'}, h('small', {}, 'zzz… tap to wake'));
+    const wake = e => { e?.preventDefault?.(); e?.stopImmediatePropagation?.(); o.remove(); N?.nap?.(false); removeEventListener('keydown', wake, true); removeEventListener('wheel', wake, true); wasRun = null };
+    o.addEventListener('pointerdown', wake);
+    addEventListener('keydown', wake, true); addEventListener('wheel', wake, true);
+    document.body.append(o); N?.nap?.(true);
+  }
+  return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, nap, pulse, actOn, srcTab, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
     send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport, everyone};
 })();

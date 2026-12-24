@@ -14,7 +14,7 @@
   const EXT = {6: 9, 7: 10, M7: 11, 9: 14};
 
   const S = Object.assign({
-    key: 0, scale: 'Major', diatonic: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
+    key: 0, scale: 'Major', diatonic: true, assist: true, lock: false, oct: 4, inv: 0, spread: 0, bass: false, lead: true,
     strum: 0, trigger: 'auto', qmode: 'hold', hold: false, vel: 100, ch: 0, notesOnly: false,
     arp: false, arpRate: 6, arpPat: 'up', arpOct: 1, arpGate: 0.6, arpSwing: 0, arpTilt: 'off', arpTiltAxis: 'fb', arpTiltAmt: 0.6, holdSame: 'replay', arpFollow: true, wheel: 'inv',
     mLR: 'off', mFB: 'off', mCompass: 'off', shake: 'off', mTwist: 'off', excl: true, sound: 'ep', keys: 'tiles'
@@ -279,17 +279,24 @@
   layoutKeys();
 
   let lastRoot = null;                       // the key you played last keeps an outline
+  /* does root + qualities stay inside the key's scale (as this app would actually voice it)? */
+  function fits(pc, quals, o) { return intervals(pc, quals, o).every(x => inScale(pc + x, o.key, o.scale)) }
   function markKeys() {
-    const o = opts();
+    const o = opts(), heldQ = qualsNow();
     for (const k of piano.children) {
       const r = +k.dataset.r;
       k.classList.toggle('inkey', inScale(r + transpose, o.key, o.scale));
       k.classList.toggle('root', (r + transpose) % 12 === o.key);
       k.classList.toggle('down', !!cur && cur.root === r && (sounding.length > 0 || !!arpNotes));
       k.classList.toggle('last', lastRoot === r);
+      // scale assist: with a quality held, keys whose chord would leave the scale go grey (still playable)
+      k.classList.toggle('offs', S.assist !== false && heldQ.length > 0 && !fits((r + transpose + 12) % 12, heldQ, o));
     }
+    const ref = cur ? cur.root : lastRoot, refPc = ref == null ? null : (ref + transpose + 12) % 12;
     for (const b of $('quals').children) {
       const live = qualsNow().includes(b.dataset.q);
+      // scale assist: on the key you're on (or played last), qualities that leave the scale go grey
+      b.classList.toggle('offs', S.assist !== false && refPc != null && !fits(refPc, [b.dataset.q], o));
       b.classList.toggle('arm', armed.has(b.dataset.q) && live);
       b.classList.toggle('mo', live && !armed.has(b.dataset.q));
     }
@@ -526,6 +533,7 @@
       h('h3', {}, 'Key and scale'),
       h('div', {class: 'row'}, sel('Key', 'key', keyOpts), sel('Scale', 'scale', Object.fromEntries(Object.keys(SCALES).map(k => [k, k])))),
       chk('Diatonic chords (no button held = the key\'s own chord)', 'diatonic'),
+      chk('Scale assist (grey out keys and qualities that leave the scale)', 'assist'),
       chk('Scale lock (snap every note into the scale)', 'lock'),
       chk('Single notes instead of chords', 'notesOnly'),
       h('h3', {}, 'Voicing'),
