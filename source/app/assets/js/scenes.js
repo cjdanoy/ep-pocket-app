@@ -42,7 +42,8 @@
     const rel = t.n - App.Seq.startN;
     if (rel > 0 && rel % 96 === 0) apply(pending);
   });
-  on('transport', t => { if (!t.on && pending >= 0) apply(pending); if (!t.on && song.on) { song.on = false; draw() } });
+  on('transport', t => { if (t.on || App.Seq.playing) return;                    // the DAW stopping isn't the sequencer stopping
+    if (!t.on && pending >= 0) apply(pending); if (!t.on && song.on) { song.on = false; draw() } });
 
   /* ---------- song mode: scenes chained with bar counts, played hands-free ---------- */
   const song = {on: false, pos: 0, bars: 0};

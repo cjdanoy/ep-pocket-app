@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.30.0';
+  const VERSION = '2.31.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -73,7 +73,7 @@ window.App = (() => {
     const both = t === 'both' && BIG; if (t === 'both') t = BIG ? 'chords' : 'chords';
     if (!TABS[t]) return;
     if (t === 'chords' || t === 'pads') { const v = both ? 'both' : t; store.set('playView', v); for (const b of document.querySelectorAll('.playsw button')) b.setAttribute('aria-pressed', b.dataset.p === v) }
-    allOff(); tab = t; store.set('tab', t);
+    allOff('soft'); tab = t; store.set('tab', t);
     for (const k in TABS) $('t-' + k).hidden = k !== t && !(both && k === 'pads');
     document.body.classList.toggle('both', both);
     for (const b of $('nav').children) b.setAttribute('aria-pressed', b.dataset.t === navKey(t));
@@ -201,12 +201,15 @@ window.App = (() => {
 
   /* ---------- MIDI ---------- */
   let access = null, out = null, webIn = [];
+  const phoneHeld = new Set();                                              // notes a linked phone is holding: let go if it drops off
+  const phoneOff = () => { for (const k of phoneHeld) send([0x80 | (k >> 7), k & 127, 0]); phoneHeld.clear() };
   const ports = () => access ? [...access.outputs.values()].filter(o => o.canSend !== false && !/wavetable|through/i.test(o.name) && o.state !== 'disconnected') : [];
   const isEP = n => /EP.?(133|40|1320)|K\.?O\.?.?II/i.test(n || '');
   function refresh() {
     const L = ports(), ep = L.find(o => isEP(o.name));
     if (!L.includes(out)) out = null;
     if (!out && ep) out = ep;
+    if (!out && Clock.src === 'ext' && Clock.run) { Clock.run = false; emit('extstop') }      // the EP was unplugged mid-song
     const s = $('out');
     s.hidden = !L.length || (!!ep && out === ep);
     s.replaceChildren(new Option('Pick device', ''), ...L.map(o => new Option(o.name, o.id))); s.value = out ? out.id : '';
@@ -240,10 +243,15 @@ window.App = (() => {
         const msg = m.slice(i, i + n); i += n;
         if (st >= 0xF8) continue;                        // clock/start/stop: the R1 runs the transport
         send(msg);
-        if (msg.length === 3) emit('in', [msg[0], msg[1], msg[2]], 'phone');
+        if (msg.length === 3) {
+          const k = (msg[0] & 15) * 128 + msg[1];
+          if ((msg[0] & 0xF0) === 0x90 && msg[2]) phoneHeld.add(k); else if ((msg[0] & 0xE0) === 0x80) phoneHeld.delete(k);
+          emit('in', [msg[0], msg[1], msg[2]], 'phone');
+        }
       }
     };
     window.__midiRT = b => rt(b);
+
     window.__midiSx = (id, h) => emit('sysex', unhex(h));
     access = acc;
   }
@@ -264,7 +272,7 @@ window.App = (() => {
      lights SEQ and SYNTH; phone / input MIDI coming through lights LINK. ---------- */
   const SRC = {chords: 'play', pads: 'play', glitch: 'play', seq: 'seq', steplib: 'seq', gen: 'seq', gendrums: 'seq', euclid: 'seq', resample: 'seq', scenes: 'seq', playhead: 'seq',
     synth: 'synth', sounds: 'sounds', library: 'sounds', chop: 'sounds', chopinst: 'sounds', clips: 'sounds', dig: 'sounds', radio: 'sounds', looper: 'sounds', share: 'sounds', tuner: 'sounds',
-    beats: 'sounds', match: 'sounds', vault: 'sounds', kitforge: 'sounds', link: 'link', daw: 'link', mod: 'link', ko: 'ko', po32: 'ko', more: 'more', voice: 'more'};
+    beats: 'sounds', match: 'sounds', vault: 'sounds', kitforge: 'sounds', epproject: 'ko', link: 'link', daw: 'link', mod: 'link', ko: 'ko', po32: 'ko', more: 'more', voice: 'more'};
   const PASS = new Set(['core', 'remote', 'screen', 'nowplaying']);           // UI plumbing: look past these to whoever asked
   const actT = {}, actHold = {};
   let actPaint = 0;
@@ -314,7 +322,12 @@ window.App = (() => {
     delay = Math.max(delay, h[2] - performance.now() + 2);              // a strummed note-on still waiting must not land after its note-off
     send([0x80 | h[1], h[0], 0], delay); light(h[0], false);
   }
-  function allOff() { for (const id of [...held.keys()]) noteOff(id); emit('alloff') }
+  /** soft = a screen change or losing focus: a chord kept with Hold (and its arp) carries on. */
+  function allOff(soft) { const keep = soft === 'soft' && App.Chord?.latched; for (const id of [...held.keys()]) if (!(keep && /^c\d+$/.test(id))) noteOff(id); emit('alloff', soft === 'soft') }
+  /* EP OS 2.6: a pad with its own MIDI channel only listens on that channel, and plays by pitch (60 = as sampled).
+     epch.js learns those pads from the project; everything that plays an EP pad asks here where to send it. */
+  const epCh = new Map();                                                   // 'g:o' -> {ch, n}
+  const epRoute = (g, o) => epCh.get(g + ':' + o) || {n: 36 + g * 12 + o, ch: App.Pads.settings.ch};
   /** One-shot note with a scheduled release (for the sequencer and strums). */
   function hit(n, vel, ch, delay, lenMs) {
     if (n < 0 || n > 127) return;
@@ -433,9 +446,9 @@ window.App = (() => {
       if (Clock.lastExt) { const d = t - Clock.lastExt; if (d > 2 && d < 200) { const inst = 2500 / d; Clock.extBpm = Clock.extBpm ? Clock.extBpm * 0.95 + inst * 0.05 : inst } }
       Clock.lastExt = t;
       emit('clk', {n: Clock.n, delay: 0, ms: Clock.tickMs(), run: Clock.run}); emitTick({n: Clock.n++, delay: 0, ms: Clock.tickMs()});
-    } else if (b === 0xFA) { Clock.n = 0; emit('extstart') }
-    else if (b === 0xFB) emit('extstart')
-    else if (b === 0xFC) emit('extstop');
+    } else if (b === 0xFA) { Clock.n = 0; Clock.run = true; emit('extstart') }
+    else if (b === 0xFB) { Clock.run = true; emit('extstart') }
+    else if (b === 0xFC) { Clock.run = false; emit('extstop') }
   }
 
   /* ---------- audio ---------- */
@@ -531,8 +544,8 @@ window.App = (() => {
     addEventListener('resize', () => applySoft());
 
     for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => emit('up', e.pointerId));
-    addEventListener('blur', allOff);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) allOff() });
+    addEventListener('blur', () => allOff('soft'));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) allOff('soft') });
     emit('boot');
     if (N) connect(); else navigator.permissions?.query({name: 'midi', sysex: true}).then(p => p.state === 'granted' && connect()).catch(() => {});
     battery(); setInterval(battery, 30000);
@@ -552,5 +565,5 @@ window.App = (() => {
   }
   return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, nap, pulse, actOn, srcTab, backs, show, wheels, shows,
     get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
-    send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport, everyone};
+    epCh, epRoute, phoneOff, cap: null, send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport, everyone};
 })();

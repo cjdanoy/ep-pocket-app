@@ -48,7 +48,7 @@
     [/\b(mutate|mutation|shake it up)\b/, () => { App.Euclid?.mutateAll(); say('Mutated') }],
     [/\b(unmute|un mute|bring back) (the )?(kick|snare|clap|hats?|hi hats?|perc|percussion|bass)\b/, t => muteLane(t, false)],
     [/\b(mute|kill|drop) (the )?(kick|snare|clap|hats?|hi hats?|perc|percussion|bass)\b/, t => muteLane(t, true)],
-    [/\bresample\b/, t => { const n = numIn(t); if ([1, 2, 4, 8].includes(n)) store.set('resample', Object.assign(store.get('resample', {}), {bars: n})); App.Resample?.start(); say('Resampling the next ' + (n || store.get('resample', {}).bars || 2) + ' bars') }],
+    [/\bresample\b/, t => { const n = numIn(t); if ([1, 2, 4, 8].includes(n)) App.Resample?.setBars(n); App.Resample?.start(); say('Resampling the next ' + (App.Resample?.bars || 2) + ' bars') }],
     [/\b(grab that|grab it|grab)\b/, () => App.Radio?.grab()],
     [/\b(record|recording)\b/, () => App.doSide('rec')],
     [/\b(key of|in the key of|change key to)\b/, t => {

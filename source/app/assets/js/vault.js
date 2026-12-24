@@ -6,6 +6,34 @@
   const {$, h, clamp} = App;
   const N = App.native;
   const P = () => App.KO.proto;
+  /** Is this file in the vault, whole? (An interrupted write used to leave a short file that counted as a backup.) */
+  const haveFile = (path, size) => N.vaultSize ? N.vaultSize(path) === size : N.vaultExists(path);
+  async function putSound(key, raw) {
+    const path = `sounds/${key}.raw`; if (haveFile(path, raw.length)) return;
+    await put(path, raw); if (N.vaultSize && N.vaultSize(path) !== raw.length) throw new Error('The backup copy didn\'t save completely. Is the R1 out of space?');
+  }
+  // everything the EP says about a sound (trim, envelope, play mode, root note…), except what it works out itself
+  const keepMeta = m => { const o = Object.assign({}, m); delete o.crc; return o };
+  const BASEKEYS = ['samplerate', 'channels', 'format', 'name'];
+  async function writeMeta(fid, m) {
+    const base = {}, full = {}; for (const k of BASEKEYS) if (m?.[k] != null) base[k] = full[k] = m[k];
+    if (!Object.keys(base).length) return;
+    await P().setMeta(fid, base);
+    const rest = {}; for (const k of Object.keys(m)) if (!BASEKEYS.includes(k) && k !== 'crc' && m[k] != null) rest[k] = m[k];
+    return setSmall(fid, rest);
+  }
+  /** Settings in pieces the EP accepts (it takes about 320 characters at once). If a piece is refused, try its settings one by one. Returns the refused ones. */
+  async function setSmall(fid, o) {
+    const lost = [], isDebug = e => /debug/i.test(e.constructor.name);
+    let part = {};
+    const flush = async () => {
+      const ks = Object.keys(part); if (!ks.length) return; const now = part; part = {};
+      try { await P().setMeta(fid, now) } catch (e) { if (isDebug(e)) throw e; if (ks.length === 1) return void lost.push(ks[0]); for (const k of ks) try { await P().setMeta(fid, {[k]: now[k]}) } catch (x) { if (isDebug(x)) throw x; lost.push(k) } }
+    };
+    for (const k in o) { if (JSON.stringify(Object.assign({}, part, {[k]: o[k]})).length > 280) await flush(); part[k] = o[k] }
+    await flush(); return lost;
+  }
+  const refreshed = async () => { const l = await App.KO.refresh(); if (!l) throw new Error('Couldn\'t read the EP\'s sound list, so nothing was changed'); return l };
   const pfid = p => 3000 + (p - 1) * 1000;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const msg = (t, bad) => App.KO.msg(t, bad), prog = f => App.KO.prog(f);
@@ -114,30 +142,37 @@
     if (!N?.vaultBegin) throw new Error('The vault works in the R1 app');
     const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
     const meta = {id, name: name || 'Backup ' + new Date().toLocaleString(), created: Date.now(), kind, projects: [], sounds: []};
-    const steps = projects.length + (sounds ? 1 : 0); let done = 0;
+    const steps = projects.length + (sounds ? 1 : 0), tars = {}, missed = []; let done = 0;
     for (const p of projects) {
       msg('Backing up project ' + p + '…'); prog(done++ / steps);
-      try { const tar = await readProject(p); if (tar.length) { await put(`archives/${id}/P${p}.tar`, tar); meta.projects.push(p) } }
-      catch (e) { if (kind !== 'auto') console.warn('project', p, e) }
+      try { const tar = await readProject(p); tars[p] = tar; if (tar.length) { await put(`archives/${id}/P${p}.tar`, tar); meta.projects.push(p) } }
+      catch (e) {
+        if (kind === 'auto') throw new Error('Couldn\'t back up project ' + p + ' (' + (e.message || e) + '), so nothing on the EP was changed');     // a safety copy is all or nothing
+        if (/debug/i.test(e.constructor.name)) throw e;
+        missed.push(p);
+      }
     }
+    if (projects.length && missed.length === projects.length) throw new Error('None of the projects could be read, so no backup was made');
     if (sounds) {
-      const list = (await App.KO.refresh()) || [];
+      const list = await refreshed();
       let i = 0;
       for (const s of list) {
         msg('Backing up sound ' + (++i) + ' of ' + list.length + ' (slot ' + s.id + ')…'); prog((done + i / list.length) / steps);
         const m0 = await P().session(async () => { await P().init(); return P().getMeta(s.id) });
         // The EP keeps a CRC per sound: if we already hold that exact sound, skip the slow USB read.
         let key = m0.crc != null ? `${s.id}-${s.size}-c${m0.crc}` : null;
-        if (!key || !N.vaultExists(`sounds/${key}.raw`)) {
+        if (!key || !haveFile(`sounds/${key}.raw`, s.size)) {
           const {raw} = await readSoundRaw(s.id);
           key = m0.crc != null ? `${s.id}-${raw.length}-c${m0.crc}` : `${s.id}-${raw.length}-h${fnv(raw)}`;
-          if (!N.vaultExists(`sounds/${key}.raw`)) await put(`sounds/${key}.raw`, raw);
+          await putSound(key, raw);
         }
-        meta.sounds.push({slot: s.id, key, name: m0.name || s.name || '', size: s.size, meta: {samplerate: m0.samplerate, channels: m0.channels, format: m0.format, name: m0.name}});
+        meta.sounds.push({slot: s.id, key, name: m0.name || s.name || '', size: s.size, meta: keepMeta(m0)});
       }
     }
     await putJson(`archives/${id}/meta.json`, meta);     // written last: an archive without it is incomplete
     prog(null);
+    // handed back for the caller, not saved: the exact project bytes just backed up, and what couldn't be read
+    Object.defineProperty(meta, 'tars', {value: tars}); Object.defineProperty(meta, 'missed', {value: missed});
     return meta;
   }
   function list() {
@@ -146,7 +181,11 @@
   }
 
   /* ---------- restore and clear ---------- */
-  async function restoreProjects(meta, which) {
+  // Anything that changes a project waits its turn here, start to finish, so one change can't overwrite another. Don't nest.
+  let editing = Promise.resolve();
+  function queue(fn) { const run = editing.then(fn); editing = run.catch(() => {}); return run }
+  const restoreProjects = (meta, which) => queue(() => restoreNow(meta, which));
+  async function restoreNow(meta, which) {
     msg('Safety copy of the projects you\'re replacing…');
     await backup({name: 'Auto · before restoring "' + meta.name + '"', sounds: false, kind: 'auto', projects: which});
     for (const p of which) {
@@ -157,40 +196,68 @@
   }
   async function restoreSounds(meta, slotsWanted) {
     const want = meta.sounds.filter(s => !slotsWanted || slotsWanted.includes(s.slot));
-    const cur = (await App.KO.refresh()) || [];
-    const occupied = want.filter(s => cur.some(c => c.id === s.slot && !(c.size === s.size && (c.name || '') === (s.name || '').slice(0, 20))));
+    const cur = await refreshed(), same = new Set();
+    for (const s of want) {                                    // already there? same size and name isn't enough: compare the EP's checksum too
+      const c = cur.find(c => c.id === s.slot); if (!c || c.size !== s.size) continue;
+      const m = await P().session(async () => { await P().init(); return P().getMeta(s.slot) }), was = /-c([^-]+)$/.exec(s.key);
+      if (was && m.crc != null && String(m.crc) === was[1] && (m.name || '') === (s.meta?.name || s.name || '')) same.add(s.slot);
+    }
+    const occupied = want.filter(s => cur.some(c => c.id === s.slot) && !same.has(s.slot));
     if (occupied.length) {
       msg('Safety copy of ' + occupied.length + ' sound' + (occupied.length > 1 ? 's' : '') + ' about to be replaced…');
       await backupSlots('Auto · sounds replaced by "' + meta.name + '"', occupied.map(s => s.slot));
     }
-    let i = 0, skipped = 0;
+    let i = 0, skipped = 0, unset = 0;
     for (const s of want) {
       i++; prog(i / want.length);
-      if (cur.some(c => c.id === s.slot && c.size === s.size && (c.name || '') === (s.name || '').slice(0, 20))) { skipped++; continue }
+      if (same.has(s.slot)) { skipped++; continue }
       msg('Restoring sound ' + i + ' of ' + want.length + ' → slot ' + s.slot + '…');
       const raw = await get(`sounds/${s.key}.raw`);
+      if (raw.length !== +s.key.split('-')[1]) throw new Error('The backup copy of slot ' + s.slot + ' is incomplete, so it wasn\'t sent. ' + (i - 1 - skipped) + ' sounds were restored before it');
       await P().session(async () => {
         await P().writeFile(s.slot, raw, P().SOUNDS, String(s.slot).padStart(3, '0') + '.pcm', 0x05);
-        const m = {}; for (const k of ['samplerate', 'channels', 'format', 'name']) if (s.meta?.[k] != null) m[k] = s.meta[k];
-        if (Object.keys(m).length) await P().setMeta(s.slot, m);
+        if ((await writeMeta(s.slot, s.meta || {}))?.length) unset++;
       }, true);
     }
     prog(null); await App.KO.refresh(); App.KO.draw();
-    msg('Restored ' + (want.length - skipped) + ' sound' + (want.length - skipped === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' were already there)' : '') + '.');
+    msg('Restored ' + (want.length - skipped) + ' sound' + (want.length - skipped === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' were already there)' : '') + '.' + (unset ? ' The EP refused some settings (trim, envelope…) on ' + unset + ' of them.' : ''));
   }
-  async function backupSlots(name, slots) {
+  async function backupSlots(name, slots) { const got = []; for (const slot of slots) got.push(Object.assign({slot}, await readSoundRaw(slot))); return keepSlots(name, got) }
+  /** Keep sounds that were just read ({slot, meta, raw}), exactly as they are. */
+  async function keepSlots(name, got) {
     const id = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
     const meta = {id, name, created: Date.now(), kind: 'auto', projects: [], sounds: []};
-    for (const slot of slots) {
-      const {meta: m, raw} = await readSoundRaw(slot);
+    for (const {slot, meta: m, raw} of got) {
       const key = m.crc != null ? `${slot}-${raw.length}-c${m.crc}` : `${slot}-${raw.length}-h${fnv(raw)}`;
-      if (!N.vaultExists(`sounds/${key}.raw`)) await put(`sounds/${key}.raw`, raw);
-      meta.sounds.push({slot, key, name: m.name || '', size: raw.length, meta: {samplerate: m.samplerate, channels: m.channels, format: m.format, name: m.name}});
+      await putSound(key, raw);
+      meta.sounds.push({slot, key, name: m.name || '', size: raw.length, meta: keepMeta(m)});
     }
     await putJson(`archives/${id}/meta.json`, meta);
     return meta;
   }
-  async function clearBeats(which) {
+  /** Change a project on the EP, safely: back it up, change those very bytes (never an older copy), write, read back.
+      change(tar, members) returns {member: bytes}. Returns the project as it now is on the EP. */
+  const editProject = (p, why, change) => queue(() => editNow(p, why, change));
+  async function editNow(p, why, change) {
+    msg('Backing up project ' + p + '…');
+    const safe = await backup({name: 'Auto · before ' + why + ' in project ' + p, sounds: false, kind: 'auto', projects: [p]}), tar = safe.tars[p];
+    if (!tar?.length) throw new Error('Project ' + p + ' has never been used. Open it on the EP and play something in it first, then try again');
+    const ch = await change(tar, members(tar)); if (!ch || !Object.keys(ch).length) return tar;
+    msg('Writing project ' + p + '…');
+    let back;
+    try { await writeProject(p, rebuild(tar, ch)); back = await readProject(p) }
+    catch (e) { e.message = (e.message || e) + '. The project may be half changed: the version from before is in the Vault ("' + safe.name + '")'; e.wrote = true; throw e }
+    for (const n in ch) { const m = members(back).find(x => x.name === n), d = m && back.subarray(m.start, m.start + m.size);
+      if (!d) { const e = new Error('The EP didn\'t keep ' + n + '. The version from before is in the Vault ("' + safe.name + '")'); e.wrote = true; throw e }
+      const norm = b => { if (!n.startsWith('patterns/')) return String(b); const r = []; for (let i = 4; i + 8 <= b.length; i += 8) r.push(String(b.subarray(i, i + 8))); return b[1] + '|' + r.sort().join(';') };     // same events in another order is fine
+      if (norm(d) !== norm(ch[n])) {
+        if (n.startsWith('pads/')) { console.warn('the EP stored', n, 'in its own way'); continue }
+        const e = new Error('The EP stored ' + n + ' differently from what was sent, so check it before you save over anything. The version from before is in the Vault ("' + safe.name + '")'); e.wrote = true; throw e;
+      } }
+    return back;
+  }
+  const clearBeats = which => queue(() => clearNow(which));
+  async function clearNow(which) {
     msg('Safety copy first…');
     const safe = await backup({name: 'Auto · before clearing beats in ' + which.join(', '), sounds: false, kind: 'auto', projects: which});
     let total = 0;
@@ -218,7 +285,7 @@
   /* ---------- UI ---------- */
   const run = async (label, fn) => {
     if (busy) return App.toast('The vault is busy');
-    busy = true; App.show('ko'); App.closeSheet();
+    busy = true; App.show('ko'); if (label !== 'project') App.KO.setView('sounds'); App.closeSheet();
     try { await fn() } catch (e) { App.KO.fail(e) } finally { busy = false; prog(null) }
   };
   const fmtDate = t => new Date(t).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
@@ -244,8 +311,8 @@
       h('h3', {}, 'Back up the EP'),
       nm,
       h('div', {class: 'row'},
-        h('button', {onclick: () => run('backup', async () => { const m = await backup({name: nm.value || undefined, sounds: true}); msg('Saved "' + m.name + '": ' + m.projects.length + ' projects, ' + m.sounds.length + ' sounds.') })}, 'Everything'),
-        h('button', {onclick: () => run('backup', async () => { const m = await backup({name: nm.value || undefined, sounds: false}); msg('Saved "' + m.name + '": ' + m.projects.length + ' projects.') })}, 'Just the beats')),
+        h('button', {onclick: () => run('backup', async () => { const m = await backup({name: nm.value || undefined, sounds: true}); msg('Saved "' + m.name + '": ' + m.projects.length + ' projects, ' + m.sounds.length + ' sounds.' + (m.missed.length ? ' Couldn\'t read project ' + m.missed.join(', ') + ': try again.' : ''), m.missed.length) })}, 'Everything'),
+        h('button', {onclick: () => run('backup', async () => { const m = await backup({name: nm.value || undefined, sounds: false}); msg('Saved "' + m.name + '": ' + m.projects.length + ' projects.' + (m.missed.length ? ' Couldn\'t read project ' + m.missed.join(', ') + ': try again.' : ''), m.missed.length) })}, 'Just the beats')),
       h('p', {class: 'lbl'}, 'Beats are the 9 projects (patterns, scenes, pad setups): about a minute. Sounds go over USB slowly the first time; after that, only new or changed sounds are copied.'),
       h('h3', {}, 'Start fresh'),
       h('div', {class: 'lbl'}, 'Projects to clear:'), projPicker([1, 2, 3, 4, 5, 6, 7, 8, 9], clearSet),
@@ -259,6 +326,15 @@
       h('p', {class: 'lbl'}, 'Vault size: ' + ((usage.bytes || 0) / 1048576).toFixed(1) + ' MB · ' + ((usage.free || 0) / 1073741824).toFixed(1) + ' GB free on the R1.')
     ));
   }
+  /** Drop sound files no backup uses any more. If any backup can't be read, leave everything alone. */
+  function tidy() {
+    try {
+      if (busy) return;
+      const ids = JSON.parse(N.vaultList('archives')), used = new Set();
+      for (const d of ids) { const m = getJson(`archives/${d.replace(/\/$/, '')}/meta.json`); if (!m) return; for (const s of m.sounds) used.add(s.key + '.raw') }
+      for (const f of JSON.parse(N.vaultList('sounds'))) if (/\.raw$/.test(f) && !used.has(f)) N.vaultDelete('sounds/' + f);
+    } catch {}
+  }
   function archiveSheet(m) {
     const nm = h('input', {value: m.name, maxLength: 40, 'aria-label': 'Name'});
     nm.onchange = async () => { m.name = nm.value || m.name; await putJson(`archives/${m.id}/meta.json`, m); App.toast('Renamed') };
@@ -271,7 +347,7 @@
       m.sounds.length ? h('div', {class: 'row'},
         confirmBtn('Restore all ' + m.sounds.length + ' sounds', 'Tap again: changed slots get backed up first', () => run('restore', () => restoreSounds(m))),
         h('button', {onclick: () => soundsSheet(m)}, 'Browse sounds')) : '',
-      h('div', {class: 'row'}, confirmBtn('Delete this backup', 'Tap again to delete', () => { N.vaultDelete('archives/' + m.id); App.closeSheet(); sheet() }))
+      h('div', {class: 'row'}, confirmBtn('Delete this backup', 'Tap again to delete', () => { N.vaultDelete('archives/' + m.id); tidy(); App.closeSheet(); sheet() }))
     ), () => {});
   }
   function soundsSheet(m) {
@@ -298,5 +374,5 @@
         h('button', {class: 'nf', onclick: () => run('restore', () => restoreSounds(m, [s.slot]))}, '→ EP')))), () => {});
   }
 
-  App.Vault = {sheet, backup, list, clearPatterns, members, restoreProjects, restoreSounds, clearBeats, rebuild, header, readProject, writeProject};
+  App.Vault = {editProject, queue, setSmall, keepSlots, get busy() { return busy }, run, sheet, backup, list, clearPatterns, members, restoreProjects, restoreSounds, clearBeats, rebuild, header, readProject, writeProject};
 })();

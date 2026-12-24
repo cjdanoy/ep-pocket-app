@@ -107,7 +107,7 @@ class VoiceWhisper {
     float[] pre = new float[SR / 3]; int preN = 0;                   // ~0.33 s kept from before speech starts
     float[] buf = new float[SR * 7]; int n = 0;
     float floor = 300; int loud = 0, quiet = 0; boolean inSpeech = false;
-    while (on) {
+    while (on && Thread.currentThread() == th) {                     // off and on again quickly: the old listener bows out
       int r = ar.read(fr, 0, FR); if (r <= 0) continue;
       double e = 0; for (int i = 0; i < r; i++) e += (double) fr[i] * fr[i];
       float rms = (float) Math.sqrt(e / r);
@@ -138,7 +138,7 @@ class VoiceWhisper {
     }
     try { ar.stop(); } catch (Exception ignored) { }
     ar.release();
-    nFree();
-    l.onState("off", "");
+    Thread now = th;
+    if (now == null || now == Thread.currentThread()) { nFree(); l.onState("off", ""); }
   }
 }

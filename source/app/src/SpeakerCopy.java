@@ -109,7 +109,7 @@ class SpeakerCopy {
       try {
         rec.startRecording();
         while (on) {
-          int n = rec.read(b, 0, b.length); if (n <= 0) continue;
+          int n = rec.read(b, 0, b.length); if (n < 0) break; if (n == 0) continue;
           float g = target != null && target.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? gain : 1f;   // the copy into the K.O. II stays at full level (as in 2.14.1)
           if (g < 0.999f) for (int i = 0; i + 1 < n; i += 2) { int v = (short) ((b[i] & 255) | (b[i + 1] << 8)); v = (int) (v * g); b[i] = (byte) v; b[i + 1] = (byte) (v >> 8); }
           out.write(b, 0, n, AudioTrack.WRITE_NON_BLOCKING);

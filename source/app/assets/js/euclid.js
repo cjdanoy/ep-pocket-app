@@ -341,18 +341,18 @@
   /* ---------- playback ---------- */
   let on_ = false;
   on('transport', t => { on_ = t.on; if (t.on) for (const l of S.lanes) l._hits = 0; if (!box.hidden) draw(); if (!t.on) for (const c of box.querySelectorAll('.ec.now')) c.classList.remove('now') });
-  on('tick', t => {
-    if (!on_ || S.view !== 'euclid') return;
+  const etick = t => {
+    if (!App.cap && (!on_ || S.view !== 'euclid')) return;
     if (!S.enabled) { if (!S._warned) { S._warned = true; App.toast('Euclid is switched Off (top right)') } return }
-    const rel = t.n - App.Seq.startN; if (rel < 0) return;
+    const rel = App.cap ? t.n : t.n - App.Seq.startN; if (rel < 0) return;
     const bar = Math.floor(rel / 96), inFill = S.fill > 0 && bar % S.fill === S.fill - 1;
-    if (rel % 96 === 0 && rel > 0) { let ch = false; for (const l of S.lanes) if (l.mut) { const before = JSON.stringify(l); mutate(l); ch = ch || before !== JSON.stringify(l) } if (ch) { save(); if (!box.hidden) draw() } }
+    if (rel % 96 === 0 && rel > 0 && !App.cap) { let ch = false; for (const l of S.lanes) if (l.mut) { const before = JSON.stringify(l); mutate(l); ch = ch || before !== JSON.stringify(l) } if (ch) { save(); if (!box.hidden) draw() } }
     const solo = S.lanes.some(l => l.solo);
     const ch = App.Pads.settings.ch;
     S.lanes.forEach((l, li) => {
       if (rel % l.rate) return;
       const idx = rel / l.rate, step = idx % l.n;
-      if (!box.hidden && step >= 0) setTimeout(() => markStep(li, step), t.delay);
+      if (!box.hidden && step >= 0 && !App.cap) setTimeout(() => markStep(li, step), t.delay);
       if (l.mute || (solo && !l.solo)) return;
       let hit = pattern(l)[step];
       if (l.kind === 'chord') {
@@ -376,16 +376,32 @@
       if ((l.rat && Math.random() * 100 < l.rat) || (inFill && Math.random() < .2)) reps = [2, 3, 4][rnd(0, 2)];
       for (let r = 0; r < reps; r++) {
         const d = delay + r * stepMs / reps, v = r ? Math.max(1, Math.round(vel * (0.8 - r * 0.1))) : vel;
+        if (App.cap) {                                 // Seq → EP: note it down instead of playing it
+          const n = noteOf(l), len = Math.min(80, stepMs / reps * 0.8);
+          if (l.syn) App.cap.push({r1: true, o: 0}); else if (n == null) App.cap.push({r1: true, o: l.o});
+          else if (n >= 36 && n < 84) App.cap.push({g: Math.floor((n - 36) / 12), o: (n - 36) % 12, v, at: d, len}); else App.cap.push({n, v, at: d, len});
+          continue;
+        }
         if (l.syn && App.Synth) App.Synth.hit(60, v, d, Math.min(400, stepMs / reps), l.syn);
         else if (l.note == null && l.g === 4) App.Pads.playLocal(l.o, v, d);
         else {
           const Sy = App.Synth;                         // Synth tab → "pad tracks play a built-in kit" covers Euclid lanes on EP pads too
           if (Sy?.seqDrums && l.note == null && l.g >= 0 && l.g < 4) { Sy.drumPad(l.o, v, d, Math.min(200, stepMs / reps)); if (!Sy.seqEP) continue }
-          App.hit(noteOf(l), v, chOf(l), d, Math.min(80, stepMs / reps * 0.8));
+          const rt = l.note == null && l.ch == null && l.g >= 0 && l.g < 4 ? App.epRoute(l.g, l.o) : {n: noteOf(l), ch: chOf(l)};
+          App.hit(rt.n, v, rt.ch, d, Math.min(80, stepMs / reps * 0.8));
         }
       }
     });
-  });
+  };
+  on('tick', etick);
+  /** The next `bars` bars of this groove as events (Seq → EP). Chance, fills and humanize are rolled once. */
+  function capture(bars) {
+    const ms = 60000 / Clock.bpm / 24, hits = S.lanes.map(l => l._hits), out = [];
+    S.lanes.forEach(l => { l._hits = 0; chordPrev.delete(l) });
+    try { for (let n = 0; n < bars * 96; n++) { App.cap = []; etick({n, delay: n * ms, ms}); for (const e of App.cap) out.push(Object.assign(e, {src: e.g != null || e.r1 ? 'pads' : 'chords'})) } }
+    finally { App.cap = null; S.lanes.forEach((l, i) => { l._hits = hits[i] }) }
+    return {bars, stepMs: ms * 6, ev: out};
+  }
   function markStep(li, step) {
     const row = box.querySelector('.ecells[data-i="' + li + '"]'); if (!row) return;
     row.querySelector('.ec.now')?.classList.remove('now');
@@ -398,6 +414,6 @@
   App.shows.seqSteps = prevShow;
   App.shows.seq = () => { setView() };
   on('bpm', () => { if (!box.hidden) draw() });
-  App.Euclid = {S, PRESETS, MOD, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; for (const l of c.lanes) delete l._hits; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
+  App.Euclid = {capture, S, PRESETS, MOD, apply(st) { const view = S.view; Object.assign(S, clone(st)); S.view = view; save(); draw() }, snapshot() { const c = clone(S); delete c.view; delete c.user; for (const l of c.lanes) delete l._hits; return c }, eu, pattern, loadPreset, generate, mutateAll() { S.lanes.forEach(x => mutate(x, true)); save(); draw() }, get active() { return S.view === 'euclid' }};
   setView();
 })();

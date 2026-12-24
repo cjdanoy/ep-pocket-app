@@ -120,6 +120,7 @@
   const opts = () => Object.assign({}, S, {key: (S.key + transpose + 12) % 12});
   /** like out.hit, but a caller (the sequencer) may pick the sound: 'ep', 'synth' or 'both' */
   const hitVia = (snd, n, vel, delay, len) => {
+    if (App.cap) { App.cap.push({n, v: vel, at: delay, len}); return }
     const s = snd || S.sound;
     if (s === 'ep' || s === 'both' || s === 'ep+chops') App.hit(n, vel, S.ch, delay, len);
     if (s === 'synth' || s === 'both') App.Synth?.hit(n, vel, delay, len);
@@ -613,6 +614,7 @@
       armOrder = armOrder.filter(x => x !== q); armOrder.push(q); markKeys(); if (S.trigger === 'auto') retrigger();
     },
     get armed() { return [...armed] },
+    get latched() { return !!(S.hold && cur) },
     get playing() { return cur && (sounding.length || arpNotes) ? cur.name : '' },
     setLatch(onOff) { S.qmode = onOff ? 'toggle' : 'hold'; armed.clear(); save(); markKeys(); const b = $('cLatch'); if (b) b.classList.toggle('on', onOff) },
     set(k, v) { S[k] = v; save(); prev = null; markKeys(); if (k === 'keys') this.setKeys(v) },
@@ -622,6 +624,6 @@
     }
   };
   App.shows.chords = () => markKeys();
-  on('alloff', () => { sounding = []; stopArp(); cur = null; rootsDown.length = 0; ptr.clear(); markKeys() });
+  on('alloff', soft => { if (soft && S.hold && cur) return; sounding = []; stopArp(); cur = null; rootsDown.length = 0; ptr.clear(); markKeys() });
   markKeys();
 })();

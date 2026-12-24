@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final Map<String, Dev> devs = new HashMap<>();
   private final Map<String, OutputStream> saves = new HashMap<>();
+  private final Map<String, File> parts = new HashMap<>();     // vault files being written: token -> final file
   private MidiManager midi;
   private WebView web, yt;
   private LinearLayout ytBox;
@@ -309,7 +310,7 @@ public class MainActivity extends Activity {
         if (castWant) { castWant = false; String r = startCast(prefs.getString("castName", "Phone")); js("window.__linkCast&&__linkCast(" + JSONObject.quote("ok".equals(r) ? "on" : "error:" + r) + ",0)"); }
         checkUsbRoute();
         if (prefs.getBoolean("spkCopy", false)) { String r = speakerCopy.start(MainActivity.this, proj); js("window.__route&&__route(" + JSONObject.quote(r) + ")"); } }
-      else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); speakerCopy.stop(); drawRec(0, 0); js("window.__clip&&__clip('off')"); }
+      else if ("stopped".equals(err)) { armed = false; wantArm = false; stopRec(); speakerCopy.stop(); usbCopy.stop(); usbAsked = false; drawRec(0, 0); js("window.__clip&&__clip('off')"); }
       else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error'," + JSONObject.quote(err) + ")"); }
     });
     stems = new Stems(getFilesDir(), json -> js("window.__stem&&__stem(" + json + ")"));
@@ -1153,13 +1154,26 @@ public class MainActivity extends Activity {
       OutputStream os;
       synchronized (saves) { os = saves.get(tok); }
       if (os == null) return false;
-      try { os.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
+      try { os.write(Base64.decode(b64, Base64.DEFAULT)); return true; } catch (Exception e) {
+        File to; synchronized (saves) { saves.remove(tok); to = parts.remove(tok); }      // out of space: don't leave half a file behind
+        try { os.close(); } catch (IOException ignored) { }
+        if (to != null) new File(to.getPath() + ".part").delete();
+        return false;
+      }
     }
     @JavascriptInterface public boolean saveEnd(String tok) {
       OutputStream os;
-      synchronized (saves) { os = saves.remove(tok); }
+      File to;
+      synchronized (saves) { os = saves.remove(tok); to = parts.remove(tok); }
       if (os == null) return false;
-      try { os.close(); return true; } catch (IOException e) { return false; }
+      try {
+        if (to != null) { ((FileOutputStream) os).getFD().sync(); }
+        os.close();
+        if (to == null) return true;
+        File part = new File(to.getPath() + ".part");                 // vault files only get their real name once they're whole
+        if (to.exists() && !to.delete()) { part.delete(); return false; }
+        return part.renameTo(to);
+      } catch (IOException e) { if (to != null) new File(to.getPath() + ".part").delete(); return false; }
     }
 
     /* clips */
@@ -1242,10 +1256,11 @@ public class MainActivity extends Activity {
     /* vault: EP backups kept in the app's own storage */
     @JavascriptInterface public String vaultBegin(String path) {
       File f = vaultFile(path); if (f == null) return "";
-      try { f.getParentFile().mkdirs(); String tok = "v" + Long.toString(System.nanoTime(), 36); synchronized (saves) { saves.put(tok, new FileOutputStream(f)); } return tok; }
+      try { f.getParentFile().mkdirs(); String tok = "v" + Long.toString(System.nanoTime(), 36); File part = new File(f.getPath() + ".part"); synchronized (saves) { saves.put(tok, new FileOutputStream(part)); parts.put(tok, f); } return tok; }
       catch (Exception e) { return ""; }
     }
     @JavascriptInterface public boolean vaultExists(String path) { File f = vaultFile(path); return f != null && f.exists(); }
+    @JavascriptInterface public int vaultSize(String path) { File f = vaultFile(path); return f != null && f.isFile() ? (int) f.length() : -1; }
     @JavascriptInterface public String vaultText(String path) {
       File f = vaultFile(path); if (f == null || !f.isFile()) return "";
       try (InputStream in = new FileInputStream(f)) { byte[] b = new byte[(int) Math.min(f.length(), 4 << 20)]; int n = 0, k; while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k; return new String(b, 0, n, "UTF-8"); }

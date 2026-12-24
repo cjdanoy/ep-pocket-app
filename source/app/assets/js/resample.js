@@ -38,7 +38,7 @@
       run.len = R.bars * 96 * t.ms / 1000;
       if (run.src === 'ep') N.monRecStart(); else N.clipToggle();
       draw();
-    } else if (run.phase === 'rec' && rel === run.startRel + R.bars * 96 + 6) {
+    } else if (run.phase === 'rec' && rel >= run.startRel + R.bars * 96 + 6) {
       run.phase = 'stop';
       setTimeout(() => {
         if (run.src === 'ep') { const name = N.monRecStop(); finish(name) }
@@ -46,6 +46,7 @@
       }, t.delay);
     }
   });
+  on('transport', () => { if (run?.phase === 'rec' && !App.Seq.playing) cancel() });      // stopped mid-take: stop recording too
   const prevClip = window.__clip;
   window.__clip = (ev, a, b) => { prevClip && prevClip(ev, a, b); if (ev === 'done' && run?.phase === 'stop' && run.src === 'app') finish(a) };
 
@@ -63,6 +64,6 @@
     if (R.stems && st.lib && st.model) { App.show('sounds'); App.Sounds?.setView('clips'); App.Clips.split(out) }
     else { App.show('sounds'); App.Sounds?.setView('clips'); App.Clips.edit(out) }
   }
-  App.Resample = {start, cancel, get running() { return !!run }};
+  App.Resample = {start, cancel, setBars(n) { R.bars = n; save(); draw() }, get bars() { return R.bars }, get running() { return !!run }};
   draw();
 })();

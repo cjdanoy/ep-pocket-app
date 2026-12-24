@@ -201,15 +201,13 @@
     });
   }
   /* write pads/{g}/p01..p12: slot + the whole playback region together (never the slot alone, see the format notes) */
-  async function assign(p, g, pads) {
-    const V = App.Vault;
-    const tar = await V.readProject(p);
-    const bk = await V.backup({name: 'Auto · before Kit Forge on project ' + p + ' group ' + g.toUpperCase(), sounds: false, kind: 'auto', projects: [p]});
-    if (bk && Array.isArray(bk.projects) && !bk.projects.includes(p) && tar.length) throw new Error('the project backup failed, so nothing was changed');
-    const ms = V.members(tar), changes = {};
+  async function assign(p, g, pads, force) {
+    const V = App.Vault, E = App.EPProject; let used = null;
+    const back = await V.editProject(p, 'Kit Forge on group ' + g.toUpperCase(), async (tar, ms) => {
+    const changes = {}; used = force || await E.order(p, tar);
     pads.forEach((d, i) => {
       if (!d) return;
-      const name = 'pads/' + g + '/p' + String(i + 1).padStart(2, '0'), m = ms.find(x => x.name === name);
+      const name = 'pads/' + g + '/p' + String(E.tarPad(i, used) + 1).padStart(2, '0'), m = ms.find(x => x.name === name);
       const r = m && m.size >= 26 ? tar.slice(m.start, m.start + m.size) : new Uint8Array(26);
       const dv = new DataView(r.buffer, r.byteOffset, r.byteLength);
       r[0] = 0; dv.setUint16(1, d.slot, true);
@@ -219,7 +217,10 @@
       r[23] = 0; r[24] = 60; if (r.length > 26) r[26] = 0;
       changes[name] = r;
     });
-    await V.writeProject(p, V.rebuild(tar, changes));
+    return changes;
+    });
+    // now there are 12 different sounds on those pads, the EP can tell us for sure which way round it counts them
+    if (!force) { const now = await E.order(p, back, true); if (now !== used) await assign(p, g, pads, now) }
   }
   /** Dig: a record (or a stretch of it) → its drum stem → each kick, snare and hat sampled onto 12 pads */
   function fromBuffer(ab, name, o = {}) { const st = App.Clips?.stemInfo?.() || {}; start({ab, name}, o.stems !== false && !!(st.lib && st.model), o.mode || 'drums') }

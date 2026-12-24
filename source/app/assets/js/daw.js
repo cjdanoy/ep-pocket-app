@@ -159,8 +159,9 @@
     if (Clock.src === 'link') { Clock.play(true); joinPending = true; App.toast('Starting everyone · the DAW comes in with them', 1200) }
     else App.toast('The EP is the master: press play on the EP and the DAW follows', 2200);
   }
+  let endT = 0, spbNow = 0;                                     // spbNow = the beat length playback is using
   function play(at) {
-    const ctx = App.ac(); playing = true;
+    const ctx = App.ac(); playing = true; spbNow = spb();
     startT = at != null ? at : ctx.currentTime + 0.08; nextLoop = startT;
     while (nextLoop + beats() * spb() < ctx.currentTime) nextLoop += beats() * spb();
     if (Clock.src === 'int') { Clock.want('daw', true) }
@@ -168,7 +169,7 @@
       if (!playing) return;
       const now = App.ac().currentTime, len = beats() * spb();
       if (D.click) while (clickT < now + 0.3) { blip(clickT, clickN % 4 === 0); clickT += spb(); clickN++ } else { const b = Math.ceil((now - startT) / spb()); clickN = b; clickT = startT + b * spb() }
-      if (nextLoop < now + 0.3) { schedule(nextLoop); if (D.loop) nextLoop += len; else { nextLoop = Infinity; setTimeout(() => { if (playing && !D.loop) stop() }, (len + 0.2) * 1000) } }
+      if (nextLoop < now + 0.3) { schedule(nextLoop); if (D.loop) nextLoop += len; else { nextLoop = Infinity; clearTimeout(endT); endT = setTimeout(() => { if (playing && !D.loop) stop() }, (len + 0.2) * 1000) } }
     };
     { const b = Math.max(0, Math.ceil((ctx.currentTime - startT) / spb())); clickT = startT + b * spb(); clickN = b }
     for (const ti of armed) { const bar = 4 * spb(), k = Math.max(0, Math.ceil((ctx.currentTime - startT - 0.005) / bar)); startRecAt(ti, startT + k * bar, (k * 4) % beats()) }
@@ -177,11 +178,11 @@
   function stop(fromMaster) {
     if (!fromMaster && follows() && Clock.src === 'link' && Clock.run) Clock.play(false);   // ■ here stops everyone when following Link
     joinPending = false;
-    playing = false; clearInterval(timer); cancelAnimationFrame(raf);
+    playing = false; clearInterval(timer); clearTimeout(endT); cancelAnimationFrame(raf);
     for (const s of srcs) try { s.stop() } catch {}
     srcs = []; Clock.want('daw', false); for (const ti of [...recs.keys()]) recLink(ti); for (const t of recTimers) clearTimeout(t); recTimers = []; draw(); App.emit('transport', {on: false});
   }
-  function live() { if (!playing) return; for (const s of srcs) try { s.stop() } catch {} srcs = []; const ctx = App.ac(), len = beats() * spb(); const pos = (ctx.currentTime - startT) % len; startT = ctx.currentTime - pos; nextLoop = startT; schedule(startT); nextLoop = D.loop ? startT + len : Infinity }
+  function live() { if (!playing) return; for (const s of srcs) try { s.stop() } catch {} srcs = []; const ctx = App.ac(), len = beats() * spb(); const old = spbNow || spb(), pos = (((ctx.currentTime - startT) / old) % beats()) * spb(); spbNow = spb(); startT = ctx.currentTime - pos; nextLoop = startT; schedule(startT); nextLoop = D.loop ? startT + len : Infinity }
   function head() {
     const el = $('dPlay'); if (el && playing) { const len = beats() * spb(), p = ((App.ac().currentTime - startT) % len + len) % len; el.style.left = 70 + p / spb() * CELL + 'px'; el.style.display = 'block' }
     if (playing) raf = requestAnimationFrame(head);

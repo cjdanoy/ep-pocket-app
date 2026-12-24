@@ -50,8 +50,9 @@
 
   /** Play one of the R1's own sampler pads (offset 0-11). */
   const toKit = () => S.padOut !== 'ep' && App.Synth, toEP = () => S.padOut !== 'kit';
-  function padHit(n, o, vel, delay, len) { if (toKit()) App.Synth.drumPad(o, vel, delay, len); if (toEP()) App.hit(n, vel, S.ch, delay, len) }
+  function padHit(n, o, vel, delay, len) { if (toKit()) App.Synth.drumPad(o, vel, delay, len); if (toEP()) { const r = App.epRoute(S.group, o); App.hit(r.n, vel, r.ch, delay, len) } }
   function playLocal(o, vel, delay = 0) {
+    if (App.cap) { App.cap.push({r1: true, o}); return }
     const id = S.r1[o]; if (id == null || !App.Lib) return;
     App.Lib.play(id, vel / 127, delay);
     const b = $('pGrid').querySelector(`[data-o="${o}"][data-l]`);
@@ -105,7 +106,7 @@
       return;
     }
     if (toKit()) App.Synth.drumPad(o, S.vel, 0, 400);
-    if (toEP()) App.noteOn('p' + e.pointerId, +b.dataset.n, S.vel, S.ch);
+    if (toEP()) { const r = App.epRoute(S.group, o); App.noteOn('p' + e.pointerId, r.n, S.vel, r.ch) }
     ptr.set(e.pointerId, {note: +b.dataset.n});
     emit('rec', {kind: 'pad', g: S.group, o, vel: S.vel});
   });

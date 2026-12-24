@@ -101,6 +101,7 @@
     if (on === active) return;
     active = on; anchorSet = false; App.bus();
     const t = M.ctx.currentTime, tick = App.Clock.tickMs() / 1000;
+    for (const n of [M.recG, M.loopFb, M.loopOut, M.dry, M.tapeG]) n.gain.cancelScheduledValues(t);     // a quick tap: drop what the press had queued up
     // audio: repeat / freeze
     const slice = level('freeze') > 0 ? 0.03 + (1 - level('freeze')) * 0.04 : repeatLen() * tick;
     if (on && slice) {

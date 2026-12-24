@@ -52,10 +52,10 @@
 
   /* ---- UI ---- */
   const box = h('div', {id: 'poBox'});
-  // its own partition at the top of KO II, apart from the K.O. II sound manager below (folds away; remembers)
+  // its own page in KO II (Project / Sounds / PO-32)
   const part = h('details', {class: 'kopart', id: 'tonicPart'}, h('summary', {}, '🥁 PO-32 Tonic', h('span', {class: 'lbl'}, ' · drum kits + patterns by sound')), box);
-  part.open = App.store.get('tonicOpen', true); part.ontoggle = () => App.store.set('tonicOpen', part.open);
-  $('t-ko').prepend(part, h('div', {class: 'kodiv'}, '📦 K.O. II SOUNDS'));
+  part.open = true;
+  $('t-ko').append(h('div', {id: 'kTonic', hidden: true}, part));
   const opt = (v, t, cur) => h('option', {value: v, selected: String(cur) === String(v)}, t);
   function draw() {
     const s = K.sounds[slot];
@@ -103,10 +103,10 @@
       h('p', {class: 'lbl', id: 'poRoute'}),
       h('h3', {}, 'Library'),
       h('div', {class: 'row'}, h('button', {class: 'nf', onclick: () => { addLib('saved'); App.toast('Kit saved to the library') }}, 'Save kit'), h('button', {class: 'nf', onclick: () => { K = blankKit(); slot = 0; pat = 0; saveK(); draw() }}, 'New kit'),
-        h('button', {class: 'nf', onclick: () => { if (!confirm('Send an empty kit to the Tonic? Its 16 sounds become silent and pattern 1 is cleared.')) return; const k = blankKit(); k.name = 'Cleared'; k.sounds.forEach(x => { x.L = PRESETS.silent[1].slice(); x.R = x.L.slice(); x.name = '(empty)' }); send('all', k) }}, 'Clear the Tonic')),
+        h('button', {class: 'nf', disabled: sending, onclick: () => { if (!confirm('Send an empty kit to the Tonic? Its 16 sounds become silent and pattern 1 is cleared.')) return; const k = blankKit(); k.name = 'Cleared'; k.sounds.forEach(x => { x.L = PRESETS.silent[1].slice(); x.R = x.L.slice(); x.name = '(empty)' }); send('all', k) }}, 'Clear the Tonic')),
       ...LIB().slice().reverse().map((e, ri) => { const i = LIB().length - 1 - ri; return h('div', {class: 'row'}, h('span', {class: 'lbl'}, e.kit.name + ' · ' + e.what + ' · ' + new Date(e.t).toLocaleString()),
         h('button', {class: 'nf', onclick: () => { K = JSON.parse(JSON.stringify(e.kit)); slot = 0; pat = 0; saveK(); draw(); App.toast('Loaded ' + K.name) }}, 'Load'),
-        h('button', {class: 'nf', onclick: () => { K = JSON.parse(JSON.stringify(e.kit)); saveK(); send('all') }}, 'Resend'),
+        h('button', {class: 'nf', disabled: sending, onclick: () => { K = JSON.parse(JSON.stringify(e.kit)); saveK(); send('all') }}, 'Resend'),
         h('button', {class: 'nf', onclick: () => { const l = LIB(); l.splice(i, 1); store.set('po32.lib', l); draw() }}, '✕')) }));
   }
   function sel(opts, cur, f) { const s = h('select', {}, ...(cur === '' ? [h('option', {value: '', selected: true}, '— pick —')] : []), ...opts.map(([v, t]) => opt(v, t, cur))); s.onchange = () => { if (s.value !== '') f(s.value) }; return s }
@@ -120,6 +120,7 @@
     return JSON.stringify({sounds, patterns, tempo: kit.tempo, swing: kit.swing, state: patterns.length > 0});
   }
   function send(what, kit = K) {
+    if (sending) return App.toast('Still sending: stop that one first');
     if (!N?.po32Send) return App.toast('Sending works in the R1 app');
     if (!N.po32Available()) return App.toast('This build doesn\'t include the PO-32 engine');
     const r = N.po32Send(payload(what, kit), store.get('po32.out', 'ep'), store.get('po32.lvl', 0.7));

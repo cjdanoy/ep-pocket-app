@@ -100,7 +100,7 @@
   }
   src.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.dataset.s === Clock.src) return;
-    if (Clock.src === 'link') Clock.linkOff(); else if (Clock.run) Clock.halt();
+    if (Clock.src === 'link') Clock.linkOff(); else if (Clock.src === 'ext') Clock.run = false; else if (Clock.run) Clock.halt();
     if (b.dataset.s === 'link') {
       Clock.src = 'link';
       if (!Clock.linkOn()) { Clock.src = 'int'; App.toast('Link isn\'t available in this build'); }

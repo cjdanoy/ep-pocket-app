@@ -27,19 +27,20 @@
       return;
     }
     if (d[5] !== 0x40 || d.length < 11 || (d[6] & 0x40)) return;
+    if (pending) pending.heard = true;
     const id = ((d[6] & 0x1F) << 7) | d[7];
-    if (!pending || id !== pending.id || d[8] !== 5) return;
+    if (!pending || id !== pending.id || d[8] !== pending.cmd) return;
     const status = d[9], payload = unpack7(d.slice(10, -1));
     const p = pending; pending = null; clearTimeout(p.t);
     if (status !== 0) p.no(new Error('The EP said: ' + (ascii(payload) || 'error ' + status)));
     else p.ok(payload);
   });
-  function request(raw, timeout = 3000) {
+  function request(raw, timeout = 3000, cmd = 5) {
     return new Promise((ok, no) => {
       if (!App.out) return no(new Error('Connect the EP first'));
       const id = reqId = (reqId + 1) & 0x0FFF;
-      const frame = [0xF0, 0, 0x20, 0x76, product(), 0x40, 0x60 | (id >> 7), id & 0x7F, 5, ...pack7(raw), 0xF7];
-      pending = {id, ok, no, t: setTimeout(() => {
+      const frame = [0xF0, 0, 0x20, 0x76, product(), 0x40, 0x60 | (id >> 7), id & 0x7F, cmd, ...pack7(raw), 0xF7];
+      pending = {id, cmd, ok, no, t: setTimeout(() => {
         if (pending?.id !== id) return;
         pending = null;
         no(performance.now() - lastDebug < 3000 ? new Debug(debugText) : new Error('The EP didn\'t answer. Is it on and plugged in?'));
@@ -105,6 +106,37 @@
     }
     try { return JSON.parse(txt || '{}') } catch { return {} }
   }
+  /** Who's plugged in: {product, os, sku}. GREET is read-only. The serial number it also sends is dropped. */
+  let info = null;
+  const greet = () => session(async () => {
+    const o = {}; for (const kv of ascii(await request([], 1500, 1)).split(';')) { const i = kv.indexOf(':'); if (i > 0) o[kv.slice(0, i).trim()] = kv.slice(i + 1).trim() }
+    info = {product: o.product || '', os: o.os_version || o.sw_version || '', sku: o.sku || ''};
+    store.set('epInfo', info); emit('epinfo', info); return info;
+  });
+  /** true when the EP runs at least this OS (last one seen) */
+  const osAtLeast = (a, b) => { const m = /^(\d+)\.(\d+)/.exec((info || store.get('epInfo', null))?.os || ''); return !!m && (+m[1] > a || (+m[1] === a && +m[2] >= b)) };
+
+  /* ---------- memory: size from the EP itself; used = every sound on it ---------- */
+  const MEM = {cap: 0, extra: 0};                    // extra = space the EP counts as used beyond the sounds
+  async function readMem(list) {
+    let m = {}; try { m = await getMeta(SOUNDS) } catch (e) { if (e instanceof Debug) throw e }
+    const num = re => { for (const k in m) if (re.test(k) && +m[k] > 0) return +m[k]; return 0 };
+    const used = list.reduce((s, x) => s + x.size, 0), sku = (info || store.get('epInfo', null))?.sku || '';
+    MEM.cap = num(/max.*cap|capacity/i) || (/AS002$/.test(sku) ? 128 * 1048576 : /AS001$/.test(sku) ? 64 * 1048576 : 0);
+    const free = num(/free/i); MEM.extra = MEM.cap && free ? Math.max(0, MEM.cap - free - used) : 0;
+  }
+  function mem() {
+    if (!slots) return null;
+    const used = slots.reduce((s, x) => s + x.size, 0) + MEM.extra;
+    return {used, cap: MEM.cap, free: MEM.cap ? Math.max(0, MEM.cap - used) : null};
+  }
+  const mb = b => (b / 1048576).toFixed(b < 10485760 ? 2 : 1) + ' MB';
+  /** Throws before anything is sent when the EP hasn't got the room. `replaces` = the slot being overwritten. */
+  function roomFor(bytes, replaces) {
+    const m = mem(); if (!m || m.free == null) return;
+    const back = slots.find(x => x.id === replaces)?.size || 0;
+    if (bytes > m.free + back) throw new Error('Not enough room on the EP: this needs ' + mb(bytes) + ' and ' + mb(m.free + back) + ' is free.');
+  }
   const setMeta = (fid, obj) => request([7, 1, ...u16(fid), ...Array.from(new TextEncoder().encode(JSON.stringify(obj))), 0]);
   async function writeFile(fid, data, parent, name, flags, prog) {
     const chunk = await init();
@@ -133,12 +165,14 @@
       prog(i / need.length);
       try { const m = await getMeta(need[i].id); if (m.name) need[i].name = String(m.name) } catch (e) { if (e instanceof Debug) throw e }
     }
+    await readMem(L);
     prog(null);
     return L;
   });
   const playSlot = slot => session(async () => { await init(); await request([5, 1, ...u16(slot)]) });
-  async function slotToLib(slot, name, prog) {
-    const {raw, meta} = await session(async () => { await init(); const meta = await getMeta(slot); const raw = await readFile(slot, prog); return {raw, meta} });
+  const readRaw = (slot, prog) => session(async () => { await init(); const meta = await getMeta(slot); const raw = await readFile(slot, prog); return {slot, raw, meta} });
+  async function slotToLib(slot, name, prog, have) {
+    const {raw, meta} = have || await readRaw(slot, prog);
     let pcm = new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength >> 1).slice();
     const ch = meta.channels || 1, rate = meta.samplerate || Lib.RATE;
     if (ch === 2 || rate !== Lib.RATE) {
@@ -153,6 +187,7 @@
     const s = await Lib.get(id); if (!s) throw new Error('That sound is gone');
     if (s.pcm.length > 40 * Lib.RATE) throw new Error('Over 40 seconds. Trim it in Sounds → Saved first.');
     const bytes = new Uint8Array(s.pcm.buffer, s.pcm.byteOffset, s.pcm.byteLength);
+    roomFor(bytes.length, slot);
     const name = s.name.replace(/[^\x20-\x7E]/g, '').slice(0, 20) || 'sound';
     await session(async () => {
       await writeFile(slot, bytes, SOUNDS, String(slot).padStart(3, '0') + '.pcm', 0x05, prog);
@@ -174,9 +209,9 @@
     h('div', {id: 'kList'}),
     h('details', {}, h('summary', {}, 'Before you use this'),
       h('ul', {}, h('li', {}, 'Close the EP Sample Tool, Best Friend or any other sample app first. The EP can only talk to one of them at a time, and two at once can freeze it.'),
-        h('li', {}, 'Before replacing or deleting a sound, Eepy Pal copies it to Sounds → Saved so you can put it back.'),
+        h('li', {}, 'Before replacing or deleting a sound, Eepy Pal keeps an exact copy in the Vault (stereo, trim and all) and a playable one in Sounds → Saved.'),
         h('li', {}, 'If the EP freezes or shows an error, turn it off and on before trying again.'),
-        h('li', {}, 'This uses a community-mapped version of TE\'s file protocol (tested on EP OS 2.5.1). A future EP update could break it.')))
+        h('li', {}, 'This uses a community-mapped version of TE\'s file protocol (verified on EP OS 2.5.1; sound transfer also reported working on 2.6). A future EP update could break it.')))
   );
   const msg = (t, bad) => { $('kMsg').textContent = t; $('kMsg').classList.toggle('bad', !!bad) };
   const prog = f => { $('kProgW').hidden = f == null; $('kProg').style.width = ((f || 0) * 100) + '%' };
@@ -186,7 +221,27 @@
     if (e instanceof Debug) msg('The EP reported an internal error (' + (e.message || 'debug') + '). Stopped. Turn the EP off and on before trying again.', true);
     else msg(e.message || String(e), true);
   }
+  /* ---------- the top of the tab: what's plugged in, how full it is, and which part of KO II you're on ---------- */
+  const VIEWS = [['project', 'Project'], ['sounds', 'Sounds'], ['tonic', 'PO-32']];
+  let view = store.get('koView', 'project');
+  const head = h('div', {id: 'kHead'},
+    h('button', {id: 'kMem', class: 'kmem', 'aria-label': 'EP memory', onclick: () => read()}),
+    h('div', {class: 'seg', id: 'kView'}, ...VIEWS.map(([v, t]) => h('button', {'data-v': v, onclick: () => setKoView(v)}, t))));
+  const soundsBox = h('div', {id: 'kSounds'});
+  soundsBox.append(...root.childNodes); root.append(head, $('kProgW') || soundsBox.querySelector('#kProgW'), soundsBox.querySelector('#kMsg'), soundsBox);
+  function setKoView(v) { view = v; store.set('koView', v); drawHead(); if (v === 'project') App.EPProject?.show() }
+  function drawHead() {
+    for (const b of $('kView').children) b.setAttribute('aria-pressed', String(b.dataset.v === view));
+    soundsBox.hidden = view !== 'sounds'; for (const [id, v] of [['kProject', 'project'], ['kTonic', 'tonic']]) { const e = $(id); if (e) e.hidden = view !== v }
+    const m = mem(), i = info || store.get('epInfo', null), on = App.out && App.out.id !== 'r1link', pct = m?.cap ? Math.min(100, m.used / m.cap * 100) : 0;
+    $('kMem').replaceChildren(
+      h('span', {class: 'row'}, h('b', {}, on ? i?.os ? 'EP OS ' + i.os : 'K.O. II' : 'No EP connected'),
+        h('small', {}, !on ? '' : !m ? 'tap: memory' : m.free != null ? mb(m.free) + ' free' : mb(m.used) + ' used')),
+      h('span', {class: 'kbar' + (pct > 90 ? ' full' : pct > 75 ? ' warn' : '')}, h('i', {style: 'width:' + pct.toFixed(1) + '%'})),
+      m && view === 'sounds' ? h('small', {}, (m.cap ? mb(m.used) + ' of ' + Math.round(m.cap / 1048576) + ' MB used · room for about ' + Math.floor(m.free / 2 / Lib.RATE) + ' s of mono · ' : '') + slots.length + ' of 999 slots') : '');
+  }
   function draw() {
+    drawHead();
     for (const b of $('kBanks').children) b.setAttribute('aria-pressed', +b.dataset.b === S.bank);
     $('kRead').disabled = busy; $('kRead').textContent = busy ? 'Working…' : slots ? 'Refresh from the EP' : 'Read sounds from the EP';
     if (!slots) { $('kList').replaceChildren(); return }
@@ -204,6 +259,7 @@
   }
   async function read() {
     msg('Reading the EP\'s sound list…');
+    try { if (!info) await greet() } catch (e) { if (e instanceof Debug) { fail(e); return } }          // older OS may not say; carry on
     try { slots = await listSounds(); msg(slots.length + ' sounds on the EP.'); draw() } catch (e) { fail(e) }
   }
   $('kRead').onclick = read;
@@ -222,7 +278,11 @@
   async function safety(slot) {
     const s = slots?.find(x => x.id === slot); if (!s) return false;
     msg('Slot ' + slot + ' has "' + s.name + '". Backing it up to the R1 first…');
-    try { await slotToLib(slot, 'Backup KO ' + String(slot).padStart(3, '0') + ' ' + s.name, prog) }
+    try {
+      const r = await readRaw(slot, prog);
+      if (App.Vault && App.native?.vaultBegin) await App.Vault.keepSlots('Auto · slot ' + slot + ' before it was replaced', [r]);
+      await slotToLib(slot, 'Backup KO ' + String(slot).padStart(3, '0') + ' ' + s.name, prog, r);
+    }
     catch (e) { prog(null); throw new Error('Couldn\'t back up slot ' + slot + ' (' + (e.message || e) + '), so nothing was written to it.') }
     prog(null); backedUp.push(slot); return true;
   }
@@ -286,7 +346,7 @@
   }
   /** From Sounds → Saved: choose a slot for this sound. */
   async function uploadFromLib(id) {
-    App.show('ko');
+    App.show('ko'); setKoView('sounds');
     if (!slots) await read();
     if (!slots) return;
     const bi = guessBank(Lib.name(id));
@@ -330,7 +390,7 @@
     try { await uploadManyInner(ids, bankChoice, after) } finally { busyUp = false }
   }
   async function uploadManyInner(ids, bankChoice, after) {
-    App.show('ko');
+    App.show('ko'); setKoView('sounds');
     slots = null; await read(); if (!slots) return;            // fresh list so 'empty' really means empty
     const taken = new Set(), plan = [];
     for (const id of ids) {
@@ -339,32 +399,36 @@
       if (!slot) { msg('No empty slots left for "' + Lib.name(id) + '".'); break }
       taken.add(slot); plan.push([id, slot]);
     }
-    stopAll = false; backedUp.length = 0;
+    { const m = mem(); let need = 0; for (const [id] of plan) need += (Lib.list().find(x => x.id === id)?.dur || 0) * Lib.RATE * 2;
+      if (m?.free != null && need > m.free) return msg('Not enough room on the EP: these need ' + mb(need) + ' and ' + mb(m.free) + ' is free. Nothing was sent.', true) }
+    stopAll = false; backedUp.length = 0; const sent = [];
     for (let i = 0; i < plan.length; i++) {
-      if (stopAll) { msg('Stopped.'); break }
+      if (stopAll) break;
       const [id, slot] = plan[i];
       msg('Sending ' + (i + 1) + ' of ' + plan.length + ': "' + Lib.name(id) + '" → slot ' + slot + '…');
       try {
         await writeSafely(id, slot, f => prog((i + f) / plan.length));
         const sn = await Lib.get(id);
-        slots = slots.filter(x => x.id !== slot); slots.push({id: slot, size: sn.pcm.length * 2, name: sn.name.slice(0, 20), flags: 0}); slots.sort((a, b) => a.id - b.id);
+        slots = slots.filter(x => x.id !== slot); slots.push({id: slot, size: sn.pcm.length * 2, name: sn.name.slice(0, 20), flags: 0}); slots.sort((a, b) => a.id - b.id); sent.push(plan[i]);
       } catch (e) { fail(e); return }
     }
     prog(null); draw();
-    msg('Sent ' + plan.length + ' sound' + (plan.length === 1 ? '' : 's') + ': ' + plan.map(([, s]) => s).join(', ') + '.' + (backedUp.length ? ' Backed up first: ' + backedUp.join(', ') + ' (in Sounds → Saved).' : ' All were empty slots.'));
-    after && after(plan);
+    msg((stopAll ? 'Stopped. ' : '') + 'Sent ' + sent.length + ' sound' + (sent.length === 1 ? '' : 's') + ': ' + sent.map(([, s]) => s).join(', ') + '.' + (backedUp.length ? ' Backed up first: ' + backedUp.join(', ') + ' (in Sounds → Saved).' : ' All were empty slots.'));
+    if (stopAll) return;                                         // a stopped upload never goes on to change pads
+    after && after(sent);
   }
   function batchSheet() {
     const list = Lib.list(), picked = new Set();
+    const tally = () => { const need = list.filter(x => picked.has(x.id)).reduce((s, x) => s + x.dur * Lib.RATE * 2, 0), m = mem(); count.textContent = picked.size ? picked.size + ' picked · ' + mb(need) + (m?.free != null ? ' of ' + mb(m.free) + ' free' + (need > m.free ? ': too much' : '') : '') : 'Nothing picked' };
     const bank = h('select', {'aria-label': 'Bank'}, h('option', {value: 'auto'}, 'Auto (by name: kick → Kick, snare → Snare…)'), ...BANKS.slice(1).map((b, i) => h('option', {value: i + 1}, b[0] + ' (' + b[1] + '–' + b[2] + ')')));
     const count = h('div', {class: 'lbl'}, 'Nothing picked');
     App.sheet(b => b.append(
       h('h3', {}, 'Upload sounds to the KO II'),
       h('p', {class: 'lbl'}, 'Pick sounds from Saved. They go into empty slots, so nothing on the EP is replaced.'),
       h('label', {}, 'Into', bank),
-      h('div', {class: 'row'}, h('button', {onclick: () => { list.forEach(x => picked.add(x.id)); b.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = true); count.textContent = picked.size + ' picked' }}, 'All'),
+      h('div', {class: 'row'}, h('button', {onclick: () => { list.forEach(x => picked.add(x.id)); b.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = true); tally() }}, 'All'),
         h('button', {onclick: () => { picked.clear(); b.querySelectorAll('input[type=checkbox]').forEach(c => c.checked = false); count.textContent = 'Nothing picked' }}, 'None')),
-      ...list.map(x => h('label', {class: 'row'}, h('span', {}, x.name + ' · ' + x.dur.toFixed(1) + ' s'), h('span', {class: 'nf'}, h('input', {type: 'checkbox', onchange: e => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); count.textContent = picked.size ? picked.size + ' picked' : 'Nothing picked' }})))),
+      ...list.map(x => h('label', {class: 'row'}, h('span', {}, x.name + ' · ' + x.dur.toFixed(1) + ' s'), h('span', {class: 'nf'}, h('input', {type: 'checkbox', onchange: e => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); tally() }})))),
       count,
       h('div', {class: 'row'}, h('button', {onclick: () => { if (!picked.size) return App.toast('Pick some sounds'); App.closeSheet(); uploadMany([...picked], bank.value) }}, 'Upload'))
     ));
@@ -410,12 +474,12 @@
     } catch (e) { fail(e) }
   }
 
-  App.KO = {uploadFromLib, uploadMany, batchSheet, guessBank, pack7, unpack7,
+  App.KO = {greet, osAtLeast, mem, mb, playSlot, setView: setKoView, get view() { return view }, BANKS, uploadFromLib, uploadMany, batchSheet, guessBank, pack7, unpack7,
     // low-level file protocol, for the vault (backup / restore / clear)
     proto: {session, init, readFile, writeFile, getMeta, setMeta, listNodes, request, u16, SOUNDS, PROJECTS,
       deleteSlot: slot => request([6, ...u16(slot)], 10000)},
     get slots() { return slots }, refresh: async () => { slots = null; await read(); return slots }, msg, prog, fail, draw: () => draw()};
-  App.shows.ko = draw;
-  on('ports', () => { if (!App.out) { slots = null; draw() } });
+  App.shows.ko = () => { draw(); if (view === 'project') App.EPProject?.show() };
+  on('ports', () => { if (!App.out) { slots = null; info = null; draw() } else if (App.tab === 'ko') drawHead() });
   draw();
 })();

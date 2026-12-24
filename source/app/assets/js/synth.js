@@ -315,7 +315,7 @@
     usePreset(name) { const p = [...PRESETS, ...S.user].find(x => x.name === name); if (p) { S.patch = fix(JSON.parse(JSON.stringify(p))); save(); draw() } },
   };
   App.Synth = Synth;
-  on('alloff', () => { for (const id of [...held.keys()]) Synth.noteOff(id) });
+  on('alloff', soft => { for (const id of [...held.keys()]) if (!(soft && App.Chord?.latched && /^c\d+$/.test(id))) Synth.noteOff(id) });
 
   /* ================= render to a sample ================= */
   async function render(patch, note = 60, vel = 110, hold = 0.5) {

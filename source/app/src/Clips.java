@@ -34,12 +34,17 @@ public class Clips {
     return s.toLowerCase(Locale.US).endsWith(".wav") ? s : s + ".wav";
   }
   File file(String name) {
+    if (name != null && !name.isEmpty() && name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.toLowerCase(Locale.US).endsWith(".wav")) {
+      File x = new File(dir, name);                          // an existing clip is always found by its exact name, however long
+      if (x.isFile()) return x;
+    }
     File f = new File(dir, clean(name));
     return f.getParentFile().equals(dir) ? f : null;
   }
   File unique(String name) {
-    File f = file(name);
-    String base = f.getName().replaceAll("(?i)\\.wav$", "");
+    String base = clean(name).replaceAll("(?i)\\.wav$", "");
+    if (base.length() > 45) base = base.substring(0, 45).trim();   // room for "-vocals", "-2"… inside the 60-letter limit
+    File f = new File(dir, base + ".wav");
     for (int i = 2; f.exists(); i++) f = new File(dir, base + "-" + i + ".wav");
     return f;
   }

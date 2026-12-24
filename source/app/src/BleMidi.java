@@ -114,12 +114,14 @@ class BleMidi {
   private final BluetoothGattServerCallback cb = new BluetoothGattServerCallback() {
     @Override public void onConnectionStateChange(BluetoothDevice d, int status, int state) {
       if (state == BluetoothProfile.STATE_CONNECTED) {
+        if (peer != null && notify && !d.equals(peer)) return;   // the iPad is on: a controller the R1 connects to isn't it
         peer = d;
         String n = null;
         try { n = d.getName(); } catch (SecurityException e) { }
         out.onState("connected", n == null ? "iPad" : n);
       } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-        if (d.equals(peer)) { peer = null; notify = false; }
+        if (peer != null && !d.equals(peer)) return;
+        peer = null; notify = false;
         out.onState("waiting", deviceName());
       }
     }
@@ -139,6 +141,7 @@ class BleMidi {
     }
     @Override public void onDescriptorWriteRequest(BluetoothDevice d, int id, BluetoothGattDescriptor de,
         boolean prepared, boolean needsResponse, int off, byte[] v) {
+      if (CCCD.equals(de.getUuid())) peer = d;                   // whoever subscribes is the one to send MIDI to
       if (CCCD.equals(de.getUuid())) notify = v != null && v.length > 0 && (v[0] & 1) != 0;
       if (needsResponse) {
         try { server.sendResponse(d, id, BluetoothGatt.GATT_SUCCESS, 0, null); } catch (Exception e) { }

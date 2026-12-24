@@ -23,7 +23,7 @@ class Po32 {
 
   interface Listener { void progress(double sec, double total); void done(String err); void route(String where); }
   private volatile AudioTrack playing;
-  private volatile boolean cancel;
+  private volatile java.util.concurrent.atomic.AtomicBoolean cancelNow;
 
   /** Build from JSON and return the tone (or null). */
   static float[] build(String json) throws Exception {
@@ -53,7 +53,8 @@ class Po32 {
   /** Play the transfer tone; out = the K.O. II over USB, or the speaker when null. level 0..1. */
   void send(String json, AudioDeviceInfo out, double level, Listener l) {
     stop();
-    cancel = false;
+    final java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean();   // each send has its own stop
+    cancelNow = cancel;
     new Thread(() -> {
       float[] a;
       try { a = build(json); } catch (Exception e) { l.done("Couldn't build the transfer: " + e.getMessage()); return; }
@@ -69,19 +70,19 @@ class Po32 {
       } catch (Exception e) { l.done("Audio didn't start: " + e.getMessage()); return; }
       playing = t;
       double total = pcm.length / (double) RATE; int pos = 0, chunk = RATE / 10; long last = 0;
-      while (pos < pcm.length && !cancel) {
+      while (pos < pcm.length && !cancel.get()) {
         int n = Math.min(chunk, pcm.length - pos);
         int w = t.write(pcm, pos, n);
-        if (w < 0) break;
+        if (w <= 0) break;
         pos += w;
         long now = System.currentTimeMillis(); if (now - last > 200) { l.progress(pos / (double) RATE, total); last = now; }
       }
-      if (!cancel) { try { Thread.sleep(300); } catch (InterruptedException ignored) {} }
-      try { t.stop(); } catch (Exception ignored) {} t.release(); playing = null;
-      l.done(cancel ? "stopped" : null);
+      if (!cancel.get()) { try { Thread.sleep(300); } catch (InterruptedException ignored) {} }
+      try { t.stop(); } catch (Exception ignored) {} t.release(); if (playing == t) playing = null;
+      l.done(cancel.get() ? "stopped" : null);
     }, "po32-send").start();
   }
-  void stop() { cancel = true; AudioTrack t = playing; if (t != null) try { t.pause(); t.flush(); } catch (Exception ignored) {} }
+  void stop() { java.util.concurrent.atomic.AtomicBoolean c = cancelNow; if (c != null) c.set(true); AudioTrack t = playing; if (t != null) try { t.pause(); t.flush(); } catch (Exception ignored) {} }
 
   /** Preview one drum hit (plays wherever media goes). */
   static void preview(String paramsJson, int vel) {

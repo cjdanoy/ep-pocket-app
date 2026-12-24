@@ -84,14 +84,17 @@
       case 'sceneSave': App.Scenes?.save(+c.i); break;
       case 'sceneStep': App.Scenes?.step(+c.d); break;
       case 'song': App.Scenes?.song?.on ? App.Scenes.stopSong() : App.Scenes?.playSong(); break;
-      case 'chord': App.Chord.press(+c.r, !!c.on); break;
+      case 'chord': App.Chord.press(+c.r, !!c.on); c.on ? rootsHeld.add(+c.r) : rootsHeld.delete(+c.r); break;
       case 'qual': App.Chord.qual(c.q, !!c.on); break;
-      case 'pad': { const g = Math.min(3, Pd().group), off = App.Pads.LAY[+c.i]?.[1]; if (off == null) break; const n = 36 + g * 12 + off;
-        if (Pd().group === 4) { if (c.on) App.Pads.playLocal(off, Pd().vel || 100, 0) } else if (c.on) App.noteOn('remote' + c.i, n, Pd().vel || 100, Pd().ch); else App.noteOff('remote' + c.i); break }
+      case 'pad': { const g = Math.min(3, Pd().group), off = App.Pads.LAY[+c.i]?.[1]; if (off == null) break; const rt = App.epRoute(g, off); c.on ? padsHeld.add(c.i) : padsHeld.delete(c.i);
+        if (Pd().group === 4) { if (c.on) App.Pads.playLocal(off, Pd().vel || 100, 0) } else if (c.on) App.noteOn('remote' + c.i, rt.n, Pd().vel || 100, rt.ch); else App.noteOff('remote' + c.i); break }
     }
     setTimeout(() => { try { N.remotePush(JSON.stringify(snapshot())) } catch {} }, 60);
   };
-  window.__shareStopped = () => use('share', false);
-  window.__phoneLink = st => { phoneState = st; App.toast(st === 'connected' ? '📱 Phone linked: its MIDI and sound come in here' : '📱 Phone link closed', 1800) };
+  // whatever the phone was holding when it dropped off is let go, so nothing hangs on the EP
+  const padsHeld = new Set(), rootsHeld = new Set();
+  const letGo = () => { for (const i of padsHeld) App.noteOff('remote' + i); padsHeld.clear(); for (const r of rootsHeld) App.Chord.press(r, false); rootsHeld.clear(); App.phoneOff() };
+  window.__shareStopped = () => { letGo(); use('share', false) };
+  window.__phoneLink = st => { phoneState = st; letGo(); App.toast(st === 'connected' ? '📱 Phone linked: its MIDI and sound come in here' : '📱 Phone link closed', 1800) };
   App.Remote = {start: () => use('share', true), stop: () => use('share', false), use, snapshot};
 })();

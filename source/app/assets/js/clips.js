@@ -118,7 +118,8 @@
     pick.value = ''; drawList();
   };
   window.__importUrl = async (u, name) => {
-    App.show('sounds'); App.Sounds?.setView('clips');
+    const sharing = App.tab === 'sounds' && App.store.get('sounds.view') === 'share';     // leaving Share switches sharing off, and more files may be coming
+    if (sharing) App.toast('Receiving ' + name + ' → Clips', 1500); else { App.show('sounds'); App.Sounds?.setView('clips') }
     say('Importing ' + name + '…');
     try { const r = await fetch(u); say('Imported ' + await importBytes(await r.arrayBuffer(), name)) } catch (e) { say('Import failed: ' + (e.message || e), 1) }
     N.importDone?.(u); drawList();

@@ -111,7 +111,7 @@
       if (C.src === 'link') C.linkOff(); else if (C.src === 'int' && C.run) C.halt();
       C.src = 'ext'; store.set('clockSrc', 'ext');
       if (!relaying) relaying = !!(N?.linkStart && App.linkUse('epmaster', true));
-    } else { if (relaying) App.linkUse('epmaster', false); relaying = false; if (C.src === 'ext') { C.src = 'int'; store.set('clockSrc', 'int'); if (C.users.size && !C.run) C.start(); C.keep() } }
+    } else { if (relaying) App.linkUse('epmaster', false); relaying = false; if (C.src === 'ext') { C.run = false; C.src = 'int'; store.set('clockSrc', 'int'); if (C.users.size && !C.run) C.start(); C.keep() } }
     App.emit?.('clocksrc'); drawMaster();
   }
   on('tick', t => {

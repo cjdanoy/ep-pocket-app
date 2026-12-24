@@ -11,18 +11,20 @@
   let saveT = 0;
   /* ---------- undo / redo: every change to a pattern is kept (30 deep), whatever made it:
      steps, shake to clear, the library, Gen, clearing… ↶ brings the pattern back as it was ---------- */
-  const U = {undo: [], redo: [], snaps: D.pats.map(p => JSON.stringify(p)), quiet: false};
+  // empty tracks don't count as an edit (looking at a pad makes one), so browsing never wipes Redo
+  const snap = p => JSON.stringify(Object.assign({}, p, {tracks: Object.fromEntries(Object.entries(p.tracks || {}).filter(([, t]) => Object.keys(t).length)), chords: p.chords || {}, mel: p.mel || {}, cues: p.cues || {}}));
+  const U = {undo: [], redo: [], snaps: D.pats.map(snap), quiet: false};
   function record() {                                  // compare every pattern with how it was last time
     if (U.quiet) return;
     let any = false;
-    D.pats.forEach((p, i) => { const j = JSON.stringify(p); if (U.snaps[i] != null && j !== U.snaps[i]) { U.undo.push({i, j: U.snaps[i]}); any = true } U.snaps[i] = j });
+    D.pats.forEach((p, i) => { const j = snap(p); if (U.snaps[i] != null && j !== U.snaps[i]) { U.undo.push({i, j: U.snaps[i]}); any = true } U.snaps[i] = j });
     if (!any) return;
     while (U.undo.length > 30) U.undo.shift();
     U.redo.length = 0; drawUndo();
   }
   function restore(from, to) {
     const e = from.pop(); if (!e) return App.toast('Nothing to ' + (from === U.undo ? 'undo' : 'redo'), 900);
-    to.push({i: e.i, j: JSON.stringify(D.pats[e.i])});
+    to.push({i: e.i, j: snap(D.pats[e.i])});
     D.pats[e.i] = JSON.parse(e.j); if (!D.pats[e.i].mel) D.pats[e.i].mel = {};
     U.quiet = true; D.cur = e.i; if (D.mode !== 'song') playPat = D.cur; store.set('seq', D); U.quiet = false;
     U.snaps[e.i] = e.j; App.allOff?.(); V.sel = -1; draw(); drawUndo();
@@ -32,7 +34,7 @@
   function drawUndo() { const r = $('sUndoRow'); if (!r) return; r.hidden = !U.undo.length && !U.redo.length; r.style.display = r.hidden ? 'none' : ''; $('sUndo').disabled = !U.undo.length; $('sRedo').disabled = !U.redo.length }
   const save = () => { record(); clearTimeout(saveT); saveT = setTimeout(() => store.set('seq', D), 300) };
   const V = {track: 0, pad: 9, page: 0, sel: -1};     // pad = note offset in the group (9 = pad "7")
-  let playing = false, rec = false, startN = 0, stepCount = 0, nowStep = -1, songPos = 0, playPat = D.cur;
+  let playing = false, rec = false, startN = 0, base = 0, nowStep = -1, songPos = 0, playPat = D.cur;
   const recent = [];                                    // [step index, time] of scheduled steps, for live record
   const chordPrev = {notes: null};
 
@@ -202,11 +204,11 @@
     App.toast('Sequencer comes in on the next bar', 1200);
   }
   let armedExt = false;
-  function begin() { App.Cues?.reset(); playing = true; emit('transport', {on: true}); stepCount = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
+  function begin() { App.Cues?.reset(); playing = true; emit('transport', {on: true}); base = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
   function stop() {
     App.Cues?.reset();
     playing = false; muted = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
-    if (Clock.src === 'int') { Clock.want('keep', false); Clock.want('seq', false) }
+    Clock.want('keep', false); Clock.want('seq', false);        // always let go, or coming back to the R1 clock later would start the EP by itself
     App.panic(); draw();
   }
   on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin() } });
@@ -240,7 +242,7 @@
   let roll = null;
   const rollRate = (e, y0) => RR[clamp(2 + Math.round((y0 - e.clientY) / 28), 0, RR.length - 1)][0];   // starts at 1/16; slide up = faster, down = slower
   // where the sequencer's pad hits and notes go: the EP, and/or the built-in kit / synth (Synth tab → Play along with SEQ)
-  const padOut = (g, o, v, delay, len) => { const Sy = App.Synth; if (Sy?.seqDrums) { Sy.drumPad(o, v, delay, len); if (!Sy.seqEP) return } App.hit(36 + g * 12 + o, v, App.Pads.settings.ch, delay, len) };
+  const padOut = (g, o, v, delay, len) => { if (App.cap) return App.cap.push({g, o, v, at: delay, len}); const Sy = App.Synth; if (Sy?.seqDrums) { Sy.drumPad(o, v, delay, len); if (!Sy.seqEP) return } const r = App.epRoute(g, o); App.hit(r.n, v, r.ch, delay, len) };
   const melSnd = () => { if (App.ChopInst?.seq) return 'chops'; const Sy = App.Synth; return Sy?.seqSynth ? (Sy.seqEP ? 'both' : 'synth') : undefined };
   function fire(pat, i, delay, stepMs, isRoll, k) {
     for (const key in pat.tracks) {
@@ -260,23 +262,40 @@
     const m = pat.mel?.[i];
     if (m) App.Chord.note(m.n, isRoll ? clamp(Math.round(m.v * (0.7 + 0.3 * ((k % 4) === 0))), 1, 127) : m.v, delay, (isRoll ? 0.6 : m.l * 0.92) * stepMs, melSnd());
   }
+  /** Everything pattern p would play, as events instead of sound (Seq → EP). Whole bars: odd lengths repeat until they fit. */
+  function capture(p) {
+    const gcd = (a, b) => b ? gcd(b, a % b) : a, total = p.len * 16 / gcd(p.len, 16), stepMs = 15000 / Clock.bpm, out = [];
+    const grab = (src, f) => { App.cap = []; try { f() } finally { const c = App.cap; App.cap = null; for (const e of c) out.push(Object.assign(e, {src})) } };
+    const keep = chordPrev.notes; chordPrev.notes = null;
+    App.Cues?.reset();
+    for (let k = 0; k < total; k++) {
+      const i = k % p.len, at = k * stepMs + (i % 2 ? p.swing / 100 * stepMs * 0.5 : 0);
+      grab('pads', () => fire({tracks: p.tracks, chords: {}, mel: {}}, i, at, stepMs, false, 0));
+      grab('chords', () => fire({tracks: {}, chords: p.chords || {}, mel: {}}, i, at, stepMs, false, 0));
+      grab('mel', () => fire({tracks: {}, chords: {}, mel: p.mel || {}}, i, at, stepMs, false, 0));
+      grab('cues', () => App.Cues?.step(p, i, at, stepMs, false));
+    }
+    App.Cues?.reset(); chordPrev.notes = keep;
+    return {bars: total / 16, stepMs, ev: out};
+  }
   on('tick', t => {
     if (!playing) return;
-    if (App.Euclid?.active) return;                     // Euclid is the engine right now
     const rel = t.n - startN;
     if (rel < 0) return;
+    // where we are always comes from the clock (base = the tick this pass of the pattern began), so glitches, Euclid
+    // and patterns of different lengths can never push the sequencer off the bar
+    if (!t.glitch) {
+      if (rel < base) base = 0;
+      while (rel - base >= D.pats[playPat].len * 6) {
+        base += D.pats[playPat].len * 6;
+        if (D.mode === 'song' && D.song.length) { songPos = (songPos + 1) % D.song.length; playPat = D.song[songPos] }
+      }
+    }
+    if (App.Euclid?.active) return;                     // Euclid is the engine right now
     if (roll && !muted && rel % roll.rate === 0 && !(roll.first && performance.now() + t.delay - roll.at < t.ms * roll.rate * 0.5)) { roll.first = false; fire(roll.pat, roll.i, t.delay, t.ms * roll.rate, true, roll.k++) }
     if (rel % 6) return;
-    let pat = D.pats[playPat];
-    let i;
-    if (t.glitch) i = Math.floor(rel / 6) % pat.len;            // glitch is replaying ticks: follow them, don't advance
-    else {
-      i = stepCount % pat.len;
-      if (i === 0 && stepCount > 0 && D.mode === 'song' && D.song.length) {
-        songPos = (songPos + 1) % D.song.length; playPat = D.song[songPos]; pat = D.pats[playPat];
-      }
-      stepCount++;
-    }
+    const pat = D.pats[playPat];
+    const i = ((Math.floor((rel - base) / 6) % pat.len) + pat.len) % pat.len;     // glitch replays earlier ticks: follow them
     const stepMs = t.ms * 6;
     const delay = t.delay + (i % 2 ? pat.swing / 100 * stepMs * 0.5 : 0);
     if (!roll && !muted) fire(pat, i, delay, stepMs, false, 0);       // while rolling, the repeat replaces the normal steps; muted = count only
@@ -377,7 +396,7 @@
     get cur() { return D.cur }, set cur(v) { D.cur = clamp(v, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get mode() { return D.mode }, set mode(v) { D.mode = v; save() },
     pattern: () => P(), save: () => save(), redraw: () => draw(), showTrack(t, pad) { V.track = t; if (pad != null) V.pad = pad; V.sel = -1; App.show('seq'); draw() },
-    snd: () => melSnd(), padOut, get page() { return V.page }, get track() { return V.track }, undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
+    snd: () => melSnd(), padOut, capture, get page() { return V.page }, get track() { return V.track }, undo, redo, get song() { return D.song.slice() }, set song(a) { D.song = a.filter(n => n >= 0 && n < 8); save() }, patternAt: i => D.pats[i], select(i) { D.cur = clamp(i, 0, 7); if (D.mode !== 'song') playPat = D.cur; save(); if (App.tab === 'seq') draw() },
     get rec() { return rec }, set rec(v) { rec = !!v; draw() }, get muted() { return muted }, mute: () => stopSeqOnly()};
   App.shows.seq = draw;
 })();
