@@ -235,7 +235,7 @@
     soundsBox.hidden = view !== 'sounds'; for (const [id, v] of [['kProject', 'project'], ['kTonic', 'tonic']]) { const e = $(id); if (e) e.hidden = view !== v }
     const m = mem(), i = info || store.get('epInfo', null), on = App.out && App.out.id !== 'r1link', pct = m?.cap ? Math.min(100, m.used / m.cap * 100) : 0;
     $('kMem').replaceChildren(
-      h('span', {class: 'row'}, h('b', {}, on ? i?.os ? 'EP OS ' + i.os : 'K.O. II' : 'No EP connected'),
+      h('span', {class: 'row'}, h('b', {}, on ? i?.os ? 'EP OS ' + i.os : 'K.O. II' : App.out ? 'EP is on the R1' : 'No EP connected'),
         h('small', {}, !on ? '' : !m ? 'tap: memory' : m.free != null ? mb(m.free) + ' free' : mb(m.used) + ' used')),
       h('span', {class: 'kbar' + (pct > 90 ? ' full' : pct > 75 ? ' warn' : '')}, h('i', {style: 'width:' + pct.toFixed(1) + '%'})),
       m && view === 'sounds' ? h('small', {}, (m.cap ? mb(m.used) + ' of ' + Math.round(m.cap / 1048576) + ' MB used · room for about ' + Math.floor(m.free / 2 / Lib.RATE) + ' s of mono · ' : '') + slots.length + ' of 999 slots') : '');
@@ -258,6 +258,7 @@
     $('kList').replaceChildren(...(rows.length ? rows : [h('p', {class: 'dim'}, 'Nothing here.')]));
   }
   async function read() {
+    if (App.out?.id === 'r1link') return msg('The K.O. II is plugged into the R1. Use KO II there, or through Dream Deck: the phone link only carries notes and sound.', true);
     msg('Reading the EP\'s sound list…');
     try { if (!info) await greet() } catch (e) { if (e instanceof Debug) { fail(e); return } }          // older OS may not say; carry on
     try { slots = await listSounds(); msg(slots.length + ' sounds on the EP.'); draw() } catch (e) { fail(e) }

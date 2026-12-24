@@ -82,7 +82,7 @@ class Share {
       try {
         Socket s = sock.accept();
         InetAddress ra = s.getInetAddress();
-        if (!(ra.isSiteLocalAddress() || ra.isLoopbackAddress() || ra.isLinkLocalAddress())) { s.close(); continue; }
+        if (!R1Link.isLocal(ra)) { s.close(); continue; }
         Thread t = new Thread(() -> { try { handle(s); } catch (Exception ignored) { } finally { try { s.close(); } catch (IOException ignored) { } } });
         t.setDaemon(true); t.start();
       } catch (IOException e) { if (!on || sock != ss) return; }

@@ -319,8 +319,10 @@ public class ScreenActivity extends Activity {
           nsd.resolveService(si, new NsdManager.ResolveListener() {
             public void onResolveFailed(NsdServiceInfo i, int e) { }
             public void onServiceResolved(NsdServiceInfo i) {
-              if (i.getHost() == null) return;
-              String host = i.getHost().getHostAddress(), name = i.getServiceName();
+              java.net.InetAddress ad = i.getHost();
+              if (Build.VERSION.SDK_INT >= 34) for (java.net.InetAddress x : i.getHostAddresses()) if (x instanceof java.net.Inet4Address) { ad = x; break; }     // the plain 192.168… one when there is one
+              if (ad == null) return;
+              String host = ad.getHostAddress(), name = i.getServiceName();
               ui.post(() -> addFound(name, host));
             }
           });

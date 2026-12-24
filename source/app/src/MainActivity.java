@@ -1074,7 +1074,7 @@ public class MainActivity extends Activity {
           android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
           if (sm == null || !sm.isRequestPinShortcutSupported()) return "This launcher can't add icons from apps: find Dream Deck in the app drawer and drag it out.";
           sm.requestPinShortcut(new android.content.pm.ShortcutInfo.Builder(MainActivity.this, "dreamdeck").setShortLabel("Dream Deck")
-              .setIcon(android.graphics.drawable.Icon.createWithResource(MainActivity.this, getResources().getIdentifier("icon_screen", "drawable", getPackageName()))).setIntent(i).build(), null);
+              .setIcon(android.graphics.drawable.Icon.createWithResource(MainActivity.this, getResources().getIdentifier("icon_screen", "drawable", MainActivity.class.getPackage().getName()))).setIntent(i).build(), null);
           return "asked";
         }
         ui.post(() -> startActivity(i));

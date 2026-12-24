@@ -78,7 +78,7 @@
   const sname = id => id ? slots().find(s => s.id === id)?.name || 'slot ' + id : '';
   async function active() { return P().session(async () => { await P().init(); const a = +(await P().getMeta(P().PROJECTS)).active || 0; const p = Math.round((a - 3000) / 1000) + 1; return p >= 1 && p <= 9 && 3000 + (p - 1) * 1000 === a ? p : 0 }) }
   async function load(p) {
-    if (S.busy) return; if (!App.out) return App.toast('Connect the K.O. II first');
+    if (S.busy) return; if (viaR1()) return; if (!App.out) return App.toast('Connect the K.O. II first');
     S.busy = true; S.read = true; draw();
     try {
       if (!App.KO.slots) { await App.KO.refresh(); if (!App.KO.slots) { S.busy = false; return draw() } }
@@ -208,7 +208,10 @@
     for (const g in by) { const notes = [...by[g].values()]; if (notes.length > 255) throw new Error('Group ' + GR[g].toUpperCase() + ' has ' + notes.length + ' hits in ' + cap.bars + ' bars and an EP pattern sent from here holds 255. Use a shorter pattern' + (dest.euclid ? '' : ', or put chords and melody on another group')); out[g] = {bytes: App.Beats.encode({bars: cap.bars, auto: [], notes}), hits: notes.length} }
     return {groups: out, info};
   }
+  // the phone link carries notes one way only, so files can't be read or written through it
+  const viaR1 = () => { if (App.out?.id !== 'r1link') return false; App.toast('The K.O. II is on the R1: do this on the R1, or from Dream Deck. The phone link only carries notes and sound.', 4500); return true };
   function toEP() {
+    if (viaR1()) return;
     if (!App.out) return App.toast('Connect the K.O. II first');
     if (!App.native?.vaultBegin) return App.toast('This works in the app, where the Vault can back up the EP first', 2500);
     if (V().busy) return App.toast('The EP is busy with something else');

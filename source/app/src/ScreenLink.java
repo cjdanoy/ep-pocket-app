@@ -82,7 +82,7 @@ class ScreenLink {
           try {
             Socket s = s0.accept();
             InetAddress ra = s.getInetAddress();
-            if (!(ra.isSiteLocalAddress() || ra.isLoopbackAddress() || ra.isLinkLocalAddress())) { s.close(); continue; }
+            if (!R1Link.isLocal(ra)) { s.close(); continue; }
             Thread c = new Thread(() -> serve(s), "screen-c"); c.setDaemon(true); c.start();
           } catch (IOException e) { if (!on || s0 != ss) return; }
         }
@@ -230,7 +230,8 @@ class ScreenLink {
         o.write(("EPSCREEN 1 " + cred + " " + me.replace('\n', ' ') + "\n").getBytes(StandardCharsets.UTF_8)); o.flush();
         DataInputStream in = new DataInputStream(new BufferedInputStream(so.getInputStream(), 1 << 16));
         String[] r = R1Link.readLine(in).trim().split(" ");
-        if (r.length < 4 || !"OK".equals(r[0])) { so.close(); return "no"; }
+        if ("NO".equals(r[0])) { so.close(); return "no"; }
+        if (r.length < 4 || !"OK".equals(r[0])) { so.close(); return "The R1 hung up. Is Dream Deck still on there?"; }     // not a wrong code: keep the pairing
         token = r[1]; w = Integer.parseInt(r[2]); h = Integer.parseInt(r[3]); rid = r.length > 4 ? r[4] : "";
         so.setSoTimeout(8000);                 // the R1 sends at least one frame every 2 s
         s = so; out = o;

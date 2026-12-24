@@ -24,6 +24,25 @@ import java.nio.charset.StandardCharsets;
  *  Frames: 1 byte type, 3 bytes length (big-endian), payload. Type 1 = MIDI bytes, 2 = audio (48 kHz stereo s16le). */
 class R1Link {
   static final int PORT = 8134, RATE = 48000;
+  /** Is this address on our own network? Phones often come in over IPv6, where home devices have public-looking
+   *  addresses: those count when they share a network prefix with one of ours. */
+  static boolean isLocal(InetAddress a) {
+    if (a.isSiteLocalAddress() || a.isLoopbackAddress() || a.isLinkLocalAddress()) return true;
+    byte[] x = a.getAddress();
+    if (x.length == 4) return (x[0] & 255) == 100 && (x[1] & 0xC0) == 64;          // 100.64/10: some hotspots and VPNs
+    if ((x[0] & 0xFE) == 0xFC) return true;                                         // private IPv6
+    try {
+      for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()))
+        for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses())
+          if (samePrefix(x, ia.getAddress().getAddress(), ia.getNetworkPrefixLength())) return true;
+    } catch (Exception ignored) { }
+    return false;
+  }
+  static boolean samePrefix(byte[] a, byte[] b, int bits) {
+    if (a.length != b.length || bits < 48 && a.length == 16 || bits < 8 || bits > a.length * 8) return false;
+    for (int i = 0; i < bits; i++) if (((a[i / 8] ^ b[i / 8]) >> (7 - i % 8) & 1) != 0) return false;
+    return true;
+  }
   interface Pin { String get(); }
   interface Sink { void midi(byte[] m); void state(String s); }
 
@@ -45,7 +64,7 @@ class R1Link {
           try {
             Socket s = s0.accept();
             InetAddress ra = s.getInetAddress();
-            if (!(ra.isSiteLocalAddress() || ra.isLoopbackAddress() || ra.isLinkLocalAddress())) { s.close(); continue; }
+            if (!isLocal(ra)) { s.close(); continue; }
             Thread c = new Thread(() -> serve(s), "r1link-c"); c.setDaemon(true); c.start();
           } catch (IOException e) { if (!on || s0 != ss) return; }
         }
@@ -80,6 +99,7 @@ class R1Link {
           in.readFully(buf, 0, len);
           if (type == 1) { byte[] m = new byte[len]; System.arraycopy(buf, 0, m, 0, len); sink.midi(m); }
           else if (type == 2) play(buf, len);
+          else if (type == 7) s.setSoTimeout(12000);          // this phone pings: silence now means it's gone, so held notes get let go
         }
       } catch (IOException ignored) {
       } finally {
@@ -122,10 +142,13 @@ class R1Link {
         OutputStream o = so.getOutputStream();
         o.write(("EPPOCKET " + pin + "\n").getBytes(StandardCharsets.UTF_8)); o.flush();
         String r = readLine(so.getInputStream());
+        if (r.trim().isEmpty()) { so.close(); return "The R1 hung up. Is sharing still on there?"; }
         if (!"OK".equals(r.trim())) { so.close(); return "The R1 said no: check the code"; }
         so.setSoTimeout(0); s = so; out = o; sink.state("connected");
         Thread w = new Thread(() -> { try { InputStream in = so.getInputStream(); while (in.read() >= 0) { } } catch (IOException ignored) { } if (s == so) { close(); sink.state("disconnected"); } }, "r1link-watch");
         w.setDaemon(true); w.start();
+        Thread pg = new Thread(() -> { try { while (s == so) { frame(7, new byte[0], 0, 0); Thread.sleep(3000); } } catch (Exception e) { if (s == so) { close(); sink.state("disconnected"); } } }, "r1link-ping");
+        pg.setDaemon(true); pg.start();
         return "ok";
       } catch (IOException e) { return "Couldn't reach the R1 (" + e.getMessage() + ")"; }
     }

@@ -56,7 +56,8 @@ done
 (cd out && zip -qr base.apk lib)
 sign out/base.apk "out/EP-Pocket-$V.apk"
 # ---- Eepy Pal 3: the same app as its own install (package com.danoy.eepypal3) with the big-screen layout for phones ----
-sed -e 's/<application android:label="Eepy Pal"/<application android:label="Eepy Pal 3"/' app/AndroidManifest.xml > out/Manifest3.xml
+sed -e 's/com.danoy.eppocket.screen/com.danoy.eepypal3.screen/' -e 's/<application android:label="Eepy Pal"/<application android:label="Eepy Pal 3"/' -e '/android:name=".HomeEntry"/s/android:enabled="true"/android:enabled="false"/' app/AndroidManifest.xml > out/Manifest3.xml      # a phone keeps its own home screen
+grep -A1 HomeEntry out/Manifest3.xml | grep -q 'enabled="false"'
 grep -q 'android:label="Eepy Pal 3"' out/Manifest3.xml
 "$BT/aapt2" link -I "$JAR" --manifest out/Manifest3.xml -A app/assets --rename-manifest-package com.danoy.eepypal3 \
   --min-sdk-version 26 --target-sdk-version 34 --version-code "$CODE" --version-name "$V" \
