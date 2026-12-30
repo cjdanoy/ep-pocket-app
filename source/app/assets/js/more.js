@@ -51,12 +51,7 @@
     h('h3', {}, 'Sound out'), h('div', {id: 'routeBox'}),
     h('h3', {}, 'EP as master'), h('div', {id: 'epMasterBox'}),
     h('h3', {}, 'Home screen'),
-    h('p', {class: 'lbl', id: 'homeSt'}, ''),
-    h('div', {class: 'seg', id: 'homeSeg'},
-      h('button', {'data-h': 'eepy', onclick: () => setHome('eepy')}, '🐰 Eepy Pal'),
-      h('button', {'data-h': 'muse', onclick: () => setHome('muse')}, '🏠 R1-Muse')),
-    h('div', {class: 'row'}, h('button', {onclick: () => { if (!N?.openApp?.('dev.cameronpak.muser1')) App.toast('R1-Muse isn\'t installed') }}, 'Open R1-Muse once')),
-    h('p', {class: 'lbl'}, 'R1-Muse as home hands the R1 back to Muse (its screen sleep and launcher). To get back here: pull down the quick settings and tap the Eepy Pal tile (add it with the ✎ pencil the first time), or Settings > Apps > Eepy Pal > Open, then pick 🐰 Eepy Pal here.'),
+    h('div', {id: 'homeBox'}),
     h('h3', {}, 'Screen sleep'),
     h('label', {}, 'Keep the screen on', (() => { const k = h('select', {}, h('option', {value: 'play'}, 'Only while the clock runs (sleeps otherwise)'), h('option', {value: 'always'}, 'Always'), h('option', {value: 'never'}, 'Never (normal Android timeout)'));
       k.value = N?.keepAwakeMode?.() || 'play'; k.onchange = () => N?.keepAwake?.(k.value); return k })()),
@@ -197,24 +192,17 @@
     drawRoute();
   };
   function drawHome() {
-    const hs = $('homeSt'); if (!hs) return;
+    const el = $('homeBox'); if (!el) return;
     let i = {}; try { i = JSON.parse(N?.homeInfo?.() || '{}') } catch (e) {}
-    const mine = i.current && /eppocket|eepypal/.test(i.current), want = i.eepy === false ? 'muse' : 'eepy';
-    hs.textContent = mine ? 'Eepy Pal is the home screen.' : i.current === 'dev.cameronpak.muser1' ? 'R1-Muse is the home screen.' : i.current === 'ask' ? 'Android will ask which home to use next time you go home.' : 'Another app is the home screen.';
-    document.querySelectorAll('#homeSeg button').forEach(b => b.classList.toggle('on', b.dataset.h === want));
+    el.replaceChildren();
+    if (!i.can) { el.append(h('p', {class: 'lbl'}, 'Burrow, the home screen, is only in the R1 version. This device keeps its own.')); return }
+    const now = i.mine ? 'Burrow is your home screen.' : i.current === 'dev.cameronpak.muser1' ? 'R1-Muse is your home screen.' : i.current === 'ask' ? 'Android asks which home screen to use.' : 'Another app is your home screen.';
+    el.append(h('p', {class: 'lbl'}, now + ' Burrow has a clock and all your apps, with Eepy Pal, Muse and Settings always at the bottom.'),
+      h('div', {class: 'row'}, i.mine ? null : h('button', {class: 'on', onclick: () => N.homeSet('burrow')}, 'Use Burrow'),
+        h('button', {onclick: () => N.homeSet('peek')}, 'Open Burrow'), h('button', {onclick: () => N.homeSet('list')}, 'Pick another')));
   }
-  function setHome(w) {
-    if (!N?.homeSet) { App.toast('Needs the Android app'); return }
-    if (w === 'muse') {
-      let i = {}; try { i = JSON.parse(N.homeInfo() || '{}') } catch (e) {}
-      if (!i.muse) { App.toast('R1-Muse isn\'t installed'); return }
-      App.sheet(b => b.append(h('h3', {}, 'Make R1-Muse the home screen?'),
-        h('p', {class: 'lbl'}, 'Eepy Pal stops being a home app and Muse opens. Come back with the Eepy Pal quick settings tile or Settings > Apps > Eepy Pal.'),
-        h('div', {class: 'row'}, h('button', {class: 'on', onclick: () => { App.closeSheet(); N.homeSet('muse'); setTimeout(drawHome, 600) }}, 'Switch to Muse'), h('button', {onclick: () => App.closeSheet()}, 'Cancel'))));
-      return;
-    }
-    N.homeSet('eepy'); App.toast('Eepy Pal is a home app again. If Android asks, pick Eepy Pal → Always.'); setTimeout(drawHome, 600);
-  }
+  window.__homeSet = drawHome;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) drawHome() });
   App.shows.more = () => { drawMuse(); drawRoute(); App.EPMaster?.draw(); padCh.value = App.Pads.settings.ch; chordCh.value = App.Chord.settings.ch; bpm.value = Clock.bpm; drawClock(); drawHome() };
   App.wheels.more = d => { if (Clock.src !== 'ext') setBpm(Clock.bpm + d) };
   drawClock();

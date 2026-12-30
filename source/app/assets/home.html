@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Burrow</title>
+<style>
+@font-face{font-family:"Pocket Pixel";src:url(PocketPixel.ttf) format("truetype");font-display:block}
+:root{color-scheme:dark;--bg:#141414;--panel:#222;--ink:#e8e4d8;--dim:#9a978f;--hot:#ff5a1f;--ok:#9ee6c9;--pink:#f4a6b8;--px:"Pocket Pixel",ui-monospace,monospace;
+  --notch:polygon(0 4px,2px 4px,2px 2px,4px 2px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 2px,calc(100% - 2px) 2px,calc(100% - 2px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 2px) calc(100% - 4px),calc(100% - 2px) calc(100% - 2px),calc(100% - 4px) calc(100% - 2px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 2px),2px calc(100% - 2px),2px calc(100% - 4px),0 calc(100% - 4px))}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:repeating-conic-gradient(#181818 0 25%,#121212 0 50%) 0 0/4px 4px;color:var(--ink);font:12px/1.25 system-ui,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--ok);outline-offset:-2px}
+[hidden]{display:none!important}
+main{flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:0 8px 6px}
+main::-webkit-scrollbar{display:none}
+.top{display:flex;align-items:center;justify-content:space-between;padding:8px 4px 10px}
+#time{font:400 42px/1 var(--px);letter-spacing:0;white-space:nowrap}
+#time small{font-size:14px;color:var(--dim);margin-left:4px}
+#date{font:400 12px/1 var(--px);color:var(--hot);margin-top:7px;text-transform:uppercase;white-space:nowrap}
+.bun{width:66px;height:62px;flex:none;shape-rendering:crispEdges;overflow:visible}
+.bun .body{animation:breathe 4s steps(2) infinite}
+.bun .z{animation:zz 4s steps(4) infinite}
+@keyframes breathe{50%{transform:translateY(.35px)}}
+@keyframes zz{0%{transform:translate(0,1px);opacity:0}30%,70%{opacity:1}100%{transform:translate(1px,-1.2px);opacity:0}}
+body.still .bun *{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.bun *{animation:none!important}}
+#ask{display:block;width:100%;min-height:36px;margin:0 0 10px;background:var(--hot);color:#1b0d09;font:400 12px/1 var(--px);text-transform:uppercase;clip-path:var(--notch)}
+h2{font:400 11px/1 var(--px);color:var(--dim);text-transform:uppercase;margin:4px 4px 6px;display:flex;align-items:center;gap:6px}
+h2::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90deg,#3a3a3a 0 2px,transparent 2px 4px)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px 2px;margin-bottom:8px}
+.app{display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;height:62px}
+.app img{width:38px;height:38px;object-fit:contain;transition:transform .1s}
+.app span{font-size:10.5px;width:100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 1px}
+.app:active img{transform:scale(.86)}
+.app img.bad{background:var(--panel);clip-path:var(--notch)}
+#hid{display:block;margin:0 auto 6px;height:32px;padding:0 12px;color:var(--dim);font:400 11px/1 var(--px);text-transform:uppercase}
+#none{color:var(--dim);text-align:center;padding:16px}
+footer{display:flex;gap:5px;padding:5px 6px 6px;background:#141414;border-top:2px solid #262626}
+footer button{flex:1;height:40px;background:var(--panel);clip-path:var(--notch);font:400 12px/1 var(--px);text-transform:uppercase;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+footer button:active{background:var(--hot);color:#1b0d09}
+footer img{width:20px;height:20px}
+footer .e{background:var(--ink);color:#141414}
+#shade{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end}
+#sheet{width:100%;background:#1c1c1c;border-top:2px solid var(--hot);padding:10px 8px;max-height:100%;overflow-y:auto}
+#sheet .who{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font-size:14px}#sheet img{width:28px;height:28px}
+#sheet .who span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sheet button{display:block;width:100%;height:40px;margin-top:5px;background:#2d2d2d;clip-path:var(--notch);font:400 12px/1 var(--px);text-transform:uppercase}
+#toast{position:fixed;left:8px;right:8px;bottom:58px;background:var(--ink);color:#141414;padding:8px;text-align:center;clip-path:var(--notch)}
+@media(orientation:landscape) and (max-height:260px){.top{padding:4px 4px 6px}#time{font-size:34px}.bun{width:50px;height:46px}}
+</style></head><body>
+<main>
+  <div class="top"><div><div id="time"></div><div id="date"></div></div>
+    <svg class="bun" viewBox="0 0 14 13" aria-hidden="true"><g class="body"><path class="b" fill="#E8E4D8" d="M0 2h1.03v1.03h-1.03zM1 2h1.03v1.03h-1.03zM2 2h1.03v1.03h-1.03zM3 2h1.03v1.03h-1.03zM2 3h1.03v1.03h-1.03zM4 3h1.03v1.03h-1.03zM5 3h1.03v1.03h-1.03zM4 4h1.03v1.03h-1.03zM6 4h1.03v1.03h-1.03zM2 6h1.03v1.03h-1.03zM3 6h1.03v1.03h-1.03zM4 6h1.03v1.03h-1.03zM5 6h1.03v1.03h-1.03zM6 6h1.03v1.03h-1.03zM3 7h1.03v1.03h-1.03zM4 7h1.03v1.03h-1.03zM5 7h1.03v1.03h-1.03zM6 7h1.03v1.03h-1.03zM7 7h1.03v1.03h-1.03zM8 7h1.03v1.03h-1.03zM3 8h1.03v1.03h-1.03zM6 8h1.03v1.03h-1.03zM7 8h1.03v1.03h-1.03zM8 8h1.03v1.03h-1.03zM9 8h1.03v1.03h-1.03zM3 9h1.03v1.03h-1.03zM4 9h1.03v1.03h-1.03zM5 9h1.03v1.03h-1.03zM6 9h1.03v1.03h-1.03zM7 9h1.03v1.03h-1.03zM9 9h1.03v1.03h-1.03zM10 9h1.03v1.03h-1.03zM11 9h1.03v1.03h-1.03zM12 9h1.03v1.03h-1.03zM13 9h1.03v1.03h-1.03zM0 10h1.03v1.03h-1.03zM1 10h1.03v1.03h-1.03zM2 10h1.03v1.03h-1.03zM3 10h1.03v1.03h-1.03zM4 10h1.03v1.03h-1.03zM5 10h1.03v1.03h-1.03zM6 10h1.03v1.03h-1.03zM7 10h1.03v1.03h-1.03zM8 10h1.03v1.03h-1.03zM9 10h1.03v1.03h-1.03zM10 10h1.03v1.03h-1.03zM11 10h1.03v1.03h-1.03zM12 10h1.03v1.03h-1.03zM13 10h1.03v1.03h-1.03zM0 11h1.03v1.03h-1.03zM1 11h1.03v1.03h-1.03zM2 11h1.03v1.03h-1.03zM3 11h1.03v1.03h-1.03zM4 11h1.03v1.03h-1.03zM5 11h1.03v1.03h-1.03zM6 11h1.03v1.03h-1.03zM7 11h1.03v1.03h-1.03zM8 11h1.03v1.03h-1.03zM9 11h1.03v1.03h-1.03zM10 11h1.03v1.03h-1.03zM11 11h1.03v1.03h-1.03zM12 11h1.03v1.03h-1.03zM13 11h1.03v1.03h-1.03zM1 12h1.03v1.03h-1.03zM2 12h1.03v1.03h-1.03zM3 12h1.03v1.03h-1.03zM4 12h1.03v1.03h-1.03zM5 12h1.03v1.03h-1.03zM6 12h1.03v1.03h-1.03zM7 12h1.03v1.03h-1.03zM8 12h1.03v1.03h-1.03zM9 12h1.03v1.03h-1.03zM10 12h1.03v1.03h-1.03zM11 12h1.03v1.03h-1.03zM12 12h1.03v1.03h-1.03z"/><path class="b" fill="#F4A6B8" d="M3 3h1.03v1.03h-1.03zM5 4h1.03v1.03h-1.03z"/><path class="b" fill="#FF5A1F" d="M2 5h1.03v1.03h-1.03zM3 5h1.03v1.03h-1.03zM4 5h1.03v1.03h-1.03zM5 5h1.03v1.03h-1.03zM6 5h1.03v1.03h-1.03zM1 6h1.03v1.03h-1.03zM7 6h1.03v1.03h-1.03zM0 7h1.03v1.03h-1.03zM1 7h1.03v1.03h-1.03zM2 7h1.03v1.03h-1.03zM0 8h1.03v1.03h-1.03zM1 8h1.03v1.03h-1.03zM2 8h1.03v1.03h-1.03zM0 9h1.03v1.03h-1.03zM1 9h1.03v1.03h-1.03zM2 9h1.03v1.03h-1.03zM8 9h1.03v1.03h-1.03z"/><path class="b" fill="#141414" d="M4 8h1.03v1.03h-1.03zM5 8h1.03v1.03h-1.03z"/></g><path class="z" fill="#9EE6C9" d="M9 0h1.03v1.03h-1.03zM10 0h1.03v1.03h-1.03zM11 0h1.03v1.03h-1.03zM11 1h1.03v1.03h-1.03zM10 2h1.03v1.03h-1.03zM9 3h1.03v1.03h-1.03zM10 3h1.03v1.03h-1.03zM11 3h1.03v1.03h-1.03z"/></svg></div>
+  <button id="ask" hidden>Make this my home screen</button>
+  <h2 id="ph" hidden>Pinned</h2><div class="grid" id="pins"></div>
+  <h2 id="ah">Apps</h2><div class="grid" id="all"></div>
+  <button id="hid" hidden></button>
+  <p id="none" hidden>No other apps yet. Anything you install shows up here.</p>
+</main>
+<footer></footer>
+<div id="shade" hidden><div id="sheet"></div></div>
+<div id="toast" role="status" hidden></div>
+<script>
+const N = window.HomeNative, $ = i => document.getElementById(i), main = document.querySelector('main');
+const J = (s, d) => { try { return JSON.parse(s) || d } catch (e) { return d } };
+let info = {}, apps = [], pins = J(N.get('pins'), []), hide = J(N.get('hide'), []), sig = '';
+const el = (t, p, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e };
+const img = (c, v) => el('img', {src: 'icon?c=' + encodeURIComponent(c) + '&v=' + (v || 0), alt: '', draggable: false, onerror() { this.onerror = null; this.className = 'bad'; this.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==' }});
+let tt; const toast = s => { $('toast').textContent = s; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => $('toast').hidden = true, 2200) };
+const ran = (ok, n) => { if (!ok) toast(n + " wouldn't open") };
+
+function clock() {
+  const d = new Date(), h = d.getHours(), t = $('time');
+  t.textContent = (info.h24 ? String(h).padStart(2, '0') : h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0');
+  if (!info.h24) t.append(el('small', {}, h < 12 ? 'AM' : 'PM'));
+  $('date').textContent = d.toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric'});
+  clearTimeout(clock.t); clock.t = setTimeout(clock, 60050 - Date.now() % 60000);
+}
+/* tap opens, hold (or right-click) shows the options */
+function tile(a) {
+  let hold, held = false, x, y;
+  const b = el('button', {className: 'app', onclick() { if (held) { held = false; return } ran(N.open(a.c), a.n) }}, img(a.c, a.v), el('span', {}, a.n));
+  const stop = () => clearTimeout(hold);
+  b.addEventListener('pointerdown', e => { held = false; x = e.clientX; y = e.clientY; stop(); hold = setTimeout(() => { held = true; options(a) }, 450) });
+  b.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - x, e.clientY - y) > 8) stop() });
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, stop);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  return b;
+}
+function save() { N.set('pins', JSON.stringify(pins)); N.set('hide', JSON.stringify(hide)); sig = ''; draw() }
+const flip = (l, c) => l.includes(c) ? l.filter(x => x !== c) : [...l, c];
+function sheet(...k) { $('sheet').replaceChildren(...k); $('shade').hidden = false; opened = Date.now() }
+let opened = 0; const shut = () => { $('shade').hidden = true };
+$('shade').addEventListener('click', e => { if (e.target === $('shade') && Date.now() - opened > 350) shut() });
+const act = (t, f) => el('button', {onclick() { if (Date.now() - opened < 350) return; shut(); f() }}, t);
+function options(a) {
+  sheet(el('div', {className: 'who'}, img(a.c, a.v), el('span', {}, a.n)),
+    act(pins.includes(a.c) ? 'Unpin' : 'Pin to the top', () => { pins = flip(pins, a.c); hide = hide.filter(c => c !== a.c); save() }),
+    act(hide.includes(a.c) ? 'Show again' : 'Hide', () => { hide = flip(hide, a.c); pins = pins.filter(c => c !== a.c); save() }),
+    act('App info or uninstall', () => ran(N.appInfo(a.p), 'App info')));
+}
+function hidden() {
+  const l = apps.filter(a => hide.includes(a.c));
+  sheet(el('div', {className: 'who'}, 'Tap to bring it back'), ...l.map(a => act(a.n, () => { hide = hide.filter(c => c !== a.c); save() })));
+}
+function draw() {
+  info = J(N.info(), {}); clock(); $('ask').hidden = !!info.home;
+  const raw = N.apps(), s = raw + JSON.stringify(info); if (s === sig) return; sig = s;
+  const dock = [info.self, info.muse, info.settings], museP = (info.muse || '/').split('/')[0], setP = (info.settings || '/').split('/')[0];
+  apps = J(raw, []).filter(a => !dock.includes(a.c) && a.p !== museP && a.p !== setP).sort((a, b) => a.n.localeCompare(b.n, undefined, {sensitivity: 'base'}));
+  const top = pins.map(c => apps.find(a => a.c === c)).filter(Boolean), rest = apps.filter(a => !pins.includes(a.c) && !hide.includes(a.c));
+  $('pins').replaceChildren(...top.map(tile)); $('all').replaceChildren(...rest.map(tile));
+  $('ph').hidden = $('pins').hidden = !top.length; $('ah').hidden = $('all').hidden = !rest.length; $('none').hidden = apps.length > 0;
+  const nh = apps.filter(a => hide.includes(a.c)).length; $('hid').hidden = !nh; $('hid').textContent = nh + ' hidden';
+  const f = document.querySelector('footer'); f.replaceChildren(el('button', {className: 'e', onclick: () => ran(N.eepy(), 'Eepy Pal')}, 'Eepy Pal'));
+  if (info.muse) f.append(el('button', {onclick: () => ran(N.muse(), 'Muse')}, img(info.muse), 'Muse'));
+  f.append(el('button', {onclick: () => ran(N.settings(), 'Settings')}, 'Settings'));
+}
+$('hid').onclick = hidden;
+$('ask').onclick = () => N.makeHome();
+addEventListener('contextmenu', e => e.preventDefault());
+window.__apps = window.__resume = draw;
+window.__home = () => { if (!$('shade').hidden) shut(); else main.scrollTo({top: 0, behavior: 'smooth'}) };
+let goal = null, gt;
+window.__wheel = d => { if (!$('shade').hidden) return; const m = main.scrollHeight - main.clientHeight; goal = Math.max(0, Math.min(m, (goal ?? main.scrollTop) - d * 68)); main.scrollTo({top: goal, behavior: 'smooth'}); clearTimeout(gt); gt = setTimeout(() => goal = null, 400) };
+/* the bunny naps in place after a while so an idle screen costs nothing */
+let nap; const wake = () => { document.body.classList.remove('still'); clearTimeout(nap); nap = setTimeout(() => document.body.classList.add('still'), 20000) };
+addEventListener('pointerdown', wake); wake(); draw();
+</script></body></html>

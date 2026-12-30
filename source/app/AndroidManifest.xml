@@ -26,7 +26,13 @@
   <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
   <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
-  <queries><package android:name="dev.cameronpak.muser1"/></queries>
+  <queries>
+    <package android:name="dev.cameronpak.muser1"/>
+    <!-- Burrow lists the apps that have an icon; nothing else is looked at. -->
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
+    <intent><action android:name="android.settings.SETTINGS"/></intent>
+  </queries>
   <application android:label="Eepy Pal" android:usesCleartextTraffic="true" android:icon="@drawable/icon" android:allowBackup="false"
       android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
@@ -51,14 +57,20 @@
       </intent-filter>
       <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/ep_usb"/>
     </activity>
-    <!-- Eepy Pal as the R1's home screen. An alias so CONF > Home screen can switch it off and hand home back to R1-Muse. -->
-    <activity-alias android:name=".HomeEntry" android:targetActivity=".MainActivity" android:exported="true" android:enabled="true">
+    <!-- Burrow: the R1's home screen (clock, every app, Eepy Pal / Muse / Settings). Own process, so it can't slow the sequencer. -->
+    <activity android:name=".HomeActivity" android:enabled="true" android:exported="true" android:label="Eepy Pal Burrow" android:process=":home"
+        android:launchMode="singleTask" android:taskAffinity="" android:excludeFromRecents="true" android:stateNotNeeded="true"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.HOME"/>
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
-    </activity-alias>
+    </activity>
+    <receiver android:name=".MuseBack" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+    </receiver>
     <!-- Quick Settings tile: one tap back into Eepy Pal from Muse or any other app. -->
     <service android:name=".EepyTile" android:exported="true" android:label="Eepy Pal" android:icon="@drawable/tile"
         android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

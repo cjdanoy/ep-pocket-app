@@ -72,7 +72,8 @@ public class MainActivity extends Activity {
   // The page is served from inside the app. YouTube asks apps to identify themselves as https://<app id>.
   static final String HOST = "com.danoy.eppocket";
   static final String HOME = "https://" + HOST + "/";
-  static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4, REQ_SCAN = 5, REQ_NOTE = 6;
+  static final int REQ_FILE = 1, REQ_MIC = 2, REQ_BT = 3, REQ_PROJ = 4, REQ_SCAN = 5, REQ_NOTE = 6, REQ_HOME = 7;
+  private long homeAsked;
   static final String FOLDER = "Eepy Pal";
   static final int[] ORIENT = {
       ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
@@ -159,7 +160,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    prefs = getSharedPreferences("ep", MODE_PRIVATE);
+    prefs = eepyPrefs(this);
     getSystemService(android.media.AudioManager.class).registerAudioDeviceCallback(audCb = new android.media.AudioDeviceCallback() {
       @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 1200); }
       @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { ui.postDelayed(MainActivity.this::checkUsbRoute, 300); }
@@ -444,17 +445,11 @@ public class MainActivity extends Activity {
     if (on) awake("play", false);
   }
 
-  /* ---- which app is home: Eepy Pal's HOME filter lives on the .HomeEntry alias, so turning that alias off hands home back
-     to R1-Muse (or whatever else is a home app) without uninstalling anything. */
-  boolean eepyHomeOn() {
-    int st = getPackageManager().getComponentEnabledSetting(new android.content.ComponentName(this, MainActivity.class.getPackage().getName() + ".HomeEntry"));
-    return st != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-  }
-  Intent museHome() {
-    Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(MUSE_PKG);
-    java.util.List<android.content.pm.ResolveInfo> l = getPackageManager().queryIntentActivities(h, 0);
-    if (!l.isEmpty()) { android.content.pm.ActivityInfo a = l.get(0).activityInfo; return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setClassName(a.packageName, a.name); }
-    return getPackageManager().getLaunchIntentForPackage(MUSE_PKG);
+  /* ---- which app is home: HomeActivity (Burrow) is the home screen, Eepy Pal itself is an ordinary app on it. ---- */
+  static volatile boolean onScreen;
+  static SharedPreferences eepyPrefs(Context c) { return c.getSharedPreferences("ep", Context.MODE_PRIVATE); }
+  boolean canBeHome() {        // false in Eepy Pal 3: a phone keeps its own home screen
+    try { return getPackageManager().getActivityInfo(new android.content.ComponentName(this, HomeActivity.class), 0).enabled; } catch (Exception e) { return false; }
   }
 
   static final String MUSE_PKG = "dev.cameronpak.muser1", MUSE_SVC = "dev.cameronpak.muser1.SideButtonService";
@@ -463,10 +458,11 @@ public class MainActivity extends Activity {
     return c != null && MUSE_PKG.equals(c.getPackageName()) && MUSE_SVC.equals(c.getClassName());
   }
   /** "ok" = paused or restored, "noperm" = needs the adb grant, "absent" = Muse's service isn't on, "off" = setting disabled. */
-  private String museSide(boolean takeOver) {
-    if (!has("android.permission.WRITE_SECURE_SETTINGS")) return "noperm";
+  static String museSide(Context c, boolean takeOver) {
+    if (c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) return "noperm";
+    SharedPreferences prefs = eepyPrefs(c);
     try {
-      android.content.ContentResolver cr = getContentResolver();
+      android.content.ContentResolver cr = c.getContentResolver();
       String cur = android.provider.Settings.Secure.getString(cr, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
       if (cur == null) cur = "";
       if (takeOver) {
@@ -490,8 +486,8 @@ public class MainActivity extends Activity {
       }
     } catch (Exception e) { return "error"; }
   }
-  @Override protected void onStart() { super.onStart(); museSide(true); if (screen != null) screen.setVisible(true); }
-  @Override protected void onStop() { museSide(false); if (screen != null) screen.setVisible(false); super.onStop(); }
+  @Override protected void onStart() { super.onStart(); onScreen = true; museSide(this, true); if (screen != null) screen.setVisible(true); }
+  @Override protected void onStop() { onScreen = false; museSide(this, false); if (screen != null) screen.setVisible(false); super.onStop(); }
 
   private boolean deckDialog(String msg, android.webkit.JsResult r, boolean ask) {
     if (screen == null || screen.viewer() == null || rootView == null) return false;     // nobody watching: Android's own dialog
@@ -955,11 +951,10 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public boolean micAllowed() { return has(Manifest.permission.RECORD_AUDIO); }
     @JavascriptInterface public void exitApp() {
-      ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; finishAndRemoveTask(); });
+      ui.post(() -> finishAndRemoveTask());
     }
     @JavascriptInterface public void minimize() {
-      // As the home screen there's nothing behind Eepy Pal, so leaving means opening Muse (if it's installed).
-      ui.post(() -> { if (isHome() && openApp(MUSE_PKG)) return; moveTaskToBack(true); });
+      ui.post(() -> moveTaskToBack(true));
     }
     /** R1 media volume up/down one step. Returns "now/max". */
     @JavascriptInterface public String volume(int dir) {
@@ -972,7 +967,7 @@ public class MainActivity extends Activity {
     /** Opens another app by package (e.g. R1-Muse) or, with "home", Android's default-home settings. */
     @JavascriptInterface public boolean openApp(String pkg) {
       try {
-        Intent i = "home".equals(pkg) ? new Intent(android.provider.Settings.ACTION_HOME_SETTINGS) : getPackageManager().getLaunchIntentForPackage(pkg);
+        Intent i = "home".equals(pkg) ? new Intent(android.provider.Settings.ACTION_HOME_SETTINGS) : MUSE_PKG.equals(pkg) ? HomeActivity.museIntent(getPackageManager()) : getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) return false;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i); return true;
       } catch (Exception e) { return false; }
@@ -1103,42 +1098,26 @@ public class MainActivity extends Activity {
     }
     @JavascriptInterface public void museTakeover(boolean on) {
       prefs.edit().putBoolean("museTakeover", on).apply();
-      ui.post(() -> museSide(on));
+      ui.post(() -> museSide(MainActivity.this, on));
     }
     @JavascriptInterface public void keepAwake(String mode) { prefs.edit().putString("keepAwake", mode).apply(); ui.post(() -> awake(null, false)); }
     @JavascriptInterface public String keepAwakeMode() { return prefs.getString("keepAwake", "play"); }
     @JavascriptInterface public void playing(boolean on) { ui.post(() -> awake("play", on)); }
     @JavascriptInterface public void nap(boolean on) { ui.post(() -> MainActivity.this.nap(on)); }
-    /** {"eepy": Eepy Pal can be home, "muse": R1-Muse installed, "museHome": Muse has a home screen, "current": package that is home now} */
+    /** {"can": this build has the home screen, "muse": R1-Muse installed, "current": package that is home now ("ask" = Android asks)} */
     @JavascriptInterface public String homeInfo() {
       try {
-        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-        String cur = r != null && r.activityInfo != null ? r.activityInfo.packageName : "";
-        boolean muse = getPackageManager().getLaunchIntentForPackage(MUSE_PKG) != null;
-        boolean museHome = !getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(MUSE_PKG), 0).isEmpty();
-        return new JSONObject().put("eepy", eepyHomeOn()).put("muse", muse).put("museHome", museHome).put("current", "android".equals(cur) ? "ask" : cur).toString();
+        String cur = HomeActivity.currentHome(getPackageManager());
+        return new JSONObject().put("can", canBeHome()).put("muse", HomeActivity.museIntent(getPackageManager()) != null).put("mine", getPackageName().equals(cur)).put("current", "android".equals(cur) ? "ask" : cur).toString();
       } catch (Exception e) { return "{}"; }
     }
-    /** "muse": switch Eepy Pal's home entry off and go to Muse. "eepy": switch it back on and open Android's home picker if Eepy isn't home yet. */
-    @JavascriptInterface public boolean homeSet(String which) {
-      try {
-        android.content.ComponentName c = new android.content.ComponentName(MainActivity.this, MainActivity.class.getPackage().getName() + ".HomeEntry");
-        boolean eepy = "eepy".equals(which);
-        getPackageManager().setComponentEnabledSetting(c, eepy ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
-        ui.postDelayed(() -> {
-          try {
-            if (!eepy) { museSide(false); Intent m = museHome(); if (m != null) { m.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(m); } }
-            else if (!isHome()) { Intent h = new Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(h); }
-          } catch (Exception ignored) {}
-        }, 300);
-        return true;
-      } catch (Exception e) { return false; }
-    }
-    @JavascriptInterface public boolean isHome() {
-      try {
-        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
-      } catch (Exception e) { return false; }
+    /** "burrow": ask Android to make Burrow the home screen. "peek": just open it. Anything else: Android's home app list. */
+    @JavascriptInterface public void homeSet(String which) {
+      ui.post(() -> {
+        if ("peek".equals(which)) { try { startActivity(new Intent(MainActivity.this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { } }
+        else if ("burrow".equals(which)) { homeAsked = System.currentTimeMillis(); HomeActivity.askHome(MainActivity.this, REQ_HOME); }
+        else HomeActivity.homeList(MainActivity.this);
+      });
     }
 
     /* chunked file save into Downloads/Eepy Pal */
@@ -1445,6 +1424,10 @@ public class MainActivity extends Activity {
 
   @Override protected void onActivityResult(int req, int res, Intent d) {
     super.onActivityResult(req, res, d);
+    if (req == REQ_HOME) {      // an instant "no" is Android skipping the box after "don't ask again": open the list instead
+      if (res != RESULT_OK && System.currentTimeMillis() - homeAsked < 700) HomeActivity.homeList(this);
+      js("window.__homeSet&&__homeSet()"); return;
+    }
     if (req == REQ_PROJ) {
       if (res == RESULT_OK && d != null) startForegroundService(new Intent(this, ClipService.class).putExtra("code", res).putExtra("data", d));
       else { wantArm = false; drawRec(0, 0); js("window.__clip&&__clip('error','Capture was not allowed')"); if (castWant) { castWant = false; js("window.__linkCast&&__linkCast('denied',0)"); } }
@@ -1551,7 +1534,7 @@ public class MainActivity extends Activity {
   }
 
   /** Every key the R1's wheel might send, on any OS build: +1 = up/forward, -1 = down/back. */
-  private static int wheelDir(int k) {
+  static int wheelDir(int k) {
     switch (k) {
       case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_VOLUME_UP: case KeyEvent.KEYCODE_PAGE_UP:
       case KeyEvent.KEYCODE_NAVIGATE_PREVIOUS: case KeyEvent.KEYCODE_SYSTEM_NAVIGATION_UP: case KeyEvent.KEYCODE_CHANNEL_UP: case KeyEvent.KEYCODE_ZOOM_IN:
