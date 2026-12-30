@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Burrow</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Eepy OS</title>
 <style>
 @font-face{font-family:"Pocket Pixel";src:url(PocketPixel.ttf) format("truetype");font-display:block}
 :root{color-scheme:dark;--bg:#141414;--panel:#222;--ink:#e8e4d8;--dim:#9a978f;--hot:#ff5a1f;--ok:#9ee6c9;--pink:#f4a6b8;--px:"Pocket Pixel",ui-monospace,monospace;
@@ -23,7 +23,7 @@ main::-webkit-scrollbar{display:none}
 @keyframes zz{0%{transform:translate(0,1px);opacity:0}30%,70%{opacity:1}100%{transform:translate(1px,-1.2px);opacity:0}}
 body.still .bun *{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.bun *{animation:none!important}}
-#ask{display:block;width:100%;min-height:36px;margin:0 0 10px;background:var(--hot);color:#1b0d09;font:400 12px/1 var(--px);text-transform:uppercase;clip-path:var(--notch)}
+#ask,#side{display:block;width:100%;min-height:36px;margin:0 0 10px;background:var(--hot);color:#1b0d09;font:400 12px/1 var(--px);text-transform:uppercase;clip-path:var(--notch)}
 h2{font:400 11px/1 var(--px);color:var(--dim);text-transform:uppercase;margin:4px 4px 6px;display:flex;align-items:center;gap:6px}
 h2::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90deg,#3a3a3a 0 2px,transparent 2px 4px)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px 2px;margin-bottom:8px}
@@ -51,6 +51,7 @@ footer .e{background:var(--ink);color:#141414}
   <div class="top"><div><div id="time"></div><div id="date"></div></div>
     <svg class="bun" viewBox="0 0 14 13" aria-hidden="true"><g class="body"><path class="b" fill="#E8E4D8" d="M0 2h1.03v1.03h-1.03zM1 2h1.03v1.03h-1.03zM2 2h1.03v1.03h-1.03zM3 2h1.03v1.03h-1.03zM2 3h1.03v1.03h-1.03zM4 3h1.03v1.03h-1.03zM5 3h1.03v1.03h-1.03zM4 4h1.03v1.03h-1.03zM6 4h1.03v1.03h-1.03zM2 6h1.03v1.03h-1.03zM3 6h1.03v1.03h-1.03zM4 6h1.03v1.03h-1.03zM5 6h1.03v1.03h-1.03zM6 6h1.03v1.03h-1.03zM3 7h1.03v1.03h-1.03zM4 7h1.03v1.03h-1.03zM5 7h1.03v1.03h-1.03zM6 7h1.03v1.03h-1.03zM7 7h1.03v1.03h-1.03zM8 7h1.03v1.03h-1.03zM3 8h1.03v1.03h-1.03zM6 8h1.03v1.03h-1.03zM7 8h1.03v1.03h-1.03zM8 8h1.03v1.03h-1.03zM9 8h1.03v1.03h-1.03zM3 9h1.03v1.03h-1.03zM4 9h1.03v1.03h-1.03zM5 9h1.03v1.03h-1.03zM6 9h1.03v1.03h-1.03zM7 9h1.03v1.03h-1.03zM9 9h1.03v1.03h-1.03zM10 9h1.03v1.03h-1.03zM11 9h1.03v1.03h-1.03zM12 9h1.03v1.03h-1.03zM13 9h1.03v1.03h-1.03zM0 10h1.03v1.03h-1.03zM1 10h1.03v1.03h-1.03zM2 10h1.03v1.03h-1.03zM3 10h1.03v1.03h-1.03zM4 10h1.03v1.03h-1.03zM5 10h1.03v1.03h-1.03zM6 10h1.03v1.03h-1.03zM7 10h1.03v1.03h-1.03zM8 10h1.03v1.03h-1.03zM9 10h1.03v1.03h-1.03zM10 10h1.03v1.03h-1.03zM11 10h1.03v1.03h-1.03zM12 10h1.03v1.03h-1.03zM13 10h1.03v1.03h-1.03zM0 11h1.03v1.03h-1.03zM1 11h1.03v1.03h-1.03zM2 11h1.03v1.03h-1.03zM3 11h1.03v1.03h-1.03zM4 11h1.03v1.03h-1.03zM5 11h1.03v1.03h-1.03zM6 11h1.03v1.03h-1.03zM7 11h1.03v1.03h-1.03zM8 11h1.03v1.03h-1.03zM9 11h1.03v1.03h-1.03zM10 11h1.03v1.03h-1.03zM11 11h1.03v1.03h-1.03zM12 11h1.03v1.03h-1.03zM13 11h1.03v1.03h-1.03zM1 12h1.03v1.03h-1.03zM2 12h1.03v1.03h-1.03zM3 12h1.03v1.03h-1.03zM4 12h1.03v1.03h-1.03zM5 12h1.03v1.03h-1.03zM6 12h1.03v1.03h-1.03zM7 12h1.03v1.03h-1.03zM8 12h1.03v1.03h-1.03zM9 12h1.03v1.03h-1.03zM10 12h1.03v1.03h-1.03zM11 12h1.03v1.03h-1.03zM12 12h1.03v1.03h-1.03z"/><path class="b" fill="#F4A6B8" d="M3 3h1.03v1.03h-1.03zM5 4h1.03v1.03h-1.03z"/><path class="b" fill="#FF5A1F" d="M2 5h1.03v1.03h-1.03zM3 5h1.03v1.03h-1.03zM4 5h1.03v1.03h-1.03zM5 5h1.03v1.03h-1.03zM6 5h1.03v1.03h-1.03zM1 6h1.03v1.03h-1.03zM7 6h1.03v1.03h-1.03zM0 7h1.03v1.03h-1.03zM1 7h1.03v1.03h-1.03zM2 7h1.03v1.03h-1.03zM0 8h1.03v1.03h-1.03zM1 8h1.03v1.03h-1.03zM2 8h1.03v1.03h-1.03zM0 9h1.03v1.03h-1.03zM1 9h1.03v1.03h-1.03zM2 9h1.03v1.03h-1.03zM8 9h1.03v1.03h-1.03z"/><path class="b" fill="#141414" d="M4 8h1.03v1.03h-1.03zM5 8h1.03v1.03h-1.03z"/></g><path class="z" fill="#9EE6C9" d="M9 0h1.03v1.03h-1.03zM10 0h1.03v1.03h-1.03zM11 0h1.03v1.03h-1.03zM11 1h1.03v1.03h-1.03zM10 2h1.03v1.03h-1.03zM9 3h1.03v1.03h-1.03zM10 3h1.03v1.03h-1.03zM11 3h1.03v1.03h-1.03z"/></svg></div>
   <button id="ask" hidden>Make this my home screen</button>
+  <button id="side" hidden>Turn on the side button</button>
   <h2 id="ph" hidden>Pinned</h2><div class="grid" id="pins"></div>
   <h2 id="ah">Apps</h2><div class="grid" id="all"></div>
   <button id="hid" hidden></button>
@@ -96,6 +97,7 @@ function options(a) {
   sheet(el('div', {className: 'who'}, img(a.c, a.v), el('span', {}, a.n)),
     act(pins.includes(a.c) ? 'Unpin' : 'Pin to the top', () => { pins = flip(pins, a.c); hide = hide.filter(c => c !== a.c); save() }),
     act(hide.includes(a.c) ? 'Show again' : 'Hide', () => { hide = flip(hide, a.c); pins = pins.filter(c => c !== a.c); save() }),
+    act(info.dbl === a.c ? '✓ Side double tap' : 'Side double tap opens this', () => { N.set('double', a.c); draw(); toast('Double tap the side button for ' + a.n) }),
     act('App info or uninstall', () => ran(N.appInfo(a.p), 'App info')));
 }
 function hidden() {
@@ -103,7 +105,7 @@ function hidden() {
   sheet(el('div', {className: 'who'}, 'Tap to bring it back'), ...l.map(a => act(a.n, () => { hide = hide.filter(c => c !== a.c); save() })));
 }
 function draw() {
-  info = J(N.info(), {}); clock(); $('ask').hidden = !!info.home;
+  info = J(N.info(), {}); clock(); $('ask').hidden = !!info.home; $('side').hidden = !info.home || !!info.side;
   const raw = N.apps(), s = raw + JSON.stringify(info); if (s === sig) return; sig = s;
   const dock = [info.self, info.muse, info.settings], museP = (info.muse || '/').split('/')[0], setP = (info.settings || '/').split('/')[0];
   apps = J(raw, []).filter(a => !dock.includes(a.c) && a.p !== museP && a.p !== setP).sort((a, b) => a.n.localeCompare(b.n, undefined, {sensitivity: 'base'}));
@@ -117,6 +119,7 @@ function draw() {
 }
 $('hid').onclick = hidden;
 $('ask').onclick = () => N.makeHome();
+$('side').onclick = () => N.sideOn();
 addEventListener('contextmenu', e => e.preventDefault());
 window.__apps = window.__resume = draw;
 window.__home = () => { if (!$('shade').hidden) shut(); else main.scrollTo({top: 0, behavior: 'smooth'}) };

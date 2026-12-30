@@ -28,7 +28,7 @@
   <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false"/>
   <queries>
     <package android:name="dev.cameronpak.muser1"/>
-    <!-- Burrow lists the apps that have an icon; nothing else is looked at. -->
+    <!-- Eepy OS lists the apps that have an icon; nothing else is looked at. -->
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
     <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/></intent>
     <intent><action android:name="android.settings.SETTINGS"/></intent>
@@ -57,8 +57,8 @@
       </intent-filter>
       <meta-data android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" android:resource="@xml/ep_usb"/>
     </activity>
-    <!-- Burrow: the R1's home screen (clock, every app, Eepy Pal / Muse / Settings). Own process, so it can't slow the sequencer. -->
-    <activity android:name=".HomeActivity" android:enabled="true" android:exported="true" android:label="Eepy Pal Burrow" android:process=":home"
+    <!-- Eepy OS: the R1's home screen (clock, every app, Eepy Pal / Muse / Settings). Own process, so it can't slow the sequencer. -->
+    <activity android:name=".HomeActivity" android:enabled="true" android:exported="true" android:label="Eepy OS" android:process=":home"
         android:launchMode="singleTask" android:taskAffinity="" android:excludeFromRecents="true" android:stateNotNeeded="true"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
@@ -68,6 +68,12 @@
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>
     </activity>
+    <!-- Side button around the home screen: tap = screen off, double tap = an app, tap on Muse = back here. Listens only. -->
+    <service android:name=".SideButton" android:enabled="true" android:exported="true" android:label="Eepy OS side button" android:process=":home"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/side_button"/>
+    </service>
     <receiver android:name=".MuseBack" android:exported="false">
       <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
     </receiver>

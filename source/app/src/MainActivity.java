@@ -445,7 +445,7 @@ public class MainActivity extends Activity {
     if (on) awake("play", false);
   }
 
-  /* ---- which app is home: HomeActivity (Burrow) is the home screen, Eepy Pal itself is an ordinary app on it. ---- */
+  /* ---- which app is home: HomeActivity (Eepy OS) is the home screen, Eepy Pal itself is an ordinary app on it. ---- */
   static volatile boolean onScreen;
   static SharedPreferences eepyPrefs(Context c) { return c.getSharedPreferences("ep", Context.MODE_PRIVATE); }
   boolean canBeHome() {        // false in Eepy Pal 3: a phone keeps its own home screen
@@ -1111,7 +1111,7 @@ public class MainActivity extends Activity {
         return new JSONObject().put("can", canBeHome()).put("muse", HomeActivity.museIntent(getPackageManager()) != null).put("mine", getPackageName().equals(cur)).put("current", "android".equals(cur) ? "ask" : cur).toString();
       } catch (Exception e) { return "{}"; }
     }
-    /** "burrow": ask Android to make Burrow the home screen. "peek": just open it. Anything else: Android's home app list. */
+    /** "burrow": ask Android to make Eepy OS the home screen. "peek": just open it. Anything else: Android's home app list. */
     @JavascriptInterface public void homeSet(String which) {
       ui.post(() -> {
         if ("peek".equals(which)) { try { startActivity(new Intent(MainActivity.this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { } }

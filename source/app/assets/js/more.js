@@ -195,11 +195,11 @@
     const el = $('homeBox'); if (!el) return;
     let i = {}; try { i = JSON.parse(N?.homeInfo?.() || '{}') } catch (e) {}
     el.replaceChildren();
-    if (!i.can) { el.append(h('p', {class: 'lbl'}, 'Burrow, the home screen, is only in the R1 version. This device keeps its own.')); return }
-    const now = i.mine ? 'Burrow is your home screen.' : i.current === 'dev.cameronpak.muser1' ? 'R1-Muse is your home screen.' : i.current === 'ask' ? 'Android asks which home screen to use.' : 'Another app is your home screen.';
-    el.append(h('p', {class: 'lbl'}, now + ' Burrow has a clock and all your apps, with Eepy Pal, Muse and Settings always at the bottom.'),
-      h('div', {class: 'row'}, i.mine ? null : h('button', {class: 'on', onclick: () => N.homeSet('burrow')}, 'Use Burrow'),
-        h('button', {onclick: () => N.homeSet('peek')}, 'Open Burrow'), h('button', {onclick: () => N.homeSet('list')}, 'Pick another')));
+    if (!i.can) { el.append(h('p', {class: 'lbl'}, 'Eepy OS, the home screen, is only in the R1 version. This device keeps its own.')); return }
+    const now = i.mine ? 'Eepy OS is your home screen.' : i.current === 'dev.cameronpak.muser1' ? 'R1-Muse is your home screen.' : i.current === 'ask' ? 'Android asks which home screen to use.' : 'Another app is your home screen.';
+    el.append(h('p', {class: 'lbl'}, now + ' Eepy OS has a clock and all your apps, with Eepy Pal, Muse and Settings always at the bottom. Side button there: tap = screen off, double tap = camera or an app you pick, hold = Muse. From Muse, a tap comes back.'),
+      h('div', {class: 'row'}, i.mine ? null : h('button', {class: 'on', onclick: () => N.homeSet('burrow')}, 'Use Eepy OS'),
+        h('button', {onclick: () => N.homeSet('peek')}, 'Open Eepy OS'), h('button', {onclick: () => N.homeSet('list')}, 'Pick another')));
   }
   window.__homeSet = drawHome;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) drawHome() });

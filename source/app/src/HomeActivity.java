@@ -36,11 +36,13 @@ import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Burrow: the R1's home screen. A clock, every installed app, and Eepy Pal / Muse / Settings always at the bottom.
+/** Eepy OS: the R1's home screen. A clock, every installed app, and Eepy Pal / Muse / Settings always at the bottom.
  *  Runs in its own ":home" process so it never shares a thread with the sequencer and survives an Eepy Pal crash. */
 public class HomeActivity extends Activity {
   static final String BASE = "https://" + MainActivity.HOST + "/";
   static final int REQ_ROLE = 1;
+  /** When this screen last came to the front, or 0 while it isn't. SideButton reads it (same process). */
+  static volatile long frontSince;
   private static boolean suffixed;
   private final Handler ui = new Handler(Looper.getMainLooper());
   private WebView web;
@@ -111,11 +113,11 @@ public class HomeActivity extends Activity {
   private void js(String s) { ui.post(() -> { if (web != null) web.evaluateJavascript(s, null); }); }
 
   @Override protected void onResume() {
-    super.onResume(); web.onResume();
+    super.onResume(); web.onResume(); frontSince = android.os.SystemClock.uptimeMillis();
     js("window.__resume&&__resume()");
     ui.removeCallbacks(giveBack); ui.postDelayed(giveBack, 2000);
   }
-  @Override protected void onPause() { ui.removeCallbacks(giveBack); web.onPause(); super.onPause(); }
+  @Override protected void onPause() { frontSince = 0; ui.removeCallbacks(giveBack); web.onPause(); super.onPause(); }
   @Override protected void onDestroy() {
     try { unregisterReceiver(pkgs); } catch (Exception ignored) { }
     if (web != null) { web.destroy(); web = null; }
@@ -202,7 +204,7 @@ public class HomeActivity extends Activity {
         return new JSONObject().put("self", new ComponentName(HomeActivity.this, MainActivity.class).flattenToString())
             .put("muse", m == null || m.getComponent() == null ? "" : m.getComponent().flattenToString())
             .put("settings", s == null ? "" : s.flattenToString())
-            .put("home", getPackageName().equals(currentHome(pm))).put("h24", android.text.format.DateFormat.is24HourFormat(HomeActivity.this)).toString();
+            .put("side", SideButton.isOn(HomeActivity.this)).put("dbl", dbl()).put("home", getPackageName().equals(currentHome(pm))).put("h24", android.text.format.DateFormat.is24HourFormat(HomeActivity.this)).toString();
       } catch (Exception e) { return "{}"; }
     }
     @JavascriptInterface public boolean open(String c) {
@@ -213,6 +215,8 @@ public class HomeActivity extends Activity {
     @JavascriptInterface public boolean muse() { return go(museIntent(getPackageManager())); }
     @JavascriptInterface public boolean settings() { return go(new Intent(Settings.ACTION_SETTINGS)); }
     @JavascriptInterface public boolean appInfo(String pkg) { return go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg))); }
+    private String dbl() { Intent i = SideButton.doubleIntent(HomeActivity.this); ComponentName n = i == null ? null : i.resolveActivity(getPackageManager()); return n == null ? "" : n.flattenToString(); }
+    @JavascriptInterface public void sideOn() { ui.post(() -> { SideButton.turnOn(HomeActivity.this); js("window.__resume&&__resume()"); }); }
     @JavascriptInterface public void makeHome() { ui.post(() -> { asked = System.currentTimeMillis(); askHome(HomeActivity.this, REQ_ROLE); }); }
     @JavascriptInterface public String get(String k) { return prefs.getString(k, ""); }
     @JavascriptInterface public void set(String k, String v) { prefs.edit().putString(k, v).apply(); }
