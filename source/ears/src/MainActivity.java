@@ -46,9 +46,9 @@ public class MainActivity extends Activity implements Engine.Host, Drop.Host {
     if (Intent.ACTION_SEND.equals(i.getAction())) { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) l.add(u); } else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { ArrayList<Uri> m = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (m != null) l.addAll(m); }
     i.putExtra("taken", true); for (Uri u : l) if ("content".equals(u.getScheme())) bring(u);
   }
-  @Override protected void onStart() { super.onStart(); E.host = this; if (has()) E.hold(prefs.getBoolean("hold", true)); js("window.__shown&&__shown(true)"); }
+  @Override protected void onStart() { super.onStart(); E.host = this; if (has()) { E.hold(prefs.getBoolean("hold", true)); if (E.always()) E.start(); } js("window.__shown&&__shown(true)"); }
   /** Off screen the mic is let go, unless it is recording, listening for sound or routing. */
-  @Override protected void onStop() { js("window.__shown&&__shown(false)"); if (!E.busy()) E.idle(); super.onStop(); }
+  @Override protected void onStop() { js("window.__shown&&__shown(false)"); if (!E.busy() && !E.always()) E.idle(); super.onStop(); }
   @Override protected void onDestroy() { if (E.host == this) E.host = null; if (isFinishing() && drop != null) { drop.stop(); drop = null; } if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
   @Override public void onWindowFocusChanged(boolean on) { super.onWindowFocusChanged(on); if (on) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY); }
   private void js(String s) { ui.post(() -> { if (web != null) web.evaluateJavascript(s, null); }); }
@@ -67,7 +67,7 @@ public class MainActivity extends Activity implements Engine.Host, Drop.Host {
   /* ---------- permissions ---------- */
   private boolean has() { return checkSelfPermission("android.permission.RECORD_AUDIO") == PackageManager.PERMISSION_GRANTED; }
   private void need(Runnable r) { ui.post(() -> { if (has()) { r.run(); return; } afterPerm = r; ArrayList<String> p = new ArrayList<>(); p.add("android.permission.RECORD_AUDIO"); if (Build.VERSION.SDK_INT >= 33) p.add("android.permission.POST_NOTIFICATIONS"); if (Build.VERSION.SDK_INT >= 31) p.add("android.permission.BLUETOOTH_CONNECT"); requestPermissions(p.toArray(new String[0]), PERM); }); }
-  @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { if (c != PERM) return; Runnable r = afterPerm; afterPerm = null; if (has()) { if (r != null) r.run(); E.hold(prefs.getBoolean("hold", true)); } else said("Eepy Ears can't hear anything without the microphone permission"); changed(); }
+  @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { if (c != PERM) return; Runnable r = afterPerm; afterPerm = null; if (has()) { if (r != null) r.run(); E.start(); E.hold(prefs.getBoolean("hold", true)); } else said("Eepy Ears can't hear anything without the microphone permission"); changed(); }
   @Override protected void onActivityResult(int c, int r, Intent d) {
     super.onActivityResult(c, r, d);
     if (c == PROJ) { if (r == RESULT_OK && d != null) { RecService.onProj = () -> { if (Engine.proj == null) said("Android didn't allow it"); else src("apps"); }; RecService.capture(this, d); } else { said("Without that permission, other apps can't be recorded"); changed(); } }
@@ -78,6 +78,7 @@ public class MainActivity extends Activity implements Engine.Host, Drop.Host {
 
   @Override public void changed() { js("window.__changed&&__changed()"); ui.post(() -> { if (web == null) return; if (E.rec || E.waiting || !E.playing.isEmpty() || drop != null && drop.on()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }); }
   @Override public void said(String s) { js("window.__said&&__said(" + q(s) + ")"); }
+  @Override public void grabbed(String n) { js("window.__grabbed&&__grabbed(" + q(n) + ")"); }
   @Override public void stopped() { js("window.__drop&&__drop()"); }
 
   /* ---------- the recordings ---------- */
@@ -111,7 +112,7 @@ public class MainActivity extends Activity implements Engine.Host, Drop.Host {
     @JavascriptInterface public String devices() { return E.devices().toString(); }
     @JavascriptInterface public String cfg() { return E.cfg.toString(); }
     /** what: "" just keep it, "live" retune the live effects, "again" reopen the input */
-    @JavascriptInterface public void setCfg(String j, String what) { ui.post(() -> { try { E.cfg = new JSONObject(j); } catch (Exception e) { return; } save(); if (what.equals("live")) E.retune(); if (what.equals("again")) { String r = E.again(); if (!r.equals("ok")) said(r.equals("noproj") ? "Pick Other apps again to allow it" : r); } changed(); }); }
+    @JavascriptInterface public void setCfg(String j, String what) { ui.post(() -> { try { E.cfg = new JSONObject(j); } catch (Exception e) { return; } save(); if (what.equals("live")) E.retune(); if (E.always() && has()) E.start(); RecService.sync(getApplicationContext()); if (what.equals("again")) { String r = E.again(); if (!r.equals("ok")) said(r.equals("noproj") ? "Pick Other apps again to allow it" : r); } changed(); }); }
     @JavascriptInterface public void pickApps() { ui.post(() -> { if (Build.VERSION.SDK_INT < 29) { said("Needs Android 10 or newer"); return; } need(() -> { if (Engine.proj != null) src("apps"); else { MediaProjectionManager pm = getSystemService(MediaProjectionManager.class); startActivityForResult(Build.VERSION.SDK_INT >= 34 ? pm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) : pm.createScreenCaptureIntent(), PROJ); } }); }); }
     @JavascriptInterface public boolean allowed() { return has(); }
     @JavascriptInterface public void listen() { if (has()) ui.post(() -> { String r = E.start(); if (!r.equals("ok") && !r.equals("noproj")) said(r); changed(); }); }
@@ -142,6 +143,27 @@ public class MainActivity extends Activity implements Engine.Host, Drop.Host {
     @JavascriptInterface public void copyOut(String n, double a, double b) { bg("Copying", () -> { File f = f(n); Edit.apply(f, fresh(base(n) + " clip"), "keep", (long) a, (long) b, 0, null, new long[0], null); said("Saved as a new clip"); }); }
     @JavascriptInterface public void marks(String n, String j) { bg("Saving", () -> { File f = f(n), t = new File(meta, "edit.wav"); JSONArray a = new JSONArray(j); long[] m = new long[a.length()]; for (int i = 0; i < m.length; i++) m[i] = a.getLong(i); Arrays.sort(m); long when = f.lastModified(); Edit.apply(f, t, "gain", 0, 1, 0, null, m, MainActivity.this::prog); if (!t.renameTo(f)) { copy(t, f); t.delete(); } f.setLastModified(when); }); }
     @JavascriptInterface public String rename(String n, String to) { try { File f = f(n), o = fresh(to); if (!f.renameTo(o)) return n; pk(f).renameTo(pk(o)); for (int i = 0; i <= KEEP; i++) step(f, i).renameTo(step(o, i)); boolean st = prefs.getStringSet("star", new HashSet<>()).contains(n); star(n, false); if (st) star(o.getName(), true); return o.getName(); } catch (IOException e) { return n; } }
+    @JavascriptInterface public String grab() { return E.grab(); }
+    @JavascriptInterface public String hits(String n, double a, double b, int most) { try { Wav.Reader r = new Wav.Reader(f(n)); try { return new JSONArray(Edit.hits(r, (long) a, (long) b, Math.max(2, Math.min(16, most)))).toString(); } finally { r.close(); } } catch (Exception e) { return "[]"; } }
+    @JavascriptInterface public void pad(String n, double a, double b) { try { E.play(f(n), (long) a, (long) b, false, null, true); } catch (Exception e) { said("" + e.getMessage()); } }
+    /** cuts: [[from, to], …] in frames. Each becomes a clip of its own. */
+    @JavascriptInterface public void saveSlices(String n, String cuts) { bg("Chopping", () -> { JSONArray c = new JSONArray(cuts); Wav.Reader r = new Wav.Reader(f(n)); try { for (int i = 0; i < c.length(); i++) { Edit.slice(r, fresh(base(n) + String.format(Locale.US, " %02d", i + 1)), c.getJSONArray(i).getLong(0), c.getJSONArray(i).getLong(1)); prog((i + 1.0) / c.length()); } } finally { r.close(); } said(c.length() + " slices saved in Clips"); }); }
+    @JavascriptInterface public String pal() { return palPkg() == null ? "" : palNew() ? "ok" : "old"; }
+    /** To Eepy Pal: slices as one kit (a folder in Saved), or the whole clip when cuts is empty. */
+    @JavascriptInterface public void toPal(String n, String cuts) {
+      bg("Sending to Eepy Pal", () -> {
+        String pkg = palPkg(); if (pkg == null) throw new IOException("Eepy Pal isn't installed here"); if (!palNew()) throw new IOException("Update Eepy Pal to 2.36 or newer first");
+        File d = Files.dir(MainActivity.this); File[] old = d.listFiles(); if (old != null) for (File x : old) if (x.getName().endsWith(".wav")) x.delete(); ArrayList<Uri> l = new ArrayList<>();
+        if (cuts.isEmpty()) { File o = new File(d, f(n).getName()); copy(f(n), o); l.add(Files.uri(MainActivity.this, o)); }
+        else { JSONArray c = new JSONArray(cuts); Wav.Reader r = new Wav.Reader(f(n)); try { for (int i = 0; i < c.length(); i++) { File o = new File(d, base(n) + String.format(Locale.US, " %02d.wav", i + 1)); Edit.slice(r, o, c.getJSONArray(i).getLong(0), c.getJSONArray(i).getLong(1)); l.add(Files.uri(MainActivity.this, o)); prog((i + 1.0) / c.length()); } } finally { r.close(); } }
+        Intent i = new Intent(cuts.isEmpty() ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE).setType("audio/x-wav").setClassName(pkg, "com.danoy.eppocket.MainActivity").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (cuts.isEmpty()) i.putExtra(Intent.EXTRA_STREAM, l.get(0)); else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, l).putExtra("folder", base(n));
+        android.content.ClipData cd = android.content.ClipData.newRawUri("", l.get(0)); for (int k = 1; k < l.size(); k++) cd.addItem(new android.content.ClipData.Item(l.get(k))); i.setClipData(cd);
+        ui.post(() -> { try { startActivity(i); } catch (Exception e) { said("Eepy Pal didn't take it"); } });
+      });
+    }
+    private String palPkg() { for (String p : r1() ? new String[] {"com.danoy.eppocket", "com.danoy.eepypal3"} : new String[] {"com.danoy.eepypal3", "com.danoy.eppocket"}) try { getPackageManager().getPackageInfo(p, 0); return p; } catch (Exception ignored) { } return null; }
+    @SuppressWarnings("deprecation") private boolean palNew() { try { return getPackageManager().getPackageInfo(palPkg(), 0).versionCode >= 23600; } catch (Exception e) { return false; } }
     @JavascriptInterface public void del(String n) { E.stopPlay(); try { wipe(f(n)); star(n, false); } catch (IOException ignored) { } changed(); }
     @JavascriptInterface public void star(String n, boolean on) { Set<String> s = new HashSet<>(prefs.getStringSet("star", new HashSet<>())); if (on) s.add(n); else s.remove(n); prefs.edit().putStringSet("star", s).apply(); }
     @JavascriptInterface public void share(String n, boolean m4a) { bg("Getting it ready", () -> { File f = file(n, m4a), o = new File(Files.dir(MainActivity.this), f.getName()); if (!m4a) { File[] old = o.getParentFile().listFiles(); if (old != null) for (File x : old) if (x.getName().endsWith(".wav")) x.delete(); copy(f, o); } Uri u = Files.uri(MainActivity.this, o); Intent i = new Intent(Intent.ACTION_SEND).setType(Files.mime(o.getName())).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(android.content.ClipData.newRawUri("", u)); ui.post(() -> { try { startActivity(Intent.createChooser(i, null)); } catch (Exception e) { said("Nothing here can take it"); } }); }); }

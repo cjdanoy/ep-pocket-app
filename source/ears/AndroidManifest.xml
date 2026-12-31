@@ -11,14 +11,21 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+  <queries><package android:name="com.danoy.eppocket"/><package android:name="com.danoy.eepypal3"/></queries>
   <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-  <application android:label="Eepy Ears" android:icon="@drawable/icon" android:allowBackup="false" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.NoActionBar">
+  <application android:label="Eepy Ears" android:icon="@drawable/icon" android:allowBackup="false" android:largeHeap="true" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.NoActionBar">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="audio/*"/></intent-filter>
     </activity>
     <service android:name=".RecService" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback|mediaProjection"/>
+    <activity android:name=".GrabActivity" android:exported="true" android:label="Grab sound" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <service android:name=".GrabTile" android:exported="true" android:label="Grab sound" android:icon="@drawable/tile" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
     <provider android:name=".Files" android:authorities="com.danoy.eepyears.files" android:exported="false" android:grantUriPermissions="true"/>
   </application>
 </manifest>

@@ -1420,7 +1420,22 @@ public class MainActivity extends Activity {
   }
 
   /* ---- Android plumbing ---- */
+  /** Several sounds at once (a chopped kit from Eepy Ears): one folder in Saved, in order. */
+  private void kit(Intent i) {
+    java.util.ArrayList<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l == null || l.isEmpty()) return; String fo = i.getStringExtra("folder"); final String folder = fo == null || fo.isEmpty() ? "Shared" : fo;
+    new Thread(() -> {
+      org.json.JSONArray a = new org.json.JSONArray(); int n = 0;
+      for (Uri u : l) { if (++n > 64 || u == null || !"content".equals(u.getScheme())) continue; try {
+        File f = File.createTempFile("imp", ".bin", getCacheDir());
+        try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(f)) { byte[] b = new byte[65536]; int k; while ((k = in.read(b)) > 0) out.write(b, 0, k); }
+        String tok = Long.toString(System.nanoTime(), 36); synchronized (imports) { imports.put(tok, f); }
+        a.put(new JSONObject().put("u", HOME + "import/" + tok).put("n", String.valueOf(u.getLastPathSegment())));
+      } catch (Exception ignored) { } }
+      String js = "window.__kit&&__kit(" + a + "," + JSONObject.quote(folder) + ")"; if (loaded) js(js); else ui.postDelayed(() -> js(js), 2500);
+    }).start();
+  }
   private void share(Intent i) {
+    if (i != null && Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { kit(i); return; }
     if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
     Uri st = i.getParcelableExtra(Intent.EXTRA_STREAM);
     if (st != null) { importUri(st, st.getLastPathSegment()); return; }

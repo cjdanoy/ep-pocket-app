@@ -16,7 +16,7 @@ import org.json.JSONObject;
 
 /** Everything live: input → effects → file and/or an output of your choice, plus playback. One instance, kept alive by RecService. */
 final class Engine {
-  interface Host { void changed(); void said(String s); }
+  interface Host { void changed(); void said(String s); void grabbed(String n); }
   static final Engine I = new Engine();
   volatile Host host; File dir; Context app;
   JSONObject cfg = new JSONObject();
@@ -26,7 +26,7 @@ final class Engine {
   private Thread in; private volatile boolean live; private volatile int gen;
   private volatile String err = "";
   volatile boolean rec, paused, mon, waiting;                      // waiting = auto-record is armed and it's quiet
-  private volatile boolean wantStop, wantRec, wantMark; private volatile Dsp dsp;
+  private volatile boolean wantStop, wantRec, wantMark, wantGrab; private volatile Dsp dsp;
   private volatile float pkL, pkR; private volatile boolean clip; private volatile double gr;
   private Wav.Writer w; private File wf; private final ArrayList<Long> marks = new ArrayList<>();
   volatile long recFrames; volatile int rate = 48000, ch = 2;
@@ -43,14 +43,14 @@ final class Engine {
     try { a.startRecording(); } catch (Exception e) { a.release(); return "That input didn't start"; }
     if (a.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { a.release(); return "Another app is using that input"; }
     rate = r; ch = c; live = true; final int g = ++gen; final AudioRecord ar = a;
-    int pre = cfg.optInt("pre", 10); ring = pre > 0 ? new float[pre * rate * ch] : null; rw = 0; rn = 0; dsp = new Dsp(rate, ch, set(cfg.optJSONObject("live")));
+    int pre = cfg.optInt("pre", 10); ring = null; for (int p = pre; p > 0 && ring == null; p /= 2) try { ring = new float[p * rate * ch]; } catch (OutOfMemoryError e) { } rw = 0; rn = 0; dsp = new Dsp(rate, ch, set(cfg.optJSONObject("live")));
     in = new Thread(() -> loop(ar, g), "ears-in"); in.setPriority(Thread.MAX_PRIORITY); in.start(); RecService.sync(app); return "ok";
   }
   @SuppressLint("MissingPermission") private AudioRecord open(String src, int r, int c) {
     int mask = c == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
     for (int enc : new int[] {AudioFormat.ENCODING_PCM_FLOAT, AudioFormat.ENCODING_PCM_16BIT}) try {
       int min = AudioRecord.getMinBufferSize(r, mask, enc); if (min <= 0) continue;
-      AudioRecord.Builder b = new AudioRecord.Builder().setAudioFormat(new AudioFormat.Builder().setEncoding(enc).setSampleRate(r).setChannelMask(mask).build()).setBufferSizeInBytes(Math.max(min * 2, r * c * (enc == AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2)));   // a full second, so a slow file write never costs sound
+      AudioRecord.Builder b = new AudioRecord.Builder().setAudioFormat(new AudioFormat.Builder().setEncoding(enc).setSampleRate(r).setChannelMask(mask).build()).setBufferSizeInBytes(Math.max(min * 2, 2 * r * c * (enc == AudioFormat.ENCODING_PCM_FLOAT ? 4 : 2)));   // two full seconds, so a slow file write never costs sound
       if (src.equals("apps")) {
         if (Build.VERSION.SDK_INT < 29 || proj == null) { err = "noproj"; return null; }
         b.setAudioPlaybackCaptureConfig(new AudioPlaybackCaptureConfiguration.Builder(proj).addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).excludeUid(android.os.Process.myUid()).build());
@@ -91,6 +91,7 @@ final class Engine {
           if (w != null && tick % 500 == 0 && dir.getUsableSpace() < 60_000_000L) { end(); say("Storage is full: the recording was saved and stopped"); }
         } else { wantMark = wantStop = false; }
         if (ring != null && (!rec || paused)) { for (int i = 0; i < got; i++) { ring[rw] = d[i]; rw = rw + 1 == ring.length ? 0 : rw + 1; } rn = Math.min(ring.length, rn + got); }
+        if (wantGrab) { wantGrab = false; if (ring != null && rn > rate * ch / 10) { float[] c = new float[(int) rn]; int st = (int) ((rw - rn + ring.length) % ring.length), k = Math.min(c.length, ring.length - st); System.arraycopy(ring, st, c, 0, k); System.arraycopy(ring, 0, c, k, c.length - k); keep(c, rate, ch); } else say("Nothing heard yet"); }
         /* send it on, live */
         if (mon) {
           int id = cfg.optString("out", "").hashCode();
@@ -102,8 +103,23 @@ final class Engine {
     finally {
       if (rec) try { end(); } catch (Exception ignored) { }
       try { a.stop(); } catch (Exception ignored) { } a.release(); close(out);
-      if (g == gen) { live = false; waiting = false; mon = false; pkL = pkR = 0; } changed();
+      if (g == gen) { boolean retry = live && always(); live = false; waiting = false; mon = false; pkL = pkR = 0; if (retry) again(g, 0); } changed();
     }
+  }
+  /** Always listening, and the input dropped out (unplugged, or another app grabbed it): try again for a while. */
+  private void again(int g, int n) { if (n > 20) return; Thread t = new Thread(() -> { try { Thread.sleep(3000); } catch (InterruptedException e) { return; } if (g == gen && !live && always() && !start().equals("ok")) again(g, n + 1); }, "ears-retry"); t.setDaemon(true); t.start(); }
+  /** Always listening: the input stays open off screen. What it hears lives in "ring", in memory, and nowhere else until it is grabbed. */
+  boolean always() { return cfg.optBoolean("always"); }
+  /** Save the last seconds as a clip and carry on listening. */
+  String grab() { if (rec) return "It's already recording"; if (!live) return "Not listening right now"; if (ring == null) return "Turn on the memory first"; wantGrab = true; return "ok"; }
+  private void keep(float[] c, int r, int k) {
+    new Thread(() -> {
+      try {
+        String t = "Heard " + new SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(new Date()); File f = new File(dir, t + ".wav"); for (int i = 2; f.exists(); i++) f = new File(dir, t + " " + i + ".wav");
+        Wav.Writer o = new Wav.Writer(f, r, k, cfg.optInt("bits", 24)); boolean ok = false; try { for (int i = 0; i < c.length / k; i += 4096) o.write(c, i * k, Math.min(4096, c.length / k - i)); ok = true; } finally { o.close(null); if (!ok) f.delete(); }
+        last = f.getName(); Host h = host; if (h != null) h.grabbed(last); changed();
+      } catch (Exception e) { say("Couldn't save it: " + e.getMessage()); }
+    }, "ears-grab").start();
   }
   private void begin() throws java.io.IOException {
     String t = new SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(new Date()); File f = new File(dir, t + ".wav"); for (int i = 2; f.exists(); i++) f = new File(dir, t + " " + i + ".wav");
@@ -196,13 +212,14 @@ final class Engine {
 
   /* ---------- playback ---------- */
   private volatile int pgen; volatile String playing = ""; volatile long ppos; private volatile Dsp.Set pfx; private volatile boolean pnew; volatile boolean loop; private volatile long seek = -1;
-  void play(File f, long a, long b, boolean lp, Dsp.Set fx) {
+  void play(File f, long a, long b, boolean lp, Dsp.Set fx) { play(f, a, b, lp, fx, false); }
+  void play(File f, long a, long b, boolean lp, Dsp.Set fx, boolean pad) {
     final int g = ++pgen; loop = lp; pfx = fx; pnew = false; seek = -1; playing = f.getName(); ppos = a;
     Thread t = new Thread(() -> {
       Wav.Reader r = null; AudioTrack o = null;
       try {
-        r = new Wav.Reader(f); long end = b > a ? Math.min(b, r.frames) : r.frames, p = Math.min(a, r.frames); int c = Math.min(2, r.ch), n = r.rate / 50; float[] d = new float[n * r.ch], q = new float[n * c];
-        o = track(r.rate, c, false); if (o == null) { say("That output didn't open"); return; } Dsp x = pfx == null ? null : new Dsp(r.rate, c, pfx); long wrote = 0, base = p; int tail = x != null && pfx.rev > 0 ? 75 : 0;
+        r = new Wav.Reader(f); long end = b > a ? Math.min(b, r.frames) : r.frames, p = Math.min(a, r.frames); int c = Math.min(2, r.ch), n = r.rate / (pad ? 200 : 50); float[] d = new float[n * r.ch], q = new float[n * c];
+        o = track(r.rate, c, pad); if (o == null) { say("That output didn't open"); return; } Dsp x = pfx == null ? null : new Dsp(r.rate, c, pfx); long wrote = 0, base = p; int tail = x != null && pfx.rev > 0 ? 75 : 0;
         while (g == pgen) {
           if (seek >= 0) { p = Math.min(seek, end); seek = -1; o.pause(); o.flush(); o.play(); }
           if (pnew) { pnew = false; x = pfx == null ? null : new Dsp(r.rate, c, pfx); }

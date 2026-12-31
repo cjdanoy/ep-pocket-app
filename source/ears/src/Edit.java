@@ -63,6 +63,22 @@ final class Edit {
       w.close(mk); ok = true; return mk;
     } finally { r.close(); if (!ok) { if (w != null) try { w.close(null); } catch (IOException ignored) { } out.delete(); } }
   }
+  /** One chop. Hardly any fade at the front, so the hit keeps its snap; a short one at the end, so it never clicks. */
+  static void slice(Wav.Reader r, File out, long a, long b) throws IOException {
+    a = Math.max(0, a); b = Math.min(b, r.frames); if (b <= a) throw new IOException("That slice is empty"); Wav.Writer w = new Wav.Writer(out, r.rate, r.ch, r.bits); int in = Math.max(1, r.rate / 4000), end = Math.max(1, r.rate / 500); float[] d = new float[N * r.ch];
+    try { for (long p = a; p < b; ) { int n = r.read(p, d, 0, (int) Math.min(N, b - p)); if (n <= 0) break; for (int i = 0; i < n; i++) { double g = Math.min(1, Math.min((p + i - a + 1.0) / in, (b - 1.0 - p - i) / end)); if (g < 1) for (int c = 0; c < r.ch; c++) d[i * r.ch + c] *= (float) g; } w.write(d, 0, n); p += n; } } finally { w.close(null); }
+  }
+  /** Where the hits are between a and b: the strongest jumps in loudness, at least 60 ms apart, each moved back to a quiet spot. */
+  static long[] hits(Wav.Reader r, long a, long b, int most) throws IOException {
+    a = Math.max(0, a); b = Math.min(b <= a ? r.frames : b, r.frames); b = Math.min(b, a + 600L * r.rate); final int hop = 256; int n = (int) ((b - a) / hop); if (n < 3) return new long[] {a};
+    float[] d = new float[hop * r.ch]; double[] f = new double[n], en = new double[n]; double prev = 0, was = 0, top = 0;
+    for (int i = 0; i < n; i++) { int k = r.read(a + (long) i * hop, d, 0, hop); double s = 0, h = 0; for (int j = 0; j < k; j++) { double v = 0; for (int c = 0; c < r.ch; c++) v += d[j * r.ch + c]; v /= r.ch; s += v * v; h += (v - prev) * (v - prev); prev = v; } double e = Math.log10(1e-6 + s * .4 + h * .6); en[i] = s; top = Math.max(top, s); f[i] = i == 0 ? 0 : Math.max(0, e - was); was = e; }
+    ArrayList<Integer> c = new ArrayList<>(); for (int i = 1; i < n - 1; i++) { double m = 0; int k = 0; for (int j = Math.max(0, i - 16); j < Math.min(n, i + 16); j++) { m += f[j]; k++; } if (en[i] + en[i + 1] > top * .002 && f[i] > m / k * 1.8 + .08 && f[i] >= f[i - 1] && f[i] >= f[i + 1]) c.add(i); }
+    c.sort((x, y) -> Double.compare(f[y], f[x])); int gap = Math.max(1, (int) (.06 * r.rate / hop)); ArrayList<Integer> p = new ArrayList<>(); for (int i : c) { boolean ok = i > gap / 2; for (int q : p) if (Math.abs(q - i) < gap) ok = false; if (ok) p.add(i); if (p.size() >= most - 1) break; }
+    long[] o = new long[p.size() + 1]; o[0] = a; int z = 1;
+    for (int i : p) { long at = a + (long) i * hop, from = Math.max(a, at - 96), best = at; int k = r.read(from, d.length < 385 * r.ch ? d = new float[385 * r.ch] : d, 0, (int) (at - from)); double lo = 9; for (int j = 0; j < k; j++) { double v = 0; for (int x = 0; x < r.ch; x++) v += Math.abs(d[j * r.ch + x]); if (v <= lo) { lo = v; best = from + j; } } o[z++] = best; }
+    java.util.Arrays.sort(o); return o;
+  }
   private static void copy(Wav.Reader r, Wav.Writer w, float[] d, long a, long b, Progress pr) throws IOException { while (a < b) { int n = r.read(a, d, 0, (int) Math.min(N, b - a)); if (n <= 0) return; w.write(d, 0, n); a += n; tell(pr, a, r.frames); } }
   private static void tell(Progress p, long x, long of) { if (p != null) p.at(of > 0 ? Math.min(1, (double) x / of) : 1); }
 

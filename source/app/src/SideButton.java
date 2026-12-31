@@ -85,11 +85,12 @@ public class SideButton extends AccessibilityService {
     Intent i = doubleIntent(this);
     if (i != null) try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); } catch (Exception ignored) { }
   }
-  /** The app picked for the double tap, or else the R1's camera app, or else Muse. */
+  /** The app picked for the double tap, or else Hoptics, or else the R1's camera app, or else Muse. */
   static Intent doubleIntent(Context c) {
     PackageManager pm = c.getPackageManager();
     ComponentName n = ComponentName.unflattenFromString(prefs(c).getString("double", ""));
     if (n != null) { Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n); if (i.resolveActivity(pm) != null) return i; }
+    Intent hop = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(new ComponentName("com.danoy.hoptics", "com.danoy.hoptics.MainActivity")); if (hop.resolveActivity(pm) != null) return hop;
     Intent cam = new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
     ResolveInfo r = pm.resolveActivity(cam, PackageManager.MATCH_DEFAULT_ONLY);
     return r != null && r.activityInfo != null ? cam : HomeActivity.museIntent(pm);

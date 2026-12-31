@@ -125,6 +125,16 @@
     N.importDone?.(u); drawList();
   };
 
+  /** A chopped kit from Eepy Ears (or several shared sounds): a folder in Saved, ready for the pads or the EP. */
+  window.__kit = async (list, folder) => {
+    let ok = 0; App.toast('Bringing in ' + folder + '…', 2000);
+    for (const {u, n} of list) {
+      try { const pcm = await App.Lib.fromBytes(await (await fetch(u)).arrayBuffer()); await App.Lib.add({name: n.replace(/\.[^.]+$/, ''), pcm, src: 'chop', folder}); ok++ } catch {}
+      N?.importDone?.(u);
+    }
+    App.show('sounds'); App.Sounds?.setView('saved'); App.toast(ok ? ok + ' chops are in Saved → ' + folder : 'Those sounds could not be opened', 3500);
+  };
+
   /* ---------- editor ---------- */
   let E = null;
   async function edit(name) {
