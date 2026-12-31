@@ -874,6 +874,7 @@ public class MainActivity extends Activity {
           msg[1 + have++] = (byte) v;
           if (have < need) continue;
         }
+        if (status == 0xF2) { final String s = "window.__midiSPP&&__midiSPP(" + ((msg[1] & 0x7f) | (msg[2] & 0x7f) << 7) + ")"; rtUi.post(() -> web.evaluateJavascript(s, null)); }   // in line with start/continue
         int kind = status & 0xF0;
         if (kind == 0x80 || kind == 0x90 || kind == 0xB0) {
           js("window.__midiIn&&__midiIn(" + (msg[0] & 0xff) + "," + (msg[1] & 0xff) + "," + (need > 1 ? (msg[2] & 0xff) : 0) + "," + JSONObject.quote(id) + ")");

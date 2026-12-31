@@ -211,7 +211,7 @@
     Clock.want('keep', false); Clock.want('seq', false);        // always let go, or coming back to the R1 clock later would start the EP by itself
     App.panic(); draw();
   }
-  on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin(true) } });
+  on('extstart', () => { if (Clock.ext()) { startN = Clock.n - Clock.n % 96; begin(true) } });          // continuing mid-bar: play from the same spot in the bar
   on('extstop', () => { if (Clock.ext() && playing) { playing = false; muted = false; nowStep = -1; markNow(-1); emit('transport', {on: false}); App.panic(); draw() } });
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('linkpeers', () => { if (App.tab === 'seq') draw() });

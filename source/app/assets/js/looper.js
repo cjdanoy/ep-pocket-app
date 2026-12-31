@@ -63,11 +63,11 @@
   }
   // The next bar line in AudioContext time: from the sequencer when it's running, else "now".
   let nextBar = null;
-  App.onFirst('tick', t => { if (!App.Seq.playing) return; const rel = t.n - App.Seq.startN; if (rel >= 0 && rel % 96 === 0) nextBar = App.ac().currentTime + t.delay / 1000 + 96 * t.ms / 1000 });
+  App.onFirst('tick', t => { if (!App.Seq.playing) return; const rel = t.n - App.Seq.startN; if (rel >= 0 && rel % 96 === 0) nextBar = performance.now() + t.delay + 96 * t.ms });      // no audio clock here: starting the audio engine on the first beat stalls the arp
   function nextBoundary() {
     const now = App.ac().currentTime;
     if (S.len) { const per = S.len / sr; return S.t0 + Math.ceil((now + 0.05 - S.t0) / per) * per }
-    if (App.Seq.playing && nextBar && nextBar > now + 0.03) return nextBar;
+    const nb = nextBar && now + (nextBar - performance.now()) / 1000; if (App.Seq.playing && nb && nb > now + 0.03) return nb;
     return now + 0.15;
   }
   async function rec() {

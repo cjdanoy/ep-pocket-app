@@ -163,7 +163,7 @@
   let pending = null;
   function pressKey(r) {
     if (S.hold && S.holdSame === 'toggle' && cur && cur.root === r && (sounding.length || arpNotes)) { stopAll(); return }
-    if (S.hold && S.arp && S.arpFollow && !running()) { pending = r; lastRoot = r; release(); cur = null; const c = build((r + transpose + 12) % 12, qualsNow(), opts(), prev, motionX); show(c); markKeys(); App.toast('▶ ' + (c.name || '') + ' starts with play', 900); return }
+    if (S.hold && S.arp && S.arpFollow && !running()) { if (toSyn() || toChop()) App.ac(); pending = r; lastRoot = r; release(); cur = null; const c = build((r + transpose + 12) % 12, qualsNow(), opts(), prev, motionX); show(c); markKeys(); App.toast('▶ ' + (c.name || '') + ' starts with play', 900); return }
     pending = null; trigger(r);
   }
   const startPending = () => { if (pending != null && S.hold && S.arp && S.arpFollow) { const r = pending; pending = null; trigger(r, true) } };

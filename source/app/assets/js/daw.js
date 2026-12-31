@@ -141,10 +141,10 @@
      ▶ here while the master is stopped starts everyone (Link); while it's playing, the DAW joins on the next bar, in place. */
   const follows = () => Clock.src !== 'int';
   let base = null, joinPending = false;
-  on('extstart', () => { if (!follows()) return; base = Clock.n; if (D.tracks.some(t => t.clips.length) || armed.size) joinPending = true });
+  on('extstart', () => { if (!follows()) return; base = Clock.n - Clock.n % 96; if (D.tracks.some(t => t.clips.length) || armed.size) joinPending = true });
   on('extstop', () => { if (follows() && playing) stop(true); joinPending = false });
   on('tick', t => {
-    if (!follows() || base == null) return;
+    if (!follows() || base == null || !(joinPending || playing)) return;       // nothing to play: don't wake the audio engine on the beat
     const rel = t.n - base, len = beats() * 24; if (rel < 0) return;
     const at = App.ac().currentTime + t.delay / 1000;
     if (joinPending && !playing && rel % 96 === 0) { joinPending = false; play(at - ((rel % len) / 24) * spb()); return }

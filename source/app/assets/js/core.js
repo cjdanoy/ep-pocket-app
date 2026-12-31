@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.35.0';
+  const VERSION = '2.35.1';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -223,6 +223,7 @@ window.App = (() => {
     const d = e.data;
     if (d[0] === 0xF0) return emit('sysex', d);
     if (d[0] >= 0xF8) return rt(d[0], e.timeStamp);
+    if (d[0] === 0xF2) return __midiSPP(d[1] | d[2] << 7);
     if ((d[0] & 0xE0) === 0x80 || (d[0] & 0xF0) === 0xB0) emit('in', [d[0], d[1], d[2] || 0], e.target?.id);
   }
   if (N) {
@@ -466,6 +467,7 @@ window.App = (() => {
     } finally { inExt = false }
   }
   on('clocksrc', () => { X.k = Clock.n; X.at.length = 0; X.per = 0 });
+  window.__midiSPP = v => { if (Clock.src === 'ext' && !Clock.run) X.spp = v * 6 };        // song position, in 1/16 notes
   function rt(b, at) {
     if (Clock.src !== 'ext') return;
     const now = performance.now(), t = at > now - 3000 && at <= now ? at : now;
@@ -481,9 +483,11 @@ window.App = (() => {
         Clock.extBpm = 2500 / X.per; if (X.k % 48 === 0) store.set('extBpm', Math.round(Clock.extBpm * 10) / 10);
       }
       Clock.lastExt = t; extTicks();
-    } else if (b === 0xFA) { X.k = Clock.n = 0; X.at.length = 0; Clock.run = true; emit('extstart') }
-    else if (b === 0xFB) { X.k = Clock.n = Math.min(Clock.n, X.k); X.at.length = 0; Clock.run = true; emit('extstart') }
-    else if (b === 0xFC) { Clock.run = false; emit('extstop') }
+    } else if (b === 0xFA) { X.k = Clock.n = 0; X.spp = null; X.at.length = 0; Clock.run = true; emit('extstart') }
+    else if (b === 0xFB) {                                                // "continue": from the song position it sent, or else from where it stopped
+      X.k = Clock.n = X.spp ?? X.pos ?? 0; X.spp = null; X.at.length = 0; Clock.run = true; emit('extstart')
+    }
+    else if (b === 0xFC) { if (Clock.run) X.pos = X.k; X.spp = null; Clock.run = false; emit('extstop') }
   }
 
   /* ---------- audio ---------- */
