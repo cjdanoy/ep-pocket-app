@@ -16,7 +16,8 @@ main::-webkit-scrollbar{display:none}
 #time{font:400 42px/1 var(--px);letter-spacing:0;white-space:nowrap}
 #time small{font-size:14px;color:var(--dim);margin-left:4px}
 #date{font:400 12px/1 var(--px);color:var(--hot);margin-top:7px;text-transform:uppercase;white-space:nowrap}
-.bun{width:66px;height:62px;flex:none;shape-rendering:crispEdges;overflow:visible}
+#bun{flex:none;padding:6px;margin:-6px}#bun:active{transform:scale(.9)}
+.bun{display:block;width:66px;height:62px;flex:none;shape-rendering:crispEdges;overflow:visible}
 .bun .body{animation:breathe 4s steps(2) infinite}
 .bun .z{animation:zz 4s steps(4) infinite}
 @keyframes breathe{50%{transform:translateY(.35px)}}
@@ -34,7 +35,7 @@ h2::after{content:"";flex:1;height:2px;background:repeating-linear-gradient(90de
 .app img.bad{background:var(--panel);clip-path:var(--notch)}
 #hid{display:block;margin:0 auto 6px;height:32px;padding:0 12px;color:var(--dim);font:400 11px/1 var(--px);text-transform:uppercase}
 #none{color:var(--dim);text-align:center;padding:16px}
-footer{display:flex;gap:5px;padding:5px 6px 6px;background:#141414;border-top:2px solid #262626}
+footer{flex:none;display:flex;gap:5px;padding:5px 6px 6px;background:#141414;border-top:2px solid #262626}
 footer button{flex:1;height:40px;background:var(--panel);clip-path:var(--notch);font:400 12px/1 var(--px);text-transform:uppercase;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
 footer button:active{background:var(--hot);color:#1b0d09}
 footer img{width:20px;height:20px}
@@ -49,7 +50,7 @@ footer .e{background:var(--ink);color:#141414}
 </style></head><body>
 <main>
   <div class="top"><div><div id="time"></div><div id="date"></div></div>
-    <svg class="bun" viewBox="0 0 14 13" aria-hidden="true"><g class="body"><path class="b" fill="#E8E4D8" d="M0 2h1.03v1.03h-1.03zM1 2h1.03v1.03h-1.03zM2 2h1.03v1.03h-1.03zM3 2h1.03v1.03h-1.03zM2 3h1.03v1.03h-1.03zM4 3h1.03v1.03h-1.03zM5 3h1.03v1.03h-1.03zM4 4h1.03v1.03h-1.03zM6 4h1.03v1.03h-1.03zM2 6h1.03v1.03h-1.03zM3 6h1.03v1.03h-1.03zM4 6h1.03v1.03h-1.03zM5 6h1.03v1.03h-1.03zM6 6h1.03v1.03h-1.03zM3 7h1.03v1.03h-1.03zM4 7h1.03v1.03h-1.03zM5 7h1.03v1.03h-1.03zM6 7h1.03v1.03h-1.03zM7 7h1.03v1.03h-1.03zM8 7h1.03v1.03h-1.03zM3 8h1.03v1.03h-1.03zM6 8h1.03v1.03h-1.03zM7 8h1.03v1.03h-1.03zM8 8h1.03v1.03h-1.03zM9 8h1.03v1.03h-1.03zM3 9h1.03v1.03h-1.03zM4 9h1.03v1.03h-1.03zM5 9h1.03v1.03h-1.03zM6 9h1.03v1.03h-1.03zM7 9h1.03v1.03h-1.03zM9 9h1.03v1.03h-1.03zM10 9h1.03v1.03h-1.03zM11 9h1.03v1.03h-1.03zM12 9h1.03v1.03h-1.03zM13 9h1.03v1.03h-1.03zM0 10h1.03v1.03h-1.03zM1 10h1.03v1.03h-1.03zM2 10h1.03v1.03h-1.03zM3 10h1.03v1.03h-1.03zM4 10h1.03v1.03h-1.03zM5 10h1.03v1.03h-1.03zM6 10h1.03v1.03h-1.03zM7 10h1.03v1.03h-1.03zM8 10h1.03v1.03h-1.03zM9 10h1.03v1.03h-1.03zM10 10h1.03v1.03h-1.03zM11 10h1.03v1.03h-1.03zM12 10h1.03v1.03h-1.03zM13 10h1.03v1.03h-1.03zM0 11h1.03v1.03h-1.03zM1 11h1.03v1.03h-1.03zM2 11h1.03v1.03h-1.03zM3 11h1.03v1.03h-1.03zM4 11h1.03v1.03h-1.03zM5 11h1.03v1.03h-1.03zM6 11h1.03v1.03h-1.03zM7 11h1.03v1.03h-1.03zM8 11h1.03v1.03h-1.03zM9 11h1.03v1.03h-1.03zM10 11h1.03v1.03h-1.03zM11 11h1.03v1.03h-1.03zM12 11h1.03v1.03h-1.03zM13 11h1.03v1.03h-1.03zM1 12h1.03v1.03h-1.03zM2 12h1.03v1.03h-1.03zM3 12h1.03v1.03h-1.03zM4 12h1.03v1.03h-1.03zM5 12h1.03v1.03h-1.03zM6 12h1.03v1.03h-1.03zM7 12h1.03v1.03h-1.03zM8 12h1.03v1.03h-1.03zM9 12h1.03v1.03h-1.03zM10 12h1.03v1.03h-1.03zM11 12h1.03v1.03h-1.03zM12 12h1.03v1.03h-1.03z"/><path class="b" fill="#F4A6B8" d="M3 3h1.03v1.03h-1.03zM5 4h1.03v1.03h-1.03z"/><path class="b" fill="#FF5A1F" d="M2 5h1.03v1.03h-1.03zM3 5h1.03v1.03h-1.03zM4 5h1.03v1.03h-1.03zM5 5h1.03v1.03h-1.03zM6 5h1.03v1.03h-1.03zM1 6h1.03v1.03h-1.03zM7 6h1.03v1.03h-1.03zM0 7h1.03v1.03h-1.03zM1 7h1.03v1.03h-1.03zM2 7h1.03v1.03h-1.03zM0 8h1.03v1.03h-1.03zM1 8h1.03v1.03h-1.03zM2 8h1.03v1.03h-1.03zM0 9h1.03v1.03h-1.03zM1 9h1.03v1.03h-1.03zM2 9h1.03v1.03h-1.03zM8 9h1.03v1.03h-1.03z"/><path class="b" fill="#141414" d="M4 8h1.03v1.03h-1.03zM5 8h1.03v1.03h-1.03z"/></g><path class="z" fill="#9EE6C9" d="M9 0h1.03v1.03h-1.03zM10 0h1.03v1.03h-1.03zM11 0h1.03v1.03h-1.03zM11 1h1.03v1.03h-1.03zM10 2h1.03v1.03h-1.03zM9 3h1.03v1.03h-1.03zM10 3h1.03v1.03h-1.03zM11 3h1.03v1.03h-1.03z"/></svg></div>
+    <button id="bun" aria-label="Open Eepy Pal"><svg class="bun" viewBox="0 0 14 13" aria-hidden="true"><g class="body"><path class="b" fill="#E8E4D8" d="M0 2h1.03v1.03h-1.03zM1 2h1.03v1.03h-1.03zM2 2h1.03v1.03h-1.03zM3 2h1.03v1.03h-1.03zM2 3h1.03v1.03h-1.03zM4 3h1.03v1.03h-1.03zM5 3h1.03v1.03h-1.03zM4 4h1.03v1.03h-1.03zM6 4h1.03v1.03h-1.03zM2 6h1.03v1.03h-1.03zM3 6h1.03v1.03h-1.03zM4 6h1.03v1.03h-1.03zM5 6h1.03v1.03h-1.03zM6 6h1.03v1.03h-1.03zM3 7h1.03v1.03h-1.03zM4 7h1.03v1.03h-1.03zM5 7h1.03v1.03h-1.03zM6 7h1.03v1.03h-1.03zM7 7h1.03v1.03h-1.03zM8 7h1.03v1.03h-1.03zM3 8h1.03v1.03h-1.03zM6 8h1.03v1.03h-1.03zM7 8h1.03v1.03h-1.03zM8 8h1.03v1.03h-1.03zM9 8h1.03v1.03h-1.03zM3 9h1.03v1.03h-1.03zM4 9h1.03v1.03h-1.03zM5 9h1.03v1.03h-1.03zM6 9h1.03v1.03h-1.03zM7 9h1.03v1.03h-1.03zM9 9h1.03v1.03h-1.03zM10 9h1.03v1.03h-1.03zM11 9h1.03v1.03h-1.03zM12 9h1.03v1.03h-1.03zM13 9h1.03v1.03h-1.03zM0 10h1.03v1.03h-1.03zM1 10h1.03v1.03h-1.03zM2 10h1.03v1.03h-1.03zM3 10h1.03v1.03h-1.03zM4 10h1.03v1.03h-1.03zM5 10h1.03v1.03h-1.03zM6 10h1.03v1.03h-1.03zM7 10h1.03v1.03h-1.03zM8 10h1.03v1.03h-1.03zM9 10h1.03v1.03h-1.03zM10 10h1.03v1.03h-1.03zM11 10h1.03v1.03h-1.03zM12 10h1.03v1.03h-1.03zM13 10h1.03v1.03h-1.03zM0 11h1.03v1.03h-1.03zM1 11h1.03v1.03h-1.03zM2 11h1.03v1.03h-1.03zM3 11h1.03v1.03h-1.03zM4 11h1.03v1.03h-1.03zM5 11h1.03v1.03h-1.03zM6 11h1.03v1.03h-1.03zM7 11h1.03v1.03h-1.03zM8 11h1.03v1.03h-1.03zM9 11h1.03v1.03h-1.03zM10 11h1.03v1.03h-1.03zM11 11h1.03v1.03h-1.03zM12 11h1.03v1.03h-1.03zM13 11h1.03v1.03h-1.03zM1 12h1.03v1.03h-1.03zM2 12h1.03v1.03h-1.03zM3 12h1.03v1.03h-1.03zM4 12h1.03v1.03h-1.03zM5 12h1.03v1.03h-1.03zM6 12h1.03v1.03h-1.03zM7 12h1.03v1.03h-1.03zM8 12h1.03v1.03h-1.03zM9 12h1.03v1.03h-1.03zM10 12h1.03v1.03h-1.03zM11 12h1.03v1.03h-1.03zM12 12h1.03v1.03h-1.03z"/><path class="b" fill="#F4A6B8" d="M3 3h1.03v1.03h-1.03zM5 4h1.03v1.03h-1.03z"/><path class="b" fill="#FF5A1F" d="M2 5h1.03v1.03h-1.03zM3 5h1.03v1.03h-1.03zM4 5h1.03v1.03h-1.03zM5 5h1.03v1.03h-1.03zM6 5h1.03v1.03h-1.03zM1 6h1.03v1.03h-1.03zM7 6h1.03v1.03h-1.03zM0 7h1.03v1.03h-1.03zM1 7h1.03v1.03h-1.03zM2 7h1.03v1.03h-1.03zM0 8h1.03v1.03h-1.03zM1 8h1.03v1.03h-1.03zM2 8h1.03v1.03h-1.03zM0 9h1.03v1.03h-1.03zM1 9h1.03v1.03h-1.03zM2 9h1.03v1.03h-1.03zM8 9h1.03v1.03h-1.03z"/><path class="b" fill="#141414" d="M4 8h1.03v1.03h-1.03zM5 8h1.03v1.03h-1.03z"/></g><path class="z" fill="#9EE6C9" d="M9 0h1.03v1.03h-1.03zM10 0h1.03v1.03h-1.03zM11 0h1.03v1.03h-1.03zM11 1h1.03v1.03h-1.03zM10 2h1.03v1.03h-1.03zM9 3h1.03v1.03h-1.03zM10 3h1.03v1.03h-1.03zM11 3h1.03v1.03h-1.03z"/></svg></button></div>
   <button id="ask" hidden>Make this my home screen</button>
   <button id="side" hidden>Turn on the side button</button>
   <h2 id="ph" hidden>Pinned</h2><div class="grid" id="pins"></div>
@@ -107,17 +108,18 @@ function hidden() {
 function draw() {
   info = J(N.info(), {}); clock(); $('ask').hidden = !!info.home; $('side').hidden = !info.home || !!info.side;
   const raw = N.apps(), s = raw + JSON.stringify(info); if (s === sig) return; sig = s;
-  const dock = [info.self, info.muse, info.settings], museP = (info.muse || '/').split('/')[0], setP = (info.settings || '/').split('/')[0];
-  apps = J(raw, []).filter(a => !dock.includes(a.c) && a.p !== museP && a.p !== setP).sort((a, b) => a.n.localeCompare(b.n, undefined, {sensitivity: 'base'}));
+  const dock = [info.muse, info.settings], museP = (info.muse || '/').split('/')[0], setP = (info.settings || '/').split('/')[0];
+  apps = J(raw, []).filter(a => !dock.includes(a.c) && a.p !== museP && a.p !== setP).sort((a, b) => (b.c === info.self) - (a.c === info.self) || a.n.localeCompare(b.n, undefined, {sensitivity: 'base'}));
   const top = pins.map(c => apps.find(a => a.c === c)).filter(Boolean), rest = apps.filter(a => !pins.includes(a.c) && !hide.includes(a.c));
   $('pins').replaceChildren(...top.map(tile)); $('all').replaceChildren(...rest.map(tile));
-  $('ph').hidden = $('pins').hidden = !top.length; $('ah').hidden = $('all').hidden = !rest.length; $('none').hidden = apps.length > 0;
+  $('ph').hidden = $('pins').hidden = !top.length; $('ah').hidden = $('all').hidden = !rest.length; $('none').hidden = apps.some(a => a.c !== info.self);
   const nh = apps.filter(a => hide.includes(a.c)).length; $('hid').hidden = !nh; $('hid').textContent = nh + ' hidden';
   const f = document.querySelector('footer'); f.replaceChildren(el('button', {className: 'e', onclick: () => ran(N.eepy(), 'Eepy Pal')}, 'Eepy Pal'));
   if (info.muse) f.append(el('button', {onclick: () => ran(N.muse(), 'Muse')}, img(info.muse), 'Muse'));
   f.append(el('button', {onclick: () => ran(N.settings(), 'Settings')}, 'Settings'));
 }
 $('hid').onclick = hidden;
+$('bun').onclick = () => ran(N.eepy(), 'Eepy Pal');
 $('ask').onclick = () => N.makeHome();
 $('side').onclick = () => N.sideOn();
 addEventListener('contextmenu', e => e.preventDefault());
