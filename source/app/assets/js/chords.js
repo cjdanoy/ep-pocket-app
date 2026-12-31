@@ -169,7 +169,8 @@
   const startPending = () => { if (pending != null && S.hold && S.arp && S.arpFollow) { const r = pending; pending = null; trigger(r, true) } };
   const stopToPending = () => { if (S.hold && S.arp && S.arpFollow && cur && arpNotes && !running()) { pending = cur.root; release(); markKeys() } };
   on('transport', e => setTimeout(() => e?.on ? startPending() : stopToPending(), 0));
-  on('extstart', () => setTimeout(startPending, 0)); on('extstop', () => setTimeout(stopToPending, 0));
+  // Right away, before the first tick: a moment later and beat 1 is already gone.
+  on('extstart', startPending); on('clkstart', startPending); on('extstop', () => setTimeout(stopToPending, 0));
 
   /* ---------- arp ----------
      Locked to the clock's grid: step = tick / rate, so the pattern lines up with the bar the EP (or Link) is playing.
@@ -205,7 +206,7 @@
   const patOf = () => { const p = ARPS[S.arpPat]; return p && p[1] ? parse(p[1]) : S.arpPat === 'user' && arpUser ? parse(arpUser) : null };
   on('clk', t => {
     const R = effRate();
-    if (!arpNotes || t.n % R) return;
+    if (!arpNotes || t.n % R || t.late > 40) return;           // too late to land on its step: wait for the next one
     const step = Math.floor(t.n / R), len = t.ms * R;
     let L = arpNotes; if (AT.oct > 0) { L = L.slice(); for (let o = 1; o <= AT.oct; o++) for (const x of arpBase) { const y = x + 12 * (S.arpOct - 1 + o); if (y <= 127) L.push(y) } }
     const k = L.length, gate = clamp(S.arpGate + AT.gate, 0.05, 1), vv = clamp(arpVel + AT.vel, 1, 127);

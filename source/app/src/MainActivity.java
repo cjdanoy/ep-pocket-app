@@ -82,6 +82,8 @@ public class MainActivity extends Activity {
   static class Dev { MidiDevice device; MidiInputPort in; MidiOutputPort out; String name; }
 
   private final Handler ui = new Handler(Looper.getMainLooper());
+  /** Clock and transport: jumps ahead of screen drawing instead of waiting for the next frame. */
+  private final Handler rtUi = Build.VERSION.SDK_INT >= 28 ? Handler.createAsync(Looper.getMainLooper()) : ui;
   private final Map<String, Dev> devs = new HashMap<>();
   private final Map<String, OutputStream> saves = new HashMap<>();
   private final Map<String, File> parts = new HashMap<>();     // vault files being written: token -> final file
@@ -847,7 +849,8 @@ public class MainActivity extends Activity {
       for (int i = off; i < off + n; i++) {
         int v = m[i] & 0xff;
         if (v >= 0xF8) {                                   // clock and transport
-          js("window.__midiRT&&__midiRT(" + v + ")");
+          { long now = System.nanoTime(), at = t > 0 && t <= now && now - t < 1_000_000_000L ? t : now;       // when it arrived, so a busy page can't bend the timing
+            final String s = "window.__midiRT&&__midiRT(" + v + "," + at / 1e6 + ")"; rtUi.post(() -> web.evaluateJavascript(s, null)); }
           ble.send(new byte[] {(byte) v}, 0, 1);
           toBt(id, new byte[] {(byte) v}, 0, 1);
           continue;
@@ -924,6 +927,7 @@ public class MainActivity extends Activity {
   private final Sched sched = new Sched();
 
   private class Bridge {
+    @JavascriptInterface public double nanoMs() { return System.nanoTime() / 1e6; }
     @JavascriptInterface public String list() { return MainActivity.this.list(); }
     @JavascriptInterface public void send(String id, String hexMsg) { sendAt(id, hexMsg, 0); }
     /** delayMs > 0 schedules the message on Android's MIDI clock for steady timing. */

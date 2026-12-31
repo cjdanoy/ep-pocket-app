@@ -12,6 +12,7 @@
   const live = new Map();                       // pitched mode: cut a slice when its note ends
   function hit(n, vel, delay = 0, lenMs = 0) {
     const L = ids(); if (!L.length) return;
+    delay = App.lead(delay);
     const g = clamp(vel / 127, 0.05, 1.2);
     if (C.mode === 'pitched') {
       const id = L[clamp(C.slice, 0, L.length - 1)], rate = Math.pow(2, (n - 60) / 12);

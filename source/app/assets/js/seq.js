@@ -204,14 +204,14 @@
     App.toast('Sequencer comes in on the next bar', 1200);
   }
   let armedExt = false;
-  function begin() { App.Cues?.reset(); playing = true; emit('transport', {on: true}); base = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; draw() }
+  function begin(soon) { App.Cues?.reset(); playing = true; emit('transport', {on: true}); base = 0; songPos = 0; playPat = D.mode === 'song' && D.song.length ? D.song[0] : D.cur; chordPrev.notes = null; soon ? setTimeout(draw, 40) : draw() }
   function stop() {
     App.Cues?.reset();
     playing = false; muted = false; armedExt = false; nowStep = -1; markNow(-1); emit('transport', {on: false});
     Clock.want('keep', false); Clock.want('seq', false);        // always let go, or coming back to the R1 clock later would start the EP by itself
     App.panic(); draw();
   }
-  on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin() } });
+  on('extstart', () => { if (Clock.ext()) { startN = Clock.n; begin(true) } });
   on('extstop', () => { if (Clock.ext() && playing) { playing = false; muted = false; nowStep = -1; markNow(-1); emit('transport', {on: false}); App.panic(); draw() } });
   on('bpm', () => { if (App.tab === 'seq') draw() });
   on('linkpeers', () => { if (App.tab === 'seq') draw() });

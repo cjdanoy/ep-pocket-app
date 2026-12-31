@@ -297,7 +297,7 @@
     return i.inst;
   }
   const held = new Map();
-  const when = delay => App.ac().currentTime + 0.012 + (delay || 0) / 1000;
+  const when = delay => App.ac().currentTime + 0.012 + App.lead(delay || 0) / 1000;
   const Synth = {
     PRESETS, instance, render,
     noteOn(id, n, vel, delay) { Synth.noteOff(id); held.set(id, liveInst().play(n, vel, when(delay))) },

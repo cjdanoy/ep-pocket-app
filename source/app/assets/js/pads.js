@@ -54,7 +54,7 @@
   function playLocal(o, vel, delay = 0) {
     if (App.cap) { App.cap.push({r1: true, o}); return }
     const id = S.r1[o]; if (id == null || !App.Lib) return;
-    App.Lib.play(id, vel / 127, delay);
+    App.Lib.play(id, vel / 127, App.lead(delay));
     const b = $('pGrid').querySelector(`[data-o="${o}"][data-l]`);
     if (b) { setTimeout(() => b.classList.add('down'), delay); setTimeout(() => b.classList.remove('down'), delay + 120) }
   }

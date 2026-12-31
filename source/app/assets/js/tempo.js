@@ -22,10 +22,14 @@
   function open() {
     taps = []; last = '';
     const by = d => h('button', {onclick: () => set(Clock.bpm + d)}, (d > 0 ? '+' : '−') + Math.abs(d));
+    const off = h('input', {type: 'range', min: -300, max: 100, step: 5, value: Clock.extOff, 'aria-label': 'R1 timing against the EP'}), offLab = h('div', {class: 'lbl'});
+    const offDraw = () => { offLab.textContent = 'R1 timing: ' + (Clock.extOff ? Math.abs(Clock.extOff) + ' ms ' + (Clock.extOff < 0 ? 'earlier' : 'later') : 'right on the EP') }; offDraw();
+    off.oninput = () => { Clock.extOff = +off.value; App.store.set('extOff', Clock.extOff); offDraw() };
     sheet(b => {
       if (Clock.src === 'ext') return b.append(h('h3', {}, 'Tempo'), h('div', {id: 'tpNow', class: 'tpnow'}),
         h('p', {class: 'lbl'}, 'The EP sets the tempo right now, so change it on the EP. Or let the R1 set it:'),
-        h('div', {class: 'row'}, h('button', {class: 'on', onclick: () => { document.querySelector('#t-more [data-s=int]')?.click(); open() }}, 'R1 sets the tempo')));
+        h('div', {class: 'row'}, h('button', {class: 'on', onclick: () => { document.querySelector('#t-more [data-s=int]')?.click(); open() }}, 'R1 sets the tempo')), offLab, off,
+        h('p', {class: 'lbl'}, 'If the R1 still sounds behind the EP, slide this left while both play until they line up.'));
       const sl = h('input', {type: 'range', id: 'tpSl', min: 40, max: 220, step: 1, value: Math.round(Clock.bpm), 'aria-label': 'Tempo'}); sl.oninput = () => set(+sl.value);
       const tp = h('button', {class: 'tptap'}, 'Tap'); tp.addEventListener('pointerdown', tap);
       tp.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) tap() });

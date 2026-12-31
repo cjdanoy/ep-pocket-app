@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.34.0';
+  const VERSION = '2.35.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -222,7 +222,7 @@ window.App = (() => {
   function webMsg(e) {
     const d = e.data;
     if (d[0] === 0xF0) return emit('sysex', d);
-    if (d[0] >= 0xF8) return rt(d[0]);
+    if (d[0] >= 0xF8) return rt(d[0], e.timeStamp);
     if ((d[0] & 0xE0) === 0x80 || (d[0] & 0xF0) === 0xB0) emit('in', [d[0], d[1], d[2] || 0], e.target?.id);
   }
   if (N) {
@@ -251,7 +251,8 @@ window.App = (() => {
         }
       }
     };
-    window.__midiRT = b => rt(b);
+    const nat = N.nanoMs ? N.nanoMs() - performance.now() : 0;                 // Android's clock vs the page's
+    window.__midiRT = (b, at) => rt(b, at && N.nanoMs ? at - nat : at);
 
     window.__midiSx = (id, h) => emit('sysex', unhex(h));
     access = acc;
@@ -345,7 +346,7 @@ window.App = (() => {
   /* ---------- clock (24 PPQN) ---------- */
   const Clock = {
     bpm: store.get('bpm', 120), src: store.get('clockSrc', 'int'), sendOut: store.get('clockOut', false),
-    run: false, n: 0, fn: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0,
+    run: false, n: 0, fn: 0, next: 0, users: new Set(), timer: 0, extBpm: 0, lastExt: 0, extOff: store.get('extOff', 0), audAt: 0,
     setBpm(b) {
       this.bpm = clamp(Math.round(b * 10) / 10, 40, 300); store.set('bpm', this.bpm);
       if (this.src === 'link' && N?.linkTempo) { N.linkTempo(this.bpm); this.link.bpm = this.bpm }
@@ -404,12 +405,13 @@ window.App = (() => {
     get free() { return this.src === 'int' && this.sendOut },
     tickOn() { if (this.ticking) return; this.ticking = true; this.next = performance.now() + 40; clearInterval(this.timer); this.timer = setInterval(() => this.loop(), 20); this.loop() },
     tickOff() { this.ticking = false; clearInterval(this.timer) },
-    keep() { if (this.free || this.tickUsers.size) this.tickOn(); else if (!this.run) this.tickOff() },
+    keep() { if (this.arming) return; if (this.free || this.tickUsers.size) this.tickOn(); else if (!this.run) this.tickOff() },
     tickUsers: new Set(),
     /* clock ticks without starting the transport (the arp): the EP is not started or stopped by this */
     wantTicks(who, yes) { yes ? this.tickUsers.add(who) : this.tickUsers.delete(who); if (this.src === 'int') this.keep() },
     start() {
       this.n = 0; this.run = true;
+      this.arming = true; try { emit('clkstart') } finally { this.arming = false }        // a waiting arp gets ready before the first tick
       if (!this.ticking) this.tickOn();
       if (this.sendOut) send([0xFA], Math.max(0, this.next - performance.now() - 1));
     },
@@ -440,15 +442,47 @@ window.App = (() => {
     linkUsers.delete(who); if (!linkUsers.size) N.linkStop(); return true;
   }
   setTimeout(() => { if (Clock.src === 'link' && !Clock.linkOn()) { Clock.src = 'int'; store.set('clockSrc', 'int') } }, 600);
-  function rt(b) {
+  /* ---- following the EP's clock ----
+     Every clock byte comes with the moment it reached the R1, however long the page took to get to it. From those we know
+     the EP's tempo and where its grid is, so ticks go out a little AHEAD with the exact delay to land on the EP's beat
+     (the native MIDI thread does the waiting), instead of reacting to each one late. The very first tick can't be known
+     early, so it goes out the moment it arrives. */
+  const X = {k: 0, at: [], per: 0};                                       // k = the tick the next clock byte is, at = recent [tick, time]
+  const extT = n => { const A = X.at, m = Math.min(8, A.length); let s = 0; for (let i = A.length - m; i < A.length; i++) s += A[i][1] + (n - A[i][0]) * X.per; return s / m };
+  /** How late this device's own sound comes out (0 when only MIDI plays): the synth and samples are started that much sooner. */
+  const audioLag = () => { const c = ctx; return c ? clamp(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000, 0, 500) : 0 };
+  let leadNow = 0;
+  function lead(delay = 0) { if (Clock.src !== 'ext' || !inExt) return delay; Clock.audAt = performance.now(); return Math.max(0, delay - leadNow) }
+  let inExt = false;
+  function extTicks() {
+    const now = performance.now(), lag = now - (Clock.audAt || -1e9) < 4000 ? audioLag() : 0, look = 45 + lag + Math.max(0, -Clock.extOff);
+    if (Clock.n < X.k - 1 || Clock.n > X.k + 200) Clock.n = X.k - 1;       // switched to this clock mid-song
+    leadNow = lag; inExt = true;
+    try {
+      for (let i = 0; i < 64 && (Clock.n < X.k || extT(Clock.n) + Clock.extOff < now + look); i++) {
+        const raw = extT(Clock.n) + Clock.extOff - now, t = {n: Clock.n++, delay: Math.max(0, raw), late: Math.max(0, -raw), ms: X.per};
+        emit('clk', Object.assign({run: Clock.run}, t)); emitTick(t);
+      }
+    } finally { inExt = false }
+  }
+  on('clocksrc', () => { X.k = Clock.n; X.at.length = 0; X.per = 0 });
+  function rt(b, at) {
     if (Clock.src !== 'ext') return;
+    const now = performance.now(), t = at > now - 3000 && at <= now ? at : now;
     if (b === 0xF8) {
-      const t = performance.now();
-      if (Clock.lastExt) { const d = t - Clock.lastExt; if (d > 2 && d < 200) { const inst = 2500 / d; Clock.extBpm = Clock.extBpm ? Clock.extBpm * 0.95 + inst * 0.05 : inst } }
-      Clock.lastExt = t;
-      emit('clk', {n: Clock.n, delay: 0, ms: Clock.tickMs(), run: Clock.run}); emitTick({n: Clock.n++, delay: 0, ms: Clock.tickMs()});
-    } else if (b === 0xFA) { Clock.n = 0; Clock.run = true; emit('extstart') }
-    else if (b === 0xFB) { Clock.run = true; emit('extstart') }
+      const A = X.at, d = A.length ? t - A[A.length - 1][1] : 0;
+      if (!X.per) X.per = 2500 / (store.get('extBpm', 0) || Clock.bpm);
+      if (d > 250 || d < 0) A.length = 0;                                 // the clock paused: the grid starts over, the tempo is still the best guess
+      A.push([X.k++, t]); if (A.length > 25) A.shift();
+      if (A.length > 2) {
+        const p = (t - A[0][1]) / (A.length - 1);
+        if (p > 7 && p < 90) { if (A.length > 12 && Math.abs((t - A[A.length - 7][1]) / 6 - p) > p * 0.06) A.splice(0, A.length - 7);   // the tempo knob moved: forget the old speed
+          X.per = (t - A[0][1]) / (A.length - 1) }
+        Clock.extBpm = 2500 / X.per; if (X.k % 48 === 0) store.set('extBpm', Math.round(Clock.extBpm * 10) / 10);
+      }
+      Clock.lastExt = t; extTicks();
+    } else if (b === 0xFA) { X.k = Clock.n = 0; X.at.length = 0; Clock.run = true; emit('extstart') }
+    else if (b === 0xFB) { X.k = Clock.n = Math.min(Clock.n, X.k); X.at.length = 0; Clock.run = true; emit('extstart') }
     else if (b === 0xFC) { Clock.run = false; emit('extstop') }
   }
 
@@ -564,7 +598,7 @@ window.App = (() => {
     addEventListener('keydown', wake, true); addEventListener('wheel', wake, true);
     document.body.append(o); N?.nap?.(true);
   }
-  return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, nap, pulse, actOn, srcTab, backs, show, wheels, shows,
+  return {VERSION, $, h, esc, clamp, store, on, emit, toast, sheet, closeSheet, nap, pulse, actOn, srcTab, backs, show, wheels, shows, lead,
     get tab() { return tab }, get out() { return out || (r1link ? LINKOUT : null) }, setR1Link(v) { r1link = !!v; emit('ports') }, get native() { return N }, get devices() { return access?.all || [] },
     epCh, epRoute, phoneOff, cap: null, send, noteOn, noteOff, allOff, hit, cc, panic, Clock, linkUse, bus, onFirst, localPt, SIDE, doSide, navTab, rotate, setRotMode, get rotSoft() { return soft }, ac, hex, unhex, boot, isEP, refresh, syncWheel, holdDial, volWheel, transport, everyone};
 })();
