@@ -16,6 +16,7 @@
   route.value = B.route;
 
   root.append(
+    h('p', {class: 'lbl', id: 'verLine'}, 'Eepy Pal v' + App.VERSION),
     h('h3', {}, 'Tempo and clock'),
     src,
     h('div', {class: 'row'}, h('button', {class: 'nf', onclick: () => setBpm(Clock.bpm - 1)}, '−'), bpm, h('button', {class: 'nf', onclick: () => setBpm(Clock.bpm + 1)}, '+'), h('button', {id: 'tap', class: 'nf'}, 'Tap')),

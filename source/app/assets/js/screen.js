@@ -32,8 +32,8 @@
         S.paired ? h('button', {onclick: () => { N.screenForget(); App.toast('Phones unpaired: they need the code again'); draw() }}, 'Unpair ' + S.paired + ' phone' + (S.paired > 1 ? 's' : '')) : '')
         : h('p', {class: 'lbl'}, 'Shows this screen on a phone, live, and lets the phone tap, slide, turn the wheel and press the side button. Same Wi-Fi only; a phone needs the code once.'));
   }
-  /* While a phone watches, dropdowns open as an in-app picker: Android's own picker is a separate window
-     that Dream Deck can't see or tap. */
+  /* On the R1, and on any device while a phone watches, dropdowns open as an in-app picker: Android's own picker is a
+     separate window that swallows the side button and that Dream Deck can't see or tap. */
   function pickFor(sel) {
     $('ddPick')?.remove();
     const lab = sel.getAttribute('aria-label') || sel.closest('label')?.childNodes[0]?.textContent?.trim() || 'Pick one';
@@ -47,7 +47,7 @@
     ov.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: 'center'});
   }
   document.addEventListener('click', e => {
-    if (!document.body.classList.contains('deck') || e.target.closest?.('#ddPick')) return;
+    if (!document.body.matches('.deck,.inpick') || e.target.closest?.('#ddPick')) return;
     const at = document.elementFromPoint(e.clientX, e.clientY);
     const sel = [...document.querySelectorAll('select')].reverse().find(s => {
       if (s.disabled || !s.offsetParent) return false;
@@ -57,7 +57,10 @@
     if (!sel) return;
     e.preventDefault(); e.stopPropagation(); pickFor(sel);
   }, true);
-  { const ob = window.__back; window.__back = (...a) => { const p = $('ddPick'); if (p) { p.remove(); return } return ob?.(...a) } }
+  if (N.variant?.() !== 'big') document.body.classList.add('inpick');
+  { const pop = f => (...a) => { const p = $('ddPick'); if (p) { p.remove(); return true } return f?.(...a) };
+    window.__back = pop(window.__back); window.__popOut = pop(window.__popOut);
+    const ow = window.__wheel; window.__wheel = d => { const l = document.querySelector('#ddPick .ddl'); if (l) return l.scrollBy({top: -d * 66}); return ow(d) } }
   const deckMode = on => { document.body.classList.toggle('deck', on); if (!on) $('ddPick')?.remove() };
   window.__screen = name => { App.Remote?.use('deck', !!name); deckMode(!!name); draw(); App.toast(name ? '📱 ' + name + ' connected' : '📱 Phone disconnected', 1800) };
   setInterval(() => { if (App.tab === 'more' && S.on) { const v = S.viewer, p = S.pin; info(); if (S.viewer !== v || S.pin !== p) draw() } }, 3000);

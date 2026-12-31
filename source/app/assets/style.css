@@ -489,7 +489,7 @@ nav button.blink{animation:navblink .45s steps(3)}
 .rollrow{align-items:center;margin-top:6px;gap:6px}.rollrow .lbl{flex:1;margin:0;text-align:center}.rollrates{display:flex;margin-top:4px}.rollrates button{flex:1;padding:6px 0;font-size:11px;min-height:36px;letter-spacing:0}#pRoll.on,#sRoll.on{background:var(--hot);color:#141414}
 
 /* Dream Deck: dropdowns open in-app while a phone watches */
-body.deck select{pointer-events:none}
+body.deck select,body.inpick select{pointer-events:none}
 #ddPick{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:8px}
 #ddPick .ddp{background:#1d1c1a;border:2px solid #34322e;width:100%;max-height:92%;display:flex;flex-direction:column;padding:6px;gap:4px}
 #ddPick b{font-size:11px;color:var(--hot,#ff5a1f);padding:2px 4px}
@@ -588,3 +588,12 @@ html.big .cuegrid{grid-template-columns:repeat(16,1fr)}
 .epscenes{display:grid;grid-template-columns:34px repeat(4,1fr);gap:3px;align-items:center;text-align:center}.epscenes b{font-size:11px;color:var(--dim)}.epscenes select{min-width:0;padding:4px 2px;min-height:32px}
 html.big .eppad{min-height:62px}html.big .eppad span{font-size:13px}
 #kProject h3{margin:9px 0 4px}#kProject .row{margin:3px 0}#kProject .epgrid .eppad{min-height:38px}html.big #kProject .epgrid .eppad{min-height:62px}
+
+/* tempo in the top bar (the R1 bar is narrow: the name and version make room, the version is at the top of CONF) */
+html:not(.big) #ttl{display:none}
+html:not(.big) header .conn{flex:1 1 0;min-width:30px;padding:0 6px}
+html:not(.big) header:has(#npChip:not([hidden])) .conn{display:none}
+#tempo{flex:none;display:flex;align-items:baseline;justify-content:center;gap:4px;min-width:62px;min-height:32px;padding:0 7px;background:var(--ink);color:#141414;line-height:32px}
+#tempo b,#tempo small{color:#141414;line-height:inherit}#tempo b{font-size:15px}#tempo small{font-size:8px}
+.tpnow{font:400 44px/1 var(--px);text-align:center;margin:4px 0 10px}
+.tptap{min-height:52px;touch-action:manipulation}

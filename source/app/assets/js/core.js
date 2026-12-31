@@ -1,6 +1,6 @@
 /* Eepy Pal core: MIDI in/out, clock, storage, screens. Every other file hangs off window.App. */
 window.App = (() => {
-  const VERSION = '2.33.1';
+  const VERSION = '2.34.0';
   const $ = id => document.getElementById(id);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -50,6 +50,7 @@ window.App = (() => {
     setTimeout(drawPP, 60);
   }
   function drawPP() { const b = $('rot'); if (!b) return; const on = !!(App.Seq?.playing || App.DAW?.playing); b.textContent = on ? '❚❚' : '▶'; b.classList.toggle('on', on); b.setAttribute('aria-label', on ? 'Pause' : 'Play') }
+  window.__popOut = () => closeSheet();                                       // closes an open menu and nothing else (screen.js adds the dropdown list)
   window.__back = () => {
     if (closeSheet()) return;
     if (store.get('sideTap', 'back') === 'play') return transport();          // CONF: side button = play / pause

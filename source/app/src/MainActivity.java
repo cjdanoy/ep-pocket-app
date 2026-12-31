@@ -489,8 +489,10 @@ public class MainActivity extends Activity {
   @Override protected void onStart() { super.onStart(); onScreen = true; museSide(this, true); if (screen != null) screen.setVisible(true); }
   @Override protected void onStop() { onScreen = false; museSide(this, false); if (screen != null) screen.setVisible(false); super.onStop(); }
 
+  private Runnable dialogOut;      // while a yes/no box is up: cancels it (the side button)
   private boolean deckDialog(String msg, android.webkit.JsResult r, boolean ask) {
-    if (screen == null || screen.viewer() == null || rootView == null) return false;     // nobody watching: Android's own dialog
+    // Android's own dialog is a separate window: it swallows the R1's side button and Dream Deck can't see it. Only a phone nobody watches uses it.
+    if (rootView == null || (getPackageName().endsWith("eepypal3") && (screen == null || screen.viewer() == null))) return false;
     float d = getResources().getDisplayMetrics().density;
     android.widget.LinearLayout box = new android.widget.LinearLayout(this); box.setOrientation(android.widget.LinearLayout.VERTICAL);
     box.setBackgroundColor(0xFF1D1C1A); int pd = Math.round(12 * d); box.setPadding(pd, pd, pd, pd);
@@ -498,12 +500,13 @@ public class MainActivity extends Activity {
     android.widget.LinearLayout row = new android.widget.LinearLayout(this); row.setPadding(0, Math.round(10 * d), 0, 0);
     final FrameLayout scrim = new FrameLayout(this); scrim.setBackgroundColor(0xCC000000); scrim.setClickable(true);
     final boolean[] done = {false};
+    dialogOut = () -> { if (done[0]) return; done[0] = true; dialogOut = null; rootView.removeView(scrim); if (ask) r.cancel(); else r.confirm(); };
     String[] labels = ask ? new String[] {"Cancel", "OK"} : new String[] {"OK"};
     for (String label : labels) {
       final boolean yes = "OK".equals(label);
       android.widget.Button b = new android.widget.Button(this); b.setText(label); b.setAllCaps(false); b.setTextColor(yes ? 0xFF141414 : 0xFFE8E4D8);
       b.setBackgroundColor(yes ? 0xFFFF5A1F : 0xFF34322E);
-      b.setOnClickListener(x -> { if (done[0]) return; done[0] = true; rootView.removeView(scrim); if (yes) r.confirm(); else r.cancel(); });
+      b.setOnClickListener(x -> { if (done[0]) return; done[0] = true; dialogOut = null; rootView.removeView(scrim); if (yes) r.confirm(); else r.cancel(); });
       android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, Math.round(40 * d), 1); lp.setMargins(Math.round(3 * d), 0, Math.round(3 * d), 0);
       row.addView(b, lp);
     }
@@ -1477,16 +1480,22 @@ public class MainActivity extends Activity {
       diag("KEY " + k, keyRaw(e), sideKey || k == KeyEvent.KEYCODE_BACK ? "side button" : wdd == 0 ? "not the wheel: left to Android"
           : inYt ? "YouTube view" : ((k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) && wheelVolume && !held()) ? "R1 volume (wheel mode = volume)" : "app wheel (" + (wdd > 0 ? "+1" : "-1") + ")");
     }
+    if (dialogOut != null && (sideKey || k == KeyEvent.KEYCODE_BACK)) {      // the page is waiting for an answer: the side button means Cancel
+      if (e.getAction() == KeyEvent.ACTION_UP) { sideHeld = wheelUsed = false; dialogOut.run(); js("window.__side&&__side('up')"); }
+      return true;
+    }
     if (sideKey) {   // the side button (remapped from POWER, see the README): JS decides what it does
       if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) { sideHeld = true; sideDown = sideAt = SystemClock.uptimeMillis(); js("window.__side&&__side('down')"); }
       else if (e.getAction() == KeyEvent.ACTION_UP) {
         sideHeld = false; js("window.__side&&__side('up'," + (SystemClock.uptimeMillis() - sideDown) + ")");
         if (!wheelUsed && SystemClock.uptimeMillis() - sideDown < 400) { if (!inYt) js("window.__back?__back():0"); else if (yt.canGoBack()) yt.goBack(); else closeYt(); }   // a plain tap still goes back
+        else if (!wheelUsed && !inYt) js("window.__popOut&&__popOut()");                 // a slow press still closes whatever menu is open
         wheelUsed = false;
       }
       return true;
     }
     int wd = wheelDir(k);
+    if (wd != 0 && dialogOut != null) return true;
     if (wd != 0) {
       boolean vol = k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN;
       boolean down = e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_MULTIPLE;
